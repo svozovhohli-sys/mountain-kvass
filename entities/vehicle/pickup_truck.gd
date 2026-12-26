@@ -24,8 +24,13 @@ extends InteractableBase
 ## погоню сзади-сверху, колесо руля и скорость читаются по модели. Машина
 ## катится по WASD/стрелкам, плавно ложится на terrain_height (с креном и
 ## тангажом) и не выезжает за границы долины. [F] за рулём — высадка у двери
-## водителя. Визуал собран из MultiMesh-слоёв (кузов-коробки, колёса-цилиндры,
-## спицы, груз), поэтому машина стоит единицы draw call, а не десятки.
+## водителя. Визуал собран из MultiMesh-слоёв (кузов-коробки, стёкла,
+## колёса-цилиндры, спицы, груз), поэтому машина стоит единицы draw call.
+##
+## Физика: тело остаётся StaticBody3D (это InteractableBase), а за рулём перед
+## каждым шагом проверяется intersect_shape коробками кузова и кабины. Низ
+## проверочных коробок поднят над грунтом: рельеф лежит в одном теле со стенами
+## (TerrainCollision), и его нельзя исключить из запроса по отдельности.
 
 const TRUCK_GROUP := "pickup_truck"
 const MAX_ITEMS := 24
@@ -59,12 +64,12 @@ const SEAT := Color(0.33, 0.22, 0.15)
 
 # --- Колёса и габариты для вождения ---
 ## Радиус колеса/ширина: тележка стоит на земле, origin машины — на грунте.
-const WHEEL_RADIUS := 0.42
-const WHEEL_WIDTH := 0.28
+const WHEEL_RADIUS := 0.44
+const WHEEL_WIDTH := 0.30
 const WHEEL_TRACK_HALF := 0.86
 ## Колёсные пары: передняя ось впереди (машина смотрит в -Z), задняя — сзади.
-const WHEEL_FRONT_Z := -1.36
-const WHEEL_REAR_Z := 1.36
+const WHEEL_FRONT_Z := -1.40
+const WHEEL_REAR_Z := 1.40
 const WHEELBASE := WHEEL_REAR_Z - WHEEL_FRONT_Z
 ## Четыре колеса в порядке: левое-переднее, правое-переднее, задние.
 const WHEEL_LOCAL: Array[Vector3] = [
@@ -76,21 +81,52 @@ const WHEEL_LOCAL: Array[Vector3] = [
 const TIRE_SCALE := Vector3(WHEEL_RADIUS * 2.0, WHEEL_WIDTH, WHEEL_RADIUS * 2.0)
 const HUB_SCALE := Vector3(0.50, WHEEL_WIDTH + 0.04, 0.50)
 const WHEEL_STATIC_COUNT := 12
+## Крылья — дуга из коробок вокруг колеса.
+const FENDER_RADIUS := 0.55
+const FENDER_ANGLES: Array[float] = [25.0, 57.5, 90.0, 122.5, 155.0]
+
+# --- Коллизия ---
+## Корпус (рама, капот, двери, борта) и кабина — под размеры модели.
+const HULL_SIZE := Vector3(2.04, 1.10, 4.40)
+const HULL_CENTER := Vector3(0.0, 0.85, 0.0)
+const CAB_SIZE := Vector3(1.84, 0.55, 1.30)
+const CAB_CENTER := Vector3(0.0, 1.65, -0.40)
+## Просвет проверочной коробки при езде: ниже него — рельеф и мелочь под днищем.
+const DRIVE_CLEARANCE := 0.42
+const OBSTACLE_MASK := 1
 
 # --- Езда ---
 const ENTER_RANGE := 3.8
 const GROUND_OFFSET := 0.02
-## Высадка у двери водителя: слева от кабины (машина смотрит в -Z) и над землёй.
-const EXIT_OFFSET := Vector3(-1.30, 0.0, -0.40)
-const EXIT_LIFT := 0.35
+## Высадка: сначала у двери водителя (слева, машина смотрит в -Z), затем
+## у пассажирской, позади борта и перед бампером — первое свободное место.
+const EXIT_OFFSET := Vector3(-1.55, 0.0, -0.40)
+const EXIT_OFFSETS: Array[Vector3] = [
+	EXIT_OFFSET, Vector3(1.55, 0.0, -0.40), Vector3(-1.55, 0.0, 1.20),
+	Vector3(1.55, 0.0, 1.20), Vector3(0.0, 0.0, 2.75), Vector3(0.0, 0.0, -2.75),
+]
+const EXIT_LIFT := 0.20
 const MAX_FORWARD_SPEED := 11.0
 const MAX_REVERSE_SPEED := 4.5
-const ENGINE_ACCEL := 5.5
+const ENGINE_ACCEL := 5.0
+const REVERSE_ACCEL := 3.0
 const BRAKE_ACCEL := 11.0
-const COAST_DRAG := 2.2
-const MAX_STEER_DEG := 32.0
-const STEER_RATE := 3.4
-const TERRAIN_TILT_LERP := 7.0
+const COAST_DRAG := 1.6
+const AIR_DRAG := 0.012
+const SLOPE_GRAVITY := 3.5
+const MAX_STEER_DEG := 34.0
+## На полной скорости руль «тяжелеет» — меньше угол, нет разворотов волчком.
+const HIGH_SPEED_STEER_DEG := 12.0
+const STEER_RATE := 1.8
+const STEER_RETURN_RATE := 2.8
+const TERRAIN_TILT_LERP := 8.0
+const HEIGHT_LERP := 14.0
+## Подвеска: пружина кузова (крен в повороте, клевок при торможении).
+const SPRING_STIFFNESS := 60.0
+const SPRING_DAMPING := 9.0
+const WHEEL_TRAVEL := 0.14
+const CAMERA_POSITION := Vector3(0.0, 2.85, 5.60)
+const CAMERA_PIVOT := Vector3(0.0, 1.70, 0.0)
 ## Границы, за которые машина не выпускает игрока (поляна/дорога/двор долины).
 const DRIVE_MIN_X := -62.0
 const DRIVE_MAX_X := 62.0
@@ -100,8 +136,8 @@ const DRIVE_MAX_Z := 76.0
 ## Визуал груза: до стольких коробок показываем в кузове, остальное — счётчиком.
 const MAX_VISUALS := 8
 const CARGO_SLOT_XS: Array[float] = [-0.55, -0.18, 0.19, 0.56]
-const CARGO_SLOT_ZS: Array[float] = [0.55, 1.25]
-const CARGO_Y := 0.98
+const CARGO_SLOT_ZS: Array[float] = [0.80, 1.50]
+const CARGO_Y := 1.19
 const CARGO_SCALE := Vector3(0.30, 0.30, 0.30)
 
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
@@ -133,18 +169,33 @@ var _wheels_mm: MultiMesh
 var _spokes_mm: MultiMesh
 var _drive_camera: Camera3D
 var _builder: Node = null
+## Высота рельефа под колёсами относительно плоскости кузова (ход подвески).
+var _wheel_travel: Array[float] = [0.0, 0.0, 0.0, 0.0]
+## Крен/тангаж кузова на пружинах: x — тангаж, y — крен.
+var _lean := Vector2.ZERO
+var _lean_velocity := Vector2.ZERO
+## Подрессоренные узлы и их исходные трансформы.
+var _sprung: Dictionary = {}
+## Фары живут в MultiMesh колёс, но качаются вместе с кузовом (индекс → база).
+var _headlights: Dictionary = {}
+var _query_shapes: Array = []
 
 
 func _ready() -> void:
 	super._ready()
 	add_to_group(TRUCK_GROUP)
 	_build_body()
+	_build_glass()
 	_build_wheels()
 	_build_spokes()
 	_build_steering_wheel()
 	_build_drive_camera()
 	_build_cargo_layer()
 	_build_collider()
+	for node_name in ["Body", "Glass", "CargoCounter", "CargoVisual", "SteeringWheel"]:
+		var node := get_node_or_null(NodePath(node_name)) as Node3D
+		if node != null:
+			_sprung[node] = node.transform
 	_refresh_cargo()
 	_update_wheels()
 
@@ -194,15 +245,42 @@ func exit_vehicle(player: Node = null) -> void:
 	_driver = null
 	_speed = 0.0
 	_steer = 0.0
-	_spin = 0.0
+	_lean = Vector2.ZERO
+	_lean_velocity = Vector2.ZERO
+	_apply_suspension()
+	_update_wheels()
 	if _drive_camera != null:
 		_drive_camera.current = false
-	var exit_point := global_transform * EXIT_OFFSET
-	exit_point.y = _ground_height(exit_point.x, exit_point.z) + EXIT_LIFT
+	var exit_point := _find_exit_point()
 	if driver != null and is_instance_valid(driver) and driver.has_method("exit_vehicle"):
 		driver.call("exit_vehicle", exit_point)
 	elif player != null and is_instance_valid(player) and player.has_method("exit_vehicle"):
 		player.call("exit_vehicle", exit_point)
+
+
+## Первое место вокруг машины, где капсула игрока не в стене и путь от кабины
+## не перекрыт. Если всё занято — на крышу: оттуда можно спрыгнуть.
+func _find_exit_point() -> Vector3:
+	force_update_transform()
+	var space := get_world_3d().direct_space_state
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.36
+	capsule.height = 1.75
+	for offset in EXIT_OFFSETS:
+		var point := global_transform * offset
+		point.y = _ground_height(point.x, point.z) + EXIT_LIFT
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = capsule
+		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.875)
+		query.collision_mask = OBSTACLE_MASK
+		if not space.intersect_shape(query, 1).is_empty():
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(
+			to_global(Vector3(0.0, 1.0, offset.z * 0.5)), point + Vector3.UP, OBSTACLE_MASK,
+			[get_rid()])
+		if space.intersect_ray(ray).is_empty():
+			return point
+	return to_global(CAB_CENTER + Vector3.UP * 0.6)
 
 
 func _physics_process(delta: float) -> void:
@@ -214,28 +292,55 @@ func _physics_process(delta: float) -> void:
 			_drive_camera.current = false
 		return
 
-	var throttle := _drive_throttle()
+	var old_speed := _speed
+	_update_speed(_drive_throttle(), delta)
 	var steer_input := _drive_steer_input()
 
-	# Газ и тормоз: если ввод направлен против хода — это торможение, а не разгон.
+	# Руль: угол тем меньше, чем быстрее едем; возвращается быстрее, чем крутится.
+	var speed_ratio := clampf(absf(_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
+	var max_steer := deg_to_rad(lerpf(MAX_STEER_DEG, HIGH_SPEED_STEER_DEG, speed_ratio))
+	var rate := STEER_RETURN_RATE if is_zero_approx(steer_input) else STEER_RATE
+	_steer = move_toward(_steer, max_steer * steer_input, rate * delta)
+	var yaw_rate := (_speed / WHEELBASE) * tan(_steer)
+
+	_move(yaw_rate * delta, delta)
+	_update_suspension((_speed - old_speed) / delta, _speed * yaw_rate, delta)
+
+	# Игрок «в машине»: скрыт, но его позиция едет вместе с кабиной.
+	if _driver is Node3D:
+		(_driver as Node3D).global_position = to_global(Vector3(0.0, 0.55, -0.45))
+
+	_spin = wrapf(_spin - _speed * delta / WHEEL_RADIUS, -PI, PI)
+	_update_wheels()
+	_update_camera()
+
+
+## Разгон с затухающей тягой, тормоз против хода, накат и уклон.
+func _update_speed(throttle: float, delta: float) -> void:
 	if absf(throttle) > 0.01:
-		var accel := ENGINE_ACCEL
-		if absf(_speed) > 0.2 and signf(throttle) != signf(_speed):
-			accel = BRAKE_ACCEL
-		_speed += throttle * accel * delta
+		if absf(_speed) > 0.05 and signf(throttle) != signf(_speed):
+			# Сначала тормозим до нуля, задний ход начнётся со следующего тика.
+			_speed = move_toward(_speed, 0.0, BRAKE_ACCEL * delta)
+		else:
+			var limit := MAX_FORWARD_SPEED if throttle > 0.0 else MAX_REVERSE_SPEED
+			var power := ENGINE_ACCEL if throttle > 0.0 else REVERSE_ACCEL
+			var ratio := clampf(absf(_speed) / limit, 0.0, 1.0)
+			_speed += throttle * power * (1.0 - 0.75 * ratio * ratio) * delta
 	else:
-		_speed = move_toward(_speed, 0.0, COAST_DRAG * delta)
+		_speed = move_toward(_speed, 0.0, (COAST_DRAG + AIR_DRAG * _speed * _speed) * delta)
+	# Уклон действует только на катящуюся машину: стоящая держится «на ручнике».
+	if absf(_speed) > 0.3:
+		_speed -= sin(_pitch) * SLOPE_GRAVITY * delta
 	_speed = clampf(_speed, -MAX_REVERSE_SPEED, MAX_FORWARD_SPEED)
 
-	# Руль: передние колёса визуально доворачиваются туда же, куда едет машина.
-	var steer_target := deg_to_rad(MAX_STEER_DEG) * steer_input
-	_steer = move_toward(_steer, steer_target, STEER_RATE * delta)
-	if absf(_speed) > 0.05:
-		_yaw += (_speed / WHEELBASE) * tan(_steer) * delta
 
+## Шаг машины с проверкой препятствий: прямо → без поворота → скольжение по
+## осям → стоп с лёгким отскоком.
+func _move(yaw_step: float, delta: float) -> void:
+	var here := global_position
 	var forward := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-	var next := global_position + forward * _speed * delta
+	var step := forward * _speed * delta
+	var next := here + step
 
 	# Границы долины: мягко упираемся, а не телепортируемся.
 	var clamped_x := clampf(next.x, DRIVE_MIN_X, DRIVE_MAX_X)
@@ -245,32 +350,110 @@ func _physics_process(delta: float) -> void:
 	next.x = clamped_x
 	next.z = clamped_z
 
-	# Рельеф: высоту берём по четырём пятнам контакта, поэтому машина ложится
-	# на склон целиком (тангаж/крен), а не «клюёт» носом в одну точку.
-	var fl := _wheel_ground(next, forward, right, WHEEL_LOCAL[0])
-	var fr := _wheel_ground(next, forward, right, WHEEL_LOCAL[1])
-	var rl := _wheel_ground(next, forward, right, WHEEL_LOCAL[2])
-	var rr := _wheel_ground(next, forward, right, WHEEL_LOCAL[3])
-	var front_h := (fl + fr) * 0.5
-	var rear_h := (rl + rr) * 0.5
-	var left_h := (fl + rl) * 0.5
-	var right_h := (fr + rr) * 0.5
-	var ground := (fl + fr + rl + rr) * 0.25
-	var pitch_target := atan2(front_h - rear_h, WHEELBASE)
-	var roll_target := atan2(right_h - left_h, WHEEL_TRACK_HALF * 2.0)
-	var lerp_weight := clampf(delta * TERRAIN_TILT_LERP, 0.0, 1.0)
-	_pitch = lerp_angle(_pitch, pitch_target, lerp_weight)
-	_roll = lerp_angle(_roll, roll_target, lerp_weight)
+	var attempts: Array = [
+		[next, _yaw + yaw_step, 1.0],
+		[next, _yaw, 0.97],
+		[Vector3(next.x, here.y, here.z), _yaw, 0.92],
+		[Vector3(here.x, here.y, next.z), _yaw, 0.92],
+		[here, _yaw + yaw_step, 0.5],
+	]
+	var stuck_depth := _penetration(Transform3D(basis, here))
+	for attempt in attempts:
+		var target: Vector3 = attempt[0]
+		var yaw: float = attempt[1]
+		# Скольжение, которое почти не сдвигает машину, — это упор, а не езда.
+		if target != here and target != next \
+				and Vector2(target.x - here.x, target.z - here.z).length() < step.length() * 0.25:
+			continue
+		var pose := _terrain_pose(target, yaw, delta)
+		var depth := _penetration(pose["transform"])
+		# Если уже в чём-то (объект подошёл сам) — разрешаем только выбираться.
+		if depth <= 0.0 or depth < stuck_depth - 0.001:
+			_yaw = yaw
+			_pitch = pose["pitch"]
+			_roll = pose["roll"]
+			_wheel_travel = pose["travel"]
+			global_position = (pose["transform"] as Transform3D).origin
+			rotation = Vector3(_pitch, _yaw, _roll)
+			_speed *= float(attempt[2])
+			return
+	_speed = -_speed * 0.2
 
-	global_position = Vector3(next.x, ground + GROUND_OFFSET, next.z)
-	rotation = Vector3(_pitch, _yaw, _roll)
 
-	# Игрок «в машине»: скрыт, но его позиция едет вместе с кабиной.
-	if _driver is Node3D:
-		(_driver as Node3D).global_position = to_global(Vector3(0.0, 0.55, -0.45))
+## Поза на рельефе: высота и наклон по четырём пятнам контакта.
+func _terrain_pose(origin: Vector3, yaw: float, delta: float) -> Dictionary:
+	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var heights: Array[float] = []
+	for local in WHEEL_LOCAL:
+		heights.append(_wheel_ground(origin, forward, right, local))
+	var ground := (heights[0] + heights[1] + heights[2] + heights[3]) * 0.25
+	var pitch_target := atan2(
+		(heights[0] + heights[1] - heights[2] - heights[3]) * 0.5, WHEELBASE)
+	var roll_target := atan2(
+		(heights[1] + heights[3] - heights[0] - heights[2]) * 0.5, WHEEL_TRACK_HALF * 2.0)
+	var weight := clampf(delta * TERRAIN_TILT_LERP, 0.0, 1.0)
+	var pitch := lerp_angle(_pitch, pitch_target, weight)
+	var roll := lerp_angle(_roll, roll_target, weight)
+	var height := lerpf(global_position.y, ground + GROUND_OFFSET,
+		clampf(delta * HEIGHT_LERP, 0.0, 1.0))
+	var pose := Transform3D(
+		Basis.from_euler(Vector3(pitch, yaw, roll)), Vector3(origin.x, height, origin.z))
+	var travel: Array[float] = []
+	for index in 4:
+		var local: Vector3 = WHEEL_LOCAL[index]
+		var plane := (pose * Vector3(local.x, 0.0, local.z)).y
+		travel.append(clampf(heights[index] - plane, -WHEEL_TRAVEL, WHEEL_TRAVEL))
+	return {"transform": pose, "pitch": pitch, "roll": roll, "travel": travel}
 
-	_spin -= _speed * delta / WHEEL_RADIUS
-	_update_wheels()
+
+## Насколько глубоко машина в этой позе заходит в препятствия. 0 — свободно.
+func _penetration(pose: Transform3D) -> float:
+	var space := get_world_3d().direct_space_state
+	var depth := 0.0
+	for entry in _query_shapes:
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = entry[0]
+		query.transform = pose * Transform3D(Basis.IDENTITY, entry[1])
+		query.collision_mask = OBSTACLE_MASK
+		query.exclude = [get_rid()]
+		var contacts := space.collide_shape(query, 8)
+		for index in range(0, contacts.size(), 2):
+			depth = maxf(depth, maxf(contacts[index].distance_to(contacts[index + 1]), 0.001))
+	return depth
+
+
+func _update_suspension(accel: float, lateral: float, delta: float) -> void:
+	# Разгон приседает на корму, тормоз клюёт носом, в повороте кренит наружу.
+	var target := Vector2(
+		clampf(accel * 0.005, -0.055, 0.055), clampf(-lateral * 0.006, -0.06, 0.06))
+	_lean_velocity += ((target - _lean) * SPRING_STIFFNESS - _lean_velocity * SPRING_DAMPING) * delta
+	_lean += _lean_velocity * delta
+	_apply_suspension()
+
+
+func _apply_suspension() -> void:
+	var lean := Basis.from_euler(Vector3(_lean.x, 0.0, _lean.y))
+	var pivot := Vector3(0.0, 0.70, 0.0)
+	var offset := Transform3D(lean, pivot - lean * pivot)
+	for node in _sprung:
+		(node as Node3D).transform = offset * (_sprung[node] as Transform3D)
+	for index in _headlights:
+		_wheels_mm.set_instance_transform(index, offset * (_headlights[index] as Transform3D))
+
+
+## Камера не проваливается в стены: луч от кабины, при попадании — ближе.
+func _update_camera() -> void:
+	if _drive_camera == null:
+		return
+	var from := to_global(CAMERA_PIVOT)
+	var to := to_global(CAMERA_POSITION)
+	var ray := PhysicsRayQueryParameters3D.create(from, to, OBSTACLE_MASK, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty():
+		_drive_camera.position = CAMERA_POSITION
+	else:
+		_drive_camera.global_position = (hit["position"] as Vector3).move_toward(from, 0.25)
 
 
 func _drive_throttle() -> float:
@@ -776,84 +959,84 @@ func _build_body() -> void:
 	var parts: Array = [
 		# [позиция, размер, цвет, (необязательно) поворот в градусах]
 		# --- рама, бамперы, подножки ---
-		[Vector3(0.0, 0.50, 0.02), Vector3(1.58, 0.20, 4.02), BODY_DARK],
-		[Vector3(0.0, 0.60, -2.06), Vector3(1.84, 0.16, 0.16), METAL],
-		[Vector3(0.0, 0.60, 2.06), Vector3(1.84, 0.15, 0.14), METAL],
-		[Vector3(-0.94, 0.50, -0.38), Vector3(0.16, 0.07, 1.18), BODY_DARK],
-		[Vector3(0.94, 0.50, -0.38), Vector3(0.16, 0.07, 1.18), BODY_DARK],
-		# --- кабина: низ, пояс, крыша со скруглением ---
-		[Vector3(0.0, 0.88, -0.42), Vector3(1.74, 0.56, 1.30), BODY],
-		[Vector3(0.0, 1.16, -0.42), Vector3(1.68, 0.08, 1.24), BODY_LIGHT],
-		[Vector3(0.0, 1.60, -0.40), Vector3(1.58, 0.10, 1.18), BODY],
-		[Vector3(0.0, 1.66, -0.40), Vector3(1.46, 0.06, 1.02), BODY_LIGHT],
-		[Vector3(0.0, 1.54, -0.40), Vector3(1.62, 0.05, 1.22), BODY_DARK],
-		# --- капот и скошенный нос ---
-		[Vector3(0.0, 0.98, -1.44), Vector3(1.62, 0.30, 1.02), BODY],
-		[Vector3(0.0, 1.15, -1.40), Vector3(1.48, 0.07, 0.86), BODY_LIGHT],
-		[Vector3(0.0, 1.14, -1.88), Vector3(1.56, 0.09, 0.36), BODY_LIGHT, Vector3(-16, 0, 0)],
-		[Vector3(0.0, 1.15, -0.94), Vector3(1.60, 0.09, 0.20), BODY_LIGHT],
-		[Vector3(0.0, 0.90, -2.00), Vector3(1.62, 0.40, 0.12), BODY],
-		# --- крылья над колёсами ---
-		[Vector3(-0.88, 0.84, -1.36), Vector3(0.22, 0.12, 1.00), BODY],
-		[Vector3(0.88, 0.84, -1.36), Vector3(0.22, 0.12, 1.00), BODY],
-		[Vector3(-0.88, 0.84, 1.36), Vector3(0.22, 0.12, 1.00), BODY],
-		[Vector3(0.88, 0.84, 1.36), Vector3(0.22, 0.12, 1.00), BODY],
-		# --- стёкла, наклонное лобовое, стойки и рамки ---
-		[Vector3(0.0, 1.38, -1.02), Vector3(1.50, 0.52, 0.05), GLASS, Vector3(14, 0, 0)],
-		[Vector3(-0.79, 1.38, -1.02), Vector3(0.08, 0.55, 0.09), BODY, Vector3(14, 0, 0)],
-		[Vector3(0.79, 1.38, -1.02), Vector3(0.08, 0.55, 0.09), BODY, Vector3(14, 0, 0)],
-		[Vector3(0.0, 1.58, -0.93), Vector3(1.62, 0.09, 0.12), BODY],
-		[Vector3(-0.865, 1.36, -0.40), Vector3(0.04, 0.36, 0.98), GLASS],
-		[Vector3(0.865, 1.36, -0.40), Vector3(0.04, 0.36, 0.98), GLASS],
-		[Vector3(-0.855, 1.36, 0.14), Vector3(0.10, 0.50, 0.10), BODY],
-		[Vector3(0.855, 1.36, 0.14), Vector3(0.10, 0.50, 0.10), BODY],
-		[Vector3(0.0, 1.42, 0.14), Vector3(1.44, 0.26, 0.05), GLASS],
-		[Vector3(0.0, 1.10, 0.18), Vector3(1.70, 0.50, 0.06), BODY],
+		[Vector3(0.0, 0.52, 0.0), Vector3(1.20, 0.18, 4.04), BODY_DARK],
+		[Vector3(0.0, 0.57, -2.13), Vector3(1.92, 0.17, 0.14), METAL],
+		[Vector3(0.0, 0.57, 2.13), Vector3(1.92, 0.15, 0.13), METAL],
+		[Vector3(-0.95, 0.53, -0.25), Vector3(0.18, 0.06, 1.40), BODY_DARK],
+		[Vector3(0.95, 0.53, -0.25), Vector3(0.18, 0.06, 1.40), BODY_DARK],
+		# --- капот: узкий, между колёсами ---
+		[Vector3(0.0, 0.88, -1.52), Vector3(1.36, 0.44, 1.02), BODY],
+		[Vector3(0.0, 1.13, -1.48), Vector3(1.22, 0.08, 0.94), BODY_LIGHT],
+		[Vector3(0.0, 1.11, -1.97), Vector3(1.28, 0.08, 0.18), BODY_LIGHT, Vector3(-22, 0, 0)],
+		# --- кабина: двери, пояс, скруглённая крыша ---
+		[Vector3(0.0, 0.92, -0.40), Vector3(1.80, 0.64, 1.24), BODY],
+		[Vector3(0.0, 1.24, -0.40), Vector3(1.84, 0.06, 1.28), BODY_LIGHT],
+		[Vector3(0.0, 1.79, -0.37), Vector3(1.74, 0.10, 1.12), BODY],
+		[Vector3(0.0, 1.87, -0.37), Vector3(1.56, 0.08, 0.96), CREAM],
+		[Vector3(0.0, 1.91, -0.37), Vector3(1.20, 0.04, 0.70), CREAM],
+		# --- стойки и задняя стенка ---
+		[Vector3(-0.83, 1.50, -0.94), Vector3(0.09, 0.56, 0.09), BODY, Vector3(13, 0, 0)],
+		[Vector3(0.83, 1.50, -0.94), Vector3(0.09, 0.56, 0.09), BODY, Vector3(13, 0, 0)],
+		[Vector3(-0.83, 1.50, 0.15), Vector3(0.11, 0.54, 0.12), BODY],
+		[Vector3(0.83, 1.50, 0.15), Vector3(0.11, 0.54, 0.12), BODY],
+		[Vector3(0.0, 1.35, 0.19), Vector3(1.74, 0.22, 0.05), BODY],
+		# --- двери: щели и ручки ---
+		[Vector3(-0.905, 0.95, -0.86), Vector3(0.012, 0.56, 0.02), BODY_DARK],
+		[Vector3(0.905, 0.95, -0.86), Vector3(0.012, 0.56, 0.02), BODY_DARK],
+		[Vector3(-0.905, 0.95, 0.06), Vector3(0.012, 0.56, 0.02), BODY_DARK],
+		[Vector3(0.905, 0.95, 0.06), Vector3(0.012, 0.56, 0.02), BODY_DARK],
+		[Vector3(-0.92, 1.10, -0.12), Vector3(0.03, 0.05, 0.18), METAL],
+		[Vector3(0.92, 1.10, -0.12), Vector3(0.03, 0.05, 0.18), METAL],
 		# --- решётка радиатора ---
-		[Vector3(0.0, 0.92, -2.06), Vector3(0.96, 0.28, 0.06), METAL_DARK],
-		[Vector3(0.0, 0.86, -2.10), Vector3(0.88, 0.035, 0.03), METAL],
-		[Vector3(0.0, 0.92, -2.10), Vector3(0.88, 0.035, 0.03), METAL],
-		[Vector3(0.0, 0.98, -2.10), Vector3(0.88, 0.035, 0.03), METAL],
-		# --- задние фонари, номер и ручка борта ---
-		[Vector3(-0.62, 1.08, 2.04), Vector3(0.16, 0.10, 0.05), TAIL],
-		[Vector3(0.62, 1.08, 2.04), Vector3(0.16, 0.10, 0.05), TAIL],
-		[Vector3(0.0, 0.86, 2.04), Vector3(0.38, 0.15, 0.03), CREAM],
-		[Vector3(0.0, 1.05, 2.04), Vector3(0.24, 0.05, 0.04), METAL_DARK],
-		# --- зеркала и ручки дверей ---
-		[Vector3(-0.92, 1.30, -0.93), Vector3(0.08, 0.04, 0.04), METAL],
-		[Vector3(0.92, 1.30, -0.93), Vector3(0.08, 0.04, 0.04), METAL],
-		[Vector3(-1.03, 1.31, -0.93), Vector3(0.05, 0.16, 0.20), BODY_DARK],
-		[Vector3(1.03, 1.31, -0.93), Vector3(0.05, 0.16, 0.20), BODY_DARK],
-		[Vector3(-0.88, 1.06, -0.30), Vector3(0.03, 0.05, 0.18), METAL],
-		[Vector3(0.88, 1.06, -0.30), Vector3(0.03, 0.05, 0.18), METAL],
-		# --- кузов: дощатый пол, бортики, каркас ---
-		[Vector3(0.0, 0.75, 1.11), Vector3(1.70, 0.06, 1.80), BODY_DARK],
-		[Vector3(-0.68, 0.81, 1.11), Vector3(0.31, 0.06, 1.78), WOOD],
-		[Vector3(-0.34, 0.81, 1.11), Vector3(0.31, 0.06, 1.78), WOOD_LIGHT],
-		[Vector3(0.00, 0.81, 1.11), Vector3(0.31, 0.06, 1.78), WOOD],
-		[Vector3(0.34, 0.81, 1.11), Vector3(0.31, 0.06, 1.78), WOOD_LIGHT],
-		[Vector3(0.68, 0.81, 1.11), Vector3(0.31, 0.06, 1.78), WOOD],
-		[Vector3(-0.87, 1.02, 1.11), Vector3(0.08, 0.36, 1.78), WOOD],
-		[Vector3(0.87, 1.02, 1.11), Vector3(0.08, 0.36, 1.78), WOOD],
-		[Vector3(-0.87, 1.21, 1.11), Vector3(0.12, 0.05, 1.84), WOOD_DARK],
-		[Vector3(0.87, 1.21, 1.11), Vector3(0.12, 0.05, 1.84), WOOD_DARK],
-		[Vector3(0.0, 1.01, 0.25), Vector3(1.72, 0.38, 0.06), WOOD],
-		[Vector3(0.0, 1.21, 0.25), Vector3(1.76, 0.05, 0.10), WOOD_DARK],
-		[Vector3(-0.87, 1.03, 0.25), Vector3(0.10, 0.40, 0.10), METAL_DARK],
-		[Vector3(0.87, 1.03, 0.25), Vector3(0.10, 0.40, 0.10), METAL_DARK],
-		[Vector3(-0.87, 1.03, 1.95), Vector3(0.10, 0.40, 0.10), METAL_DARK],
-		[Vector3(0.87, 1.03, 1.95), Vector3(0.10, 0.40, 0.10), METAL_DARK],
+		[Vector3(0.0, 0.86, -2.04), Vector3(0.74, 0.34, 0.04), METAL_DARK],
+		[Vector3(0.0, 0.76, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
+		[Vector3(0.0, 0.86, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
+		[Vector3(0.0, 0.96, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
+		# --- задние фонари и номер ---
+		[Vector3(-0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
+		[Vector3(0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
+		[Vector3(0.0, 0.76, 2.13), Vector3(0.38, 0.15, 0.03), CREAM],
+		# --- зеркала ---
+		[Vector3(-0.95, 1.34, -0.95), Vector3(0.14, 0.04, 0.04), METAL],
+		[Vector3(0.95, 1.34, -0.95), Vector3(0.14, 0.04, 0.04), METAL],
+		[Vector3(-1.02, 1.40, -0.95), Vector3(0.06, 0.18, 0.14), BODY_DARK],
+		[Vector3(1.02, 1.40, -0.95), Vector3(0.06, 0.18, 0.14), BODY_DARK],
+		# --- открытая платформа: пол, доски, низкие борта ---
+		[Vector3(0.0, 0.95, 1.21), Vector3(1.82, 0.08, 1.84), BODY_DARK],
+		[Vector3(-0.68, 1.01, 1.21), Vector3(0.31, 0.04, 1.76), WOOD],
+		[Vector3(-0.34, 1.01, 1.21), Vector3(0.31, 0.04, 1.76), WOOD_LIGHT],
+		[Vector3(0.00, 1.01, 1.21), Vector3(0.31, 0.04, 1.76), WOOD],
+		[Vector3(0.34, 1.01, 1.21), Vector3(0.31, 0.04, 1.76), WOOD_LIGHT],
+		[Vector3(0.68, 1.01, 1.21), Vector3(0.31, 0.04, 1.76), WOOD],
+		[Vector3(-0.91, 1.11, 1.21), Vector3(0.08, 0.18, 1.82), WOOD],
+		[Vector3(0.91, 1.11, 1.21), Vector3(0.08, 0.18, 1.82), WOOD],
+		[Vector3(-0.91, 1.31, 1.21), Vector3(0.08, 0.15, 1.82), WOOD_LIGHT],
+		[Vector3(0.91, 1.31, 1.21), Vector3(0.08, 0.15, 1.82), WOOD_LIGHT],
+		[Vector3(0.0, 1.19, 0.32), Vector3(1.82, 0.40, 0.06), WOOD],
+		[Vector3(-0.91, 1.20, 0.34), Vector3(0.11, 0.42, 0.11), METAL_DARK],
+		[Vector3(0.91, 1.20, 0.34), Vector3(0.11, 0.42, 0.11), METAL_DARK],
+		[Vector3(-0.91, 1.20, 2.09), Vector3(0.11, 0.42, 0.11), METAL_DARK],
+		[Vector3(0.91, 1.20, 2.09), Vector3(0.11, 0.42, 0.11), METAL_DARK],
 		# --- откидной задний борт с петлями ---
-		[Vector3(0.0, 1.00, 1.99), Vector3(1.74, 0.40, 0.06), WOOD_LIGHT],
-		[Vector3(0.0, 1.21, 1.99), Vector3(1.78, 0.05, 0.10), WOOD_DARK],
-		[Vector3(-0.78, 0.81, 2.04), Vector3(0.12, 0.08, 0.07), METAL],
-		[Vector3(0.78, 0.81, 2.04), Vector3(0.12, 0.08, 0.07), METAL],
+		[Vector3(0.0, 1.19, 2.10), Vector3(1.76, 0.36, 0.06), WOOD_LIGHT],
+		[Vector3(0.0, 1.39, 2.10), Vector3(1.80, 0.05, 0.09), WOOD_DARK],
+		[Vector3(-0.70, 0.99, 2.14), Vector3(0.12, 0.08, 0.05), METAL],
+		[Vector3(0.70, 0.99, 2.14), Vector3(0.12, 0.08, 0.05), METAL],
 		# --- салон: сиденье, торпедо, рулевая колонка ---
-		[Vector3(0.0, 1.14, -0.36), Vector3(0.66, 0.16, 0.50), SEAT],
-		[Vector3(0.0, 1.37, -0.16), Vector3(0.66, 0.46, 0.14), SEAT],
-		[Vector3(0.0, 1.22, -0.96), Vector3(1.50, 0.16, 0.18), BODY_DARK],
-		[Vector3(-0.34, 1.25, -0.84), Vector3(0.05, 0.05, 0.22), METAL_DARK, Vector3(20, 0, 0)],
+		[Vector3(0.0, 1.29, -0.22), Vector3(1.40, 0.10, 0.44), SEAT],
+		[Vector3(0.0, 1.50, 0.04), Vector3(1.40, 0.40, 0.12), SEAT],
+		[Vector3(0.0, 1.30, -0.93), Vector3(1.60, 0.10, 0.18), BODY_DARK],
+		[Vector3(-0.38, 1.33, -0.80), Vector3(0.05, 0.05, 0.22), METAL_DARK, Vector3(20, 0, 0)],
 	]
+	# --- арочные крылья над всеми четырьмя колёсами ---
+	for wheel in WHEEL_LOCAL:
+		for angle in FENDER_ANGLES:
+			var a := deg_to_rad(angle)
+			parts.append([
+				Vector3(signf(wheel.x) * 0.87,
+					WHEEL_RADIUS + sin(a) * FENDER_RADIUS, wheel.z + cos(a) * FENDER_RADIUS),
+				Vector3(0.34, 0.07, 0.34), BODY, Vector3(90.0 - angle, 0, 0),
+			])
 	var instance := _make_colored_multimesh(parts, "Body")
 	add_child(instance)
 
@@ -863,9 +1046,24 @@ func _build_body() -> void:
 	_counter.pixel_size = 0.006
 	_counter.outline_size = 6
 	_counter.modulate = Color(0.98, 0.94, 0.80)
-	_counter.position = Vector3(0.0, 1.38, 2.10)
+	_counter.position = Vector3(0.0, 1.20, 2.17)
 	_counter.text = "КУЗОВ 0/%d" % MAX_ITEMS
 	add_child(_counter)
+
+
+## Стёкла — отдельный полупрозрачный слой: сквозь него видно сиденье и руль.
+func _build_glass() -> void:
+	var instance := _make_colored_multimesh([
+		[Vector3(0.0, 1.50, -0.94), Vector3(1.60, 0.54, 0.03), GLASS, Vector3(13, 0, 0)],
+		[Vector3(-0.86, 1.50, -0.39), Vector3(0.03, 0.48, 1.00), GLASS],
+		[Vector3(0.86, 1.50, -0.39), Vector3(0.03, 0.48, 1.00), GLASS],
+		[Vector3(0.0, 1.60, 0.19), Vector3(1.56, 0.28, 0.03), GLASS],
+	], "Glass")
+	var material := instance.material_override as StandardMaterial3D
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
+	material.roughness = 0.15
+	add_child(instance)
 
 
 ## Колёса, ступицы и круглые фары — один MultiMesh цилиндров. Колёса
@@ -878,7 +1076,7 @@ func _build_wheels() -> void:
 	cylinder.top_radius = 0.5
 	cylinder.bottom_radius = 0.5
 	cylinder.height = 1.0
-	cylinder.radial_segments = 16
+	cylinder.radial_segments = 24
 	cylinder.rings = 1
 	_wheels_mm.mesh = cylinder
 	_wheels_mm.instance_count = WHEEL_STATIC_COUNT
@@ -887,7 +1085,7 @@ func _build_wheels() -> void:
 		_wheels_mm.set_instance_color(index + 4, HUB)
 
 	var headlights: Array[Vector3] = [
-		Vector3(-0.60, 1.02, -2.06), Vector3(0.60, 1.02, -2.06),
+		Vector3(-0.52, 0.92, -2.05), Vector3(0.52, 0.92, -2.05),
 	]
 	for index in headlights.size():
 		var pos: Vector3 = headlights[index]
@@ -901,6 +1099,9 @@ func _build_wheels() -> void:
 		_wheels_mm.set_instance_transform(
 			lens_index, _cyl_transform(pos + Vector3(0.0, 0.0, -0.05),
 				Vector3(0.27, 0.07, 0.27), Vector3(90, 0, 0)))
+
+	for index in range(8, WHEEL_STATIC_COUNT):
+		_headlights[index] = _wheels_mm.get_instance_transform(index)
 
 	var instance := MultiMeshInstance3D.new()
 	instance.name = "Wheels"
@@ -945,7 +1146,7 @@ func _build_steering_wheel() -> void:
 	wheel.name = "SteeringWheel"
 	wheel.mesh = torus
 	wheel.material_override = material
-	wheel.position = Vector3(-0.34, 1.27, -0.72)
+	wheel.position = Vector3(-0.38, 1.36, -0.68)
 	wheel.rotation_degrees = Vector3(72.0, 0.0, 0.0)
 	wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wheel)
@@ -955,7 +1156,7 @@ func _build_steering_wheel() -> void:
 func _build_drive_camera() -> void:
 	_drive_camera = Camera3D.new()
 	_drive_camera.name = "DriveCamera"
-	_drive_camera.position = Vector3(0.0, 2.55, 5.15)
+	_drive_camera.position = CAMERA_POSITION
 	_drive_camera.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
 	_drive_camera.fov = 68.0
 	_drive_camera.near = 0.05
@@ -968,7 +1169,7 @@ func _update_wheels() -> void:
 	if _wheels_mm == null:
 		return
 	for index in 4:
-		var pos: Vector3 = WHEEL_LOCAL[index]
+		var pos: Vector3 = WHEEL_LOCAL[index] + Vector3.UP * _wheel_travel[index]
 		# Поворачиваются только передние колёса (индексы 0 и 1).
 		var steer := _steer if index < 2 else 0.0
 		_wheels_mm.set_instance_transform(
@@ -982,9 +1183,9 @@ func _update_wheels() -> void:
 		# Спицы — на внешней стороне диска, чуть поверх шины.
 		var face := pos + turn * Vector3(side * 0.17, 0.0, 0.0)
 		var spoke_a := turn * Basis(Vector3.RIGHT, _spin) \
-				* Basis.from_scale(Vector3(0.045, 0.60, 0.045))
+				* Basis.from_scale(Vector3(0.045, 0.62, 0.060))
 		var spoke_b := turn * Basis(Vector3.RIGHT, _spin + PI * 0.5) \
-				* Basis.from_scale(Vector3(0.045, 0.60, 0.045))
+				* Basis.from_scale(Vector3(0.045, 0.62, 0.060))
 		_spokes_mm.set_instance_transform(index * 2, Transform3D(spoke_a, face))
 		_spokes_mm.set_instance_transform(index * 2 + 1, Transform3D(spoke_b, face))
 
@@ -1016,19 +1217,33 @@ func _build_cargo_layer() -> void:
 	_cargo_instance.multimesh = _cargo_multimesh
 	_cargo_instance.material_override = _vertex_color_material()
 	_cargo_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cargo_instance.custom_aabb = AABB(Vector3(-1.0, 0.6, 0.0), Vector3(2.0, 1.0, 2.2))
+	_cargo_instance.custom_aabb = AABB(Vector3(-1.0, 0.9, 0.2), Vector3(2.0, 0.7, 2.0))
 	add_child(_cargo_instance)
 
 
+## Две коробки под силуэт: корпус и кабина. Вторая пара (с поднятым низом)
+## не висит в дереве — ею машина щупает препятствия при езде.
 func _build_collider() -> void:
+	_add_box("Collision", HULL_SIZE, HULL_CENTER)
+	_add_box("CabCollision", CAB_SIZE, CAB_CENTER)
+	var hull_top := HULL_CENTER.y + HULL_SIZE.y * 0.5
+	var drive_hull := BoxShape3D.new()
+	drive_hull.size = Vector3(HULL_SIZE.x, hull_top - DRIVE_CLEARANCE, HULL_SIZE.z)
+	var drive_cab := BoxShape3D.new()
+	drive_cab.size = CAB_SIZE
+	_query_shapes = [
+		[drive_hull, Vector3(0.0, (hull_top + DRIVE_CLEARANCE) * 0.5, 0.0)],
+		[drive_cab, CAB_CENTER],
+	]
+
+
+func _add_box(node_name: String, size: Vector3, center: Vector3) -> void:
 	var shape := BoxShape3D.new()
-	# Коллайдер чуть выше борта: игроку не нужно целиться вниз, чтобы поймать
-	# пикап лучом с высоты глаз, а машина всё равно остаётся препятствием.
-	shape.size = Vector3(1.95, 2.1, 4.3)
+	shape.size = size
 	var collision := CollisionShape3D.new()
-	collision.name = "Collision"
+	collision.name = node_name
 	collision.shape = shape
-	collision.position = Vector3(0.0, 1.05, 0.0)
+	collision.position = center
 	add_child(collision)
 
 

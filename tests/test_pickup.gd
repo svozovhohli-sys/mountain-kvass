@@ -54,6 +54,7 @@ func _init() -> void:
 	_test_unloading()
 	_test_wholesale()
 	_test_shop_counter()
+	await _test_driving()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
 	if _failures == 0:
@@ -186,6 +187,73 @@ func _test_shop_counter() -> void:
 		"пустой кузов больше не предлагается у прилавка")
 
 	_world.reset_new_game()
+
+
+func _test_driving() -> void:
+	print("\n[Езда и коллизии]")
+	var truck := _truck as Node3D
+	var player := _player as CharacterBody3D
+	await _frames(5)
+	var parked := truck.global_transform
+	_check(float(_truck.call("_penetration", parked)) <= 0.0, "на стоянке машина ни в чём не застряла")
+
+	# Пешеход упирается в борт, а не проходит насквозь.
+	player.global_position = truck.to_global(Vector3(-2.2, 0.2, 1.0))
+	await _frames(10)
+	var push := truck.global_basis.x * 3.0
+	var hit := player.move_and_collide(push, true)
+	_check(hit != null and hit.get_collider() == truck, "игрок не проходит сквозь пикап")
+
+	# Свободная площадка далеко от построек + стена перед капотом.
+	truck.global_position = Vector3(0.0, 0.02, 12.0)
+	truck.rotation = Vector3.ZERO
+	player.global_position = truck.global_position + Vector3(-1.8, 0.2, 0.0)
+	await _frames(3)
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(10.0, 3.0, 0.2)
+	shape.shape = box
+	wall.add_child(shape)
+	_valley.add_child(wall)
+	wall.global_position = Vector3(0.0, 1.5, 4.0)
+	await _frames(3)
+
+	_check(bool(_truck.call("try_enter", player)), "[F] сажает за руль")
+	var start_z := truck.global_position.z
+	Input.action_press("move_forward")
+	await _frames(20)
+	var early := float(_truck.get("_speed"))
+	_check(early > 0.2 and early < 4.0, "разгон плавный (%.2f м/с)" % early)
+	await _frames(220)
+	Input.action_release("move_forward")
+	_check(truck.global_position.z < start_z - 2.0, "машина едет вперёд")
+	_check(truck.global_position.z > 4.0 + 2.1, "стена останавливает (z=%.2f)" % truck.global_position.z)
+
+	Input.action_press("move_back")
+	await _frames(90)
+	_check(float(_truck.get("_speed")) < -0.5, "задний ход работает")
+	Input.action_press("move_left")
+	await _frames(40)
+	Input.action_release("move_left")
+	Input.action_release("move_back")
+	_check(absf(truck.rotation.y) > 0.05, "в движении руль поворачивает")
+	await _frames(240)
+	_check(is_zero_approx(float(_truck.get("_speed"))), "без газа машина докатывается и встаёт")
+
+	_truck.call("exit_vehicle", player)
+	var exit_pos := player.global_position
+	_check(player.visible and truck.to_local(exit_pos).length() < 4.0, "высадка рядом с машиной")
+	await _frames(40)
+	_check(player.is_on_floor() and player.global_position.y > -0.2
+		and Vector2(player.global_position.x - exit_pos.x, player.global_position.z - exit_pos.z).length() < 0.3,
+		"после выхода игрок стоит на земле и не выталкивается")
+	wall.queue_free()
+
+
+func _frames(count: int) -> void:
+	for _i in count:
+		await physics_frame
 
 
 # ---------------------------------------------------------------------------
