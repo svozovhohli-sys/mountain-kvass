@@ -721,16 +721,26 @@ func _setup_materials() -> void:
 		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
 	)
 	_materials["wood_dark"] = _material(
-		Color(0.68, 0.60, 0.51), 0.96, 0.0,
+		Color(0.76, 0.68, 0.58), 0.96, 0.0,
 		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
 	)
 	# Белой штукатурки в долине больше нет: обе избы — бревенчатые срубы, стена-
 	# основа под брёвнами красится в wood_dark, поэтому «щели» читаются пазом.
-	# Кровля — тот же деревянный тёс, только подкрашенный (шифер/дранка).
-	_materials["roof"] = _material(Color(0.96, 0.70, 0.91), 0.90, 0.0, wood_tex, wood_normal)
-	_materials["roof_green"] = _material(
-		Color(0.54, 1.08, 1.30), 0.90, 0.0, wood_tex, wood_normal
-	)
+	# Части дома различаются рисунком, а не только оттенком: брёвна — волокно
+	# вдоль бревна без швов плашек, фронтон — вертикальные доски, кровля —
+	# дранка рядами. Тайлы 128×128 рисуются в коде (_make_house_texture).
+	var log_tex := _make_house_texture("grain")
+	var board_tex := _make_house_texture("boards")
+	var shingle_tex := _make_house_texture("shingle")
+	_materials["log"] = _material(Color(0.66, 0.48, 0.31), 0.95, 0.0, log_tex)
+	_materials["log_light"] = _material(Color(0.75, 0.57, 0.38), 0.95, 0.0, log_tex)
+	_materials["gable"] = _material(Color(0.64, 0.49, 0.35), 0.95, 0.0, board_tex)
+	_materials["roof"] = _material(Color(0.46, 0.35, 0.31), 0.95, 0.0, shingle_tex)
+	_materials["roof_green"] = _material(Color(0.36, 0.49, 0.42), 0.95, 0.0, shingle_tex)
+	# Наличники — гладкая светлая краска без тайла.
+	_materials["trim"] = _material(Color(0.82, 0.78, 0.68), 0.9, 0.0)
+	for key in ["log", "log_light", "gable", "roof", "roof_green", "trim"]:
+		(_materials[key] as StandardMaterial3D).metallic_specular = 0.08
 	# Камень: рельеф сколов приглушён до 0.5, оттенок чуть тёплый — валуны и
 	# обделка тоннеля читаются лоу-поли массой, а не фотоскалой.
 	_materials["stone"] = _material(
@@ -810,6 +820,41 @@ func _setup_materials() -> void:
 	_materials["lamp"].emission = Color(1.0, 0.78, 0.42)
 	_materials["lamp"].emission_energy_multiplier = 1.8
 	water_material = _materials["water"]
+
+
+## Процедурный светло-серый тайл 128×128 (цвет задаёт albedo_color): "grain" —
+## волокно вдоль U, "boards" — вертикальные доски, "shingle" — ряды дранки.
+## Все периоды делят 128, поэтому тайл бесшовный.
+func _make_house_texture(kind: String) -> ImageTexture:
+	const SIZE := 128
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
+	for y in SIZE:
+		for x in SIZE:
+			var value := 0.9
+			match kind:
+				"grain":
+					value += (_tex_noise(x / 32, y / 2) - 0.5) * 0.16
+				"boards":
+					value += (_tex_noise(x / 16, 0) - 0.5) * 0.14 \
+						+ (_tex_noise(x / 2, y / 32) - 0.5) * 0.08
+					if x % 16 == 0:
+						value = 0.66
+				"shingle":
+					var row := y / 16
+					var shifted := (x + (row % 2) * 8) % SIZE
+					value += (_tex_noise(shifted / 16, row) - 0.5) * 0.24 \
+						+ float(y % 16) / 16.0 * 0.1 - 0.05
+					if y % 16 < 2 or shifted % 16 == 0:
+						value = 0.62
+			value = clampf(value, 0.0, 1.0)
+			image.set_pixel(x, y, Color(value, value, value))
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+
+## Детерминированный шум 0..1: глобальный генератор случайных чисел не трогаем.
+func _tex_noise(x: int, y: int) -> float:
+	return float(posmod(hash(Vector2i(x, y)), 1000)) / 999.0
 
 
 ## Текстура из assets/textures. Нет импорта (.godot/imported) — вернём null:
@@ -1427,6 +1472,17 @@ func _build_house() -> void:
 	_log_wall_z(HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z,
 		[Vector4(0.6, 1.8, 0.9, 2.3)])
 
+	_casing(Vector3(-2.2, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.2, 0.9, 2.3)
+	_casing(Vector3(3.4, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.2, 0.9, 2.3)
+	_casing(Vector3(1.25, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.3, 0.0, 2.2, false)
+	_casing(Vector3(-HOUSE_HALF_W, 0.0, -1.8), Vector3.LEFT, 1.2, 0.9, 2.3)
+	_casing(Vector3(HOUSE_HALF_W, 0.0, 1.2), Vector3.RIGHT, 1.2, 0.9, 2.3)
+	_foundation(Vector3(-4.15, 0.0, HOUSE_FRONT_Z), Vector3(0.6, 0.0, HOUSE_FRONT_Z))
+	_foundation(Vector3(1.9, 0.0, HOUSE_FRONT_Z), Vector3(4.15, 0.0, HOUSE_FRONT_Z))
+	_foundation(Vector3(-4.15, 0.0, HOUSE_BACK_Z), Vector3(4.15, 0.0, HOUSE_BACK_Z))
+	for side_x in [-HOUSE_HALF_W, HOUSE_HALF_W]:
+		_foundation(Vector3(side_x, 0.0, HOUSE_BACK_Z), Vector3(side_x, 0.0, HOUSE_FRONT_Z))
+
 	# Двускатная крыша с толщиной, свесами, коньком и фронтонами.
 	_gable_roof(Vector3.ZERO, 8.0, 7.0, WALL_H, ROOF_RISE, "roof")
 
@@ -1635,7 +1691,7 @@ func _log_wall_x(z: float, x_from: float, x_to: float, openings: Array,
 				spans = _spans_cut(spans, opening.x, opening.y)
 		# Чётные и нечётные венцы из разных оттенков дерева: сруб читается
 		# объёмным, а не одной коричневой плитой.
-		var key := "wood" if row % 2 == 0 else "wood_light"
+		var key := "log" if row % 2 == 0 else "log_light"
 		for span in spans:
 			_log_x(key, z, span.x, span.y, y)
 		row += 1
@@ -1655,11 +1711,36 @@ func _log_wall_z(x: float, z_from: float, z_to: float, openings: Array,
 		for opening: Vector4 in openings:
 			if y + LOG_RADIUS > opening.z and y - LOG_RADIUS < opening.w:
 				spans = _spans_cut(spans, opening.x, opening.y)
-		var key := "wood" if row % 2 == 0 else "wood_light"
+		var key := "log" if row % 2 == 0 else "log_light"
 		for span in spans:
 			_log_z(key, x, span.x, span.y, y)
 		row += 1
 		y += LOG_PITCH
+
+
+## Наличник снаружи проёма. wall — середина проёма на линии стены (y = 0),
+## out — нормаль наружу; доски лежат поверх брёвен и без коллайдеров.
+func _casing(wall: Vector3, out: Vector3, width: float, y_from: float, y_to: float,
+		sill := true) -> void:
+	var along := Vector3(absf(out.z), 0.0, absf(out.x))
+	var base := wall + out * (LOG_RADIUS + 0.015)
+	var depth := out.abs() * 0.05
+	for side in [-1.0, 1.0]:
+		_block("trim", base + along * side * (width * 0.5 + 0.05)
+			+ Vector3.UP * (y_from + y_to) * 0.5,
+			depth + along * 0.1 + Vector3.UP * (y_to - y_from))
+	_block("trim", base + Vector3.UP * (y_to + 0.07),
+		depth + along * (width + 0.32) + Vector3.UP * 0.14)
+	if sill:
+		_block("trim", base + Vector3.UP * (y_from - 0.045),
+			depth + along * (width + 0.26) + Vector3.UP * 0.09)
+
+
+## Каменный цоколь от точки a до b (по оси X или Z), чуть шире брёвен.
+func _foundation(a: Vector3, b: Vector3) -> void:
+	var span := (b - a).abs()
+	_block("stone", (a + b) * 0.5 + Vector3.UP * 0.12,
+		Vector3(maxf(span.x, 0.3), 0.24, maxf(span.z, 0.3)))
 
 
 func _railing(a: Vector3, b: Vector3) -> void:
@@ -2148,14 +2229,26 @@ func _house(origin: Vector3, size: Vector3, roof_key: String) -> void:
 	_log_wall_z(origin.x + half_x, origin.z - half_z, origin.z + half_z,
 		[Vector4(origin.z - 2.2, origin.z - 1.0, 0.9, 2.3)])
 
+	_casing(Vector3(origin.x - 0.3, 0.0, origin.z - half_z), Vector3.FORWARD, 1.8, 0.9, 2.3)
+	_casing(Vector3(origin.x + 1.0, 0.0, origin.z + half_z), Vector3.BACK, 1.2, 0.9, 2.3)
+	_casing(Vector3(origin.x - half_x, 0.0, origin.z - 1.7), Vector3.LEFT, 1.0, 0.9, 2.3)
+	_casing(Vector3(origin.x + half_x, 0.0, origin.z - 1.6), Vector3.RIGHT, 1.2, 0.9, 2.3)
+	for side in [-1.0, 1.0]:
+		_foundation(origin + Vector3(-half_x - 0.15, 0.0, side * half_z),
+			origin + Vector3(half_x + 0.15, 0.0, side * half_z))
+	_foundation(origin + Vector3(half_x, 0.0, -half_z), origin + Vector3(half_x, 0.0, half_z))
+	# Западная стена — с разрывом под дверь.
+	_foundation(origin + Vector3(-half_x, 0.0, -half_z), origin + Vector3(-half_x, 0.0, -0.5))
+	_foundation(origin + Vector3(-half_x, 0.0, 0.5), origin + Vector3(-half_x, 0.0, half_z))
+
 	# --- Входная дверь: наличники, порог и полотно, отведённое внутрь дома ---
 	# Проём — от пола до перемычки, поэтому дверь настоящая, а не «окно донизу».
 	var door_x := origin.x - half_x
 	var door_top := 2.05
 	for side in [-1.0, 1.0]:
-		_block("wood_dark", Vector3(door_x - 0.13, door_top * 0.52,
+		_block("trim", Vector3(door_x - 0.13, door_top * 0.52,
 			origin.z + side * 0.53), Vector3(0.12, door_top + 0.07, 0.09))
-	_block("wood_dark", Vector3(door_x - 0.13, door_top + 0.02, origin.z),
+	_block("trim", Vector3(door_x - 0.13, door_top + 0.02, origin.z),
 		Vector3(0.12, 0.09, 1.15))
 	# Порог: снаружи читается вход, а капсула игрока не спотыкается (6 см).
 	_block("wood_dark", Vector3(door_x, 0.05, origin.z), Vector3(0.26, 0.06, 1.04))
@@ -2248,7 +2341,7 @@ func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 	# закрывает треугольный торец. Иначе треугольники стояли бы поперёк конька,
 	# поверх скатов (у свесов кровля уже ниже верха стен).
 	for side in [-1.0, 1.0]:
-		_prism_block("wood_dark", Vector3(origin.x + side * width * 0.5,
+		_prism_block("gable", Vector3(origin.x + side * width * 0.5,
 			wall_top + rise * 0.5, origin.z),
 			Vector3(depth, rise, WALL_T + 0.04), 90.0)
 

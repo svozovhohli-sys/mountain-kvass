@@ -34,8 +34,10 @@ static func _kind(item_id: String, item: ItemData) -> String:
 		return "crate"
 	if tags.has("wood") or item_id.contains("firewood"):
 		return "log"
-	if tags.has("grain") or tags.has("seed"):
-		return "grain"
+	if tags.has("seed"):
+		return "seed"
+	if tags.has("grain"):
+		return "ear"
 	if tags.has("flour") or tags.has("farming") or item_id.contains("flour"):
 		return "sack"
 	if tags.has("metal"):
@@ -75,7 +77,8 @@ static func _tint(item_id: String, kind: String) -> Color:
 		"bucket": return Color(0.35, 0.55, 0.8)
 		"crate": return Color(0.62, 0.45, 0.25)
 		"log": return Color(0.5, 0.33, 0.18)
-		"grain": return Color(0.9, 0.78, 0.32)
+		"seed": return Color(0.55, 0.45, 0.28)
+		"ear": return Color(0.9, 0.78, 0.32)
 		"sack": return Color(0.9, 0.87, 0.78)
 		"metal": return Color(0.6, 0.62, 0.66)
 		"rope": return Color(0.75, 0.62, 0.38)
@@ -115,11 +118,25 @@ static func _draw(img: Image, kind: String, c: Color) -> void:
 			_rect(img, 6, 22, 52, 42, c)
 			_disc(img, 52, 32, 10, 10, c.lightened(0.3))
 			_ring(img, 52, 32, 6, 3, c.darkened(0.4))
-		"grain":
-			var pts := [[20, 40], [28, 36], [36, 36], [44, 40], [24, 28], [32, 26], [40, 28], [32, 46]]
-			for p in pts:
-				_disc(img, p[0], p[1], 3.5, 7.0, c)
-				_disc(img, p[0], p[1] - 4, 2.0, 3.0, c.lightened(0.25))
+		"seed":
+			# Мешочек с горловиной и горсть мелких тёмных зёрнышек перед ним
+			_disc(img, 32, 33, 15, 14, c)
+			_rect(img, 26, 14, 38, 22, c.darkened(0.2))
+			_rect(img, 22, 22, 42, 25, c.darkened(0.4))
+			_disc(img, 26, 28, 2.5, 4.0, c.lightened(0.25))
+			var seed_c := Color(0.3, 0.24, 0.12)
+			for p in [[16, 54], [23, 58], [30, 53], [37, 58], [44, 54], [51, 58], [27, 49], [40, 49]]:
+				_disc(img, p[0], p[1], 1.6, 2.6, seed_c)
+		"ear":
+			# Колосок ржи: ось и пары зёрен вдоль неё
+			_rect(img, 31, 8, 33, 60, Color(0.55, 0.45, 0.2))
+			_disc(img, 32, 8, 2.5, 4.0, c)
+			for i in range(5):
+				var y := 15.0 + float(i) * 8.0
+				_disc(img, 26, y, 3.0, 4.5, c)
+				_disc(img, 38, y, 3.0, 4.5, c)
+				_disc(img, 26, y - 2, 1.2, 1.8, c.lightened(0.35))
+				_disc(img, 38, y - 2, 1.2, 1.8, c.lightened(0.35))
 		"sack":
 			_disc(img, 32, 38, 20, 20, c)
 			_rect(img, 26, 12, 38, 22, c.darkened(0.1))
