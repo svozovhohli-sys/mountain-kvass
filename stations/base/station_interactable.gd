@@ -63,6 +63,15 @@ func interact(player: Node) -> void:
 		WorldState.release(station_id, 0)
 		return
 
+	if MinigameBase.is_headless() and game.skip_in_headless():
+		# Headless (тесты, сервер без окна): тайминговая мини-игра не открывается и не
+		# ждёт ввода — сразу применяется обычная логика с результатом по умолчанию.
+		var auto := game.auto_result()
+		game.free()
+		_apply_minigame_result(auto)
+		WorldState.release(station_id, 0)
+		return
+
 	_busy = true
 	_minigame = game
 	game.finished.connect(_on_minigame_finished)

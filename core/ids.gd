@@ -24,6 +24,11 @@ const ITEM_FOREST_BERRIES := &"forest_berries"
 const ITEM_FOREST_MUSHROOMS := &"forest_mushrooms"
 const ITEM_WILD_HERBS := &"wild_herbs"
 
+## Бутылки новых сортов кваса (`data/items/*.tres`): настаиваются из классики
+## и лесных даров. Держим id рядом с лесным сбором — они растут из одного похода.
+const ITEM_BOTTLE_KVASS_BERRY := &"bottle_kvass_berry"
+const ITEM_BOTTLE_KVASS_HERBAL := &"bottle_kvass_herbal"
+
 var _regex: RegEx = RegEx.create_from_string(ID_PATTERN)
 
 

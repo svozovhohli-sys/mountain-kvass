@@ -105,6 +105,7 @@ func load_slot(slot: int = 1) -> bool:
 
 	if EventBus:
 		EventBus.notification.emit("Загружено (слот %d)" % slot)
+		EventBus.game_loaded.emit()
 	return true
 
 

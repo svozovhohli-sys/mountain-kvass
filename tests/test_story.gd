@@ -1,0 +1,254 @@
+extends SceneTree
+## Headless-тесты сюжета: вехи, пороги долга, письма и две концовки.
+## Запуск:
+##   godot --headless --path <project> --script res://tests/test_story.gd
+##
+## Проверяет и чистую логику Story, и живой путь через valley.tscn:
+## [R] у Степана -> окно платежа -> долг 0 -> финальный экран HUD -> freeplay.
+## Автолоады ищутся через /root (как в остальных тестах режима --script).
+
+const VALLEY_PATH := "res://world/valley/valley.tscn"
+
+var _world: Node
+var _bus: Node
+var _story: Node
+
+var _failures := 0
+var _checks := 0
+
+
+func _init() -> void:
+	await process_frame
+
+	print("=== Empire of Kvass :: story tests ===")
+	_world = root.get_node_or_null("WorldState")
+	_bus = root.get_node_or_null("EventBus")
+	_story = root.get_node_or_null("Story")
+	if _world == null or _bus == null or _story == null:
+		printerr("RESULT: FAIL (автолоады WorldState/EventBus/Story не найдены)")
+		quit(1)
+		return
+
+	_test_milestones()
+	_test_debt_and_endings()
+	await _test_valley_flow()
+
+	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
+	if _failures == 0:
+		print("RESULT: PASS")
+		quit(0)
+	else:
+		printerr("RESULT: FAIL")
+		quit(1)
+
+
+# ---------------------------------------------------------------------------
+# Вехи
+# ---------------------------------------------------------------------------
+
+func _test_milestones() -> void:
+	print("\n[Вехи]")
+	_world.reset_new_game()
+
+	_check(String(_story.get_quest_text("talk_stepan_intro")).contains("Степан"),
+		"стартовая цель говорит про Степана")
+	_check(String(_story.get_quest_text("grow_rye")).contains("рожь"),
+		"цель grow_rye говорит про рожь")
+
+	_story.set_step("grow_rye")
+	_check_eq(String(_world.quest_step), "grow_rye", "set_step переводит квест на grow_rye")
+
+	_story.goal_after_reward()
+	_check_eq(String(_world.quest_step), "first_machine",
+		"после награды без станков цель — первый станок")
+
+	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
+	_check_eq(String(_world.quest_step), "automate",
+		"первый не-автоматизационный станок ведёт к автоматике")
+
+	_world.apply_intent({"action": "craft_machine", "machine_id": "auto_stirrer"})
+	_check_eq(String(_world.quest_step), "pay_debt",
+		"собранная автоматика ведёт к погашению долга")
+	_check(String(_story.get_quest_text("pay_debt")).contains("осталось"),
+		"текст цели долга показывает остаток")
+
+
+# ---------------------------------------------------------------------------
+# Долг, письма, концовки
+# ---------------------------------------------------------------------------
+
+func _test_debt_and_endings() -> void:
+	print("\n[Долг и финал]")
+	_world.reset_new_game()
+
+	var endings_seen: Array[String] = []
+	var on_ending := func() -> void: endings_seen.append("ending")
+	_bus.ending_ready.connect(on_ending)
+
+	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
+	_story.pay_debt(10_000)
+	_check(bool(_world.quest_flags.get("debt_stage_10k", false)),
+		"платёж 10 000 ₽ отмечает первый порог")
+	var first_letter: Array = _story.get_letter_lines()
+	_check(not first_letter.is_empty() and String(first_letter[0]).contains("Кредитор"),
+		"письмо кредитора доступно")
+
+	_story.pay_debt(40_000)
+	_check(bool(_world.quest_flags.get("debt_stage_50k", false)),
+		"суммарно 50 000 ₽ отмечает второй порог")
+	_story.pay_debt(150_000)
+	_check(bool(_world.quest_flags.get("debt_stage_200k", false)),
+		"суммарно 200 000 ₽ отмечает третий порог")
+	_story.pay_debt(300_000)
+	_check(bool(_world.quest_flags.get("debt_stage_500k", false)),
+		"суммарно 500 000 ₽ отмечает четвёртый порог")
+	_check_eq(int(_world.debt), 500_000, "после платежей осталось 500 000 ₽")
+
+	_story.pay_debt(0)
+	_check_eq(int(_world.debt), 0, "последний платёж закрывает долг")
+	_check(bool(_world.quest_flags.get("debt_stage_1m", false)), "порог 1 000 000 ₽ отмечен")
+	_check(bool(_story.is_ending_ready()), "долг закрыт — финал ждёт выбора")
+	_check_eq(String(_world.quest_step), "ending_choice", "веха финала ending_choice")
+	_check_eq(endings_seen.size(), 1, "сигнал ending_ready пришёл ровно один раз")
+
+	# Повторные изменения денег не должны плодить новые сигналы финала.
+	_world.apply_intent({"action": "add_money", "amount": 5})
+	_check_eq(endings_seen.size(), 1, "повторный money_changed не дублирует финал")
+
+	# Свободная игра: записываем концовку, хозяйство не трогаем.
+	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 7})
+	var grains := int(_world.get_item_count("rye_grain"))
+	_check(bool(_story.enter_freeplay("celebrity")), "enter_freeplay(celebrity) принят")
+	_check_eq(String(_world.ending_flag), "celebrity", "ending_flag = celebrity")
+	_check_eq(String(_world.quest_step), "freeplay", "веха freeplay")
+	_check(bool(_world.is_freeplay()), "WorldState.is_freeplay() == true")
+	_check_eq(int(_world.get_item_count("rye_grain")), grains,
+		"freeplay сохраняет хозяйство (предметы)")
+	_check(not bool(_story.is_ending_ready()), "после выбора финал больше не предлагается")
+
+	# Новая история — полный сброс.
+	_story.start_new_game()
+	_check_eq(int(_world.debt), 1_000_000, "новая история: долг снова 1 000 000 ₽")
+	_check_eq(String(_world.ending_flag), "", "новая история: концовка сброшена")
+	_check_eq(String(_world.quest_step), "talk_stepan_intro", "новая история: День 1 и Степан")
+	_check(not bool(_world.is_freeplay()), "новая история: freeplay выключен")
+
+	_bus.ending_ready.disconnect(on_ending)
+
+	# Экран финала отдельно: выбор -> эпилог -> свободная игра.
+	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
+	_story.pay_debt(0)
+	var ui: Control = load("res://ui/ending_ui.gd").new()
+	root.add_child(ui)
+	ui.call("open")
+	_check(bool(ui.call("is_open")), "EndingUi открывается")
+	ui.call("choose", "creditor")
+	var epilogue: Dictionary = _story.get_ending("creditor")
+	_check(not (epilogue.get("lines", []) as Array).is_empty(), "у концовки creditor есть эпилог")
+	ui.call("continue_freeplay")
+	await process_frame
+	_check_eq(String(_world.ending_flag), "creditor", "экран финала записал creditor")
+	_check(bool(_world.is_freeplay()), "экран финала включил свободную игру")
+	_world.reset_new_game()
+
+
+# ---------------------------------------------------------------------------
+# Живой путь через долину: ящик, [R] у Степана, финал в HUD
+# ---------------------------------------------------------------------------
+
+func _test_valley_flow() -> void:
+	print("\n[Долина: ящик, платёж, финал]")
+	var packed: PackedScene = load(VALLEY_PATH)
+	if packed == null:
+		_check(false, "valley.tscn загружается")
+		return
+	var valley: Node = packed.instantiate()
+	root.add_child(valley)
+	await process_frame
+	await process_frame
+
+	var player: Node = valley.get_node_or_null("Player")
+	var layer: Node = valley.get_node_or_null("MinigameLayer")
+	var hud: Node = valley.get_node_or_null("HUD")
+	_check(player != null and layer != null and hud != null, "долина: игрок, слой мини-игр и HUD")
+
+	var stepan: Node = valley.get_node_or_null("Stations/Stepan")
+	var mailbox: Node = valley.get_node_or_null("Stations/Mailbox")
+	_check(stepan != null, "Степан на месте")
+	_check(mailbox != null, "почтовый ящик получил интерактивную зону")
+	if mailbox != null:
+		_check(String(mailbox.call("get_prompt", player)).contains("Почтовый"),
+			"ящик даёт [E]-подсказку")
+		mailbox.call("interact", player)
+		await process_frame
+		var letter := layer.get_node_or_null("MailboxDialog")
+		_check(letter != null, "ящик открывает письмо кредитора")
+		if letter != null:
+			letter.call("cancel")
+			await process_frame
+
+	# [R] у Степана открывает окно платежа и реально уменьшает долг.
+	_world.reset_new_game()
+	_world.apply_intent({"action": "add_money", "amount": 5_000})
+	_check(String(stepan.call("get_alt_prompt", player)).contains("платёж"),
+		"у Степана есть [R] «внести платёж»")
+	stepan.call("alt_interact", player)
+	await process_frame
+	var debt_ui: Node = layer.get_node_or_null("StepanDebtUi")
+	_check(debt_ui != null, "Степан открывает окно платежа")
+	if debt_ui != null:
+		debt_ui.call("pay", 1_000)
+		_check_eq(int(_world.debt), 999_000, "платёж у Степана уменьшил долг на 1 000 ₽")
+		debt_ui.call("cancel")
+		await process_frame
+
+	# Финальный платеж: HUD сам показывает экран двух концовок.
+	_world.reset_new_game()
+	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
+	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 7})
+	stepan.call("alt_interact", player)
+	await process_frame
+	debt_ui = layer.get_node_or_null("StepanDebtUi")
+	_check(debt_ui != null, "перед финалом окно платежа открыто")
+	if debt_ui != null:
+		debt_ui.call("pay", 0)
+	await process_frame
+	await process_frame
+	await process_frame
+
+	var ending_ui: Node = hud.get_node_or_null("Root/EndingUi")
+	_check(ending_ui != null, "при долге 0 HUD показывает финальный экран")
+	if ending_ui != null:
+		ending_ui.call("choose", "celebrity")
+		ending_ui.call("continue_freeplay")
+		await process_frame
+		_check_eq(String(_world.ending_flag), "celebrity", "финал из HUD записал концовку")
+		_check_eq(int(_world.get_item_count("rye_grain")), 7,
+			"после финала хозяйство сохранено")
+		_check_eq(String(_world.quest_step), "freeplay", "после финала идёт freeplay")
+
+	valley.queue_free()
+	await process_frame
+	_world.reset_new_game()
+
+
+# ---------------------------------------------------------------------------
+# Хелперы
+# ---------------------------------------------------------------------------
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if condition:
+		print("  [PASS] %s" % message)
+	else:
+		_failures += 1
+		printerr("  [FAIL] %s" % message)
+
+
+func _check_eq(actual: Variant, expected: Variant, message: String) -> void:
+	_checks += 1
+	if actual == expected:
+		print("  [PASS] %s" % message)
+	else:
+		_failures += 1
+		printerr("  [FAIL] %s (ожидалось: %s, получено: %s)" % [message, str(expected), str(actual)])

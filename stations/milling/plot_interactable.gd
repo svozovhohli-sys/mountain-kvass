@@ -14,6 +14,14 @@ extends StationInteractable
 ##
 ## Визуал — один SurfaceTool-меш из 6 колосков на грядку: 6 draw calls на все
 ## грядки, а не 36. Масштаб меша = growth, поэтому рост виден без пересборки.
+##
+## Затаптывание: по растущей ржи нельзя бегать. Два прохода по грядке
+## (с паузой не меньше TRAMPLE_COOLDOWN) или прыжок прямо на неё ломают рожь —
+## она сбрасывается в пустую грядку, а семена возвращаются в инвентарь.
+## Игрок «на ржи», когда стоит на её коллайдере: рядом с грядкой ([E] полить
+## или собрать) зона не срабатывает, иначе полив ломал бы собственный урожай.
+
+const WeedingScript := preload("res://ui/minigames/weeding_minigame.gd")
 
 const CROP_ID := "rye"
 const HARVEST_ITEM := "rye_grain"
@@ -36,12 +44,32 @@ const STALK_COLOR := Color(0.66, 0.63, 0.28)
 const SWAY_AMPLITUDE := 0.055
 const SWAY_SPEED := 1.6
 
+## Затаптывание ржи.
+## TRAMPLE_HITS проходов (каждый не раньше чем через TRAMPLE_COOLDOWN секунд)
+## ломают рожь; приземление с прыжка — сразу.
+const TRAMPLE_SEEDS := 2
+const TRAMPLE_HITS := 2
+const TRAMPLE_COOLDOWN := 0.7
+## Игрок считается стоящим на ржи, если его ноги не ниже кромки коллайдера
+## грядки (верх = collider_offset_y + collider_size.y / 2) с этим допуском.
+const TRAMPLE_FEET_MARGIN := 0.15
+## Падение быстрее этого (м/с) на входе в зону — приземление с прыжка.
+const TRAMPLE_JUMP_SPEED := -1.5
+
 @export var plot_id: String = "plot_01"
 
 var _visual: MeshInstance3D
 var _soil_marker: Node3D
 var _grow_accum := 0.0
 var _sway_time := 0.0
+## Кэш игрока: поиск по группе — один раз, дальше только проверка позиции.
+var _player_ref: Node3D
+var _trample_hits := 0
+var _trample_cooldown := 0.0
+var _on_rye := false
+var _airborne_over_rye := false
+## Игрок, который полил через прополку: нужен при применении результата.
+var _weed_player: Node = null
 
 
 func _ready() -> void:
@@ -72,12 +100,16 @@ func get_prompt(player: Node) -> String:
 		return "[E] Собрать рожь (+%d)" % HARVEST_QTY
 	if not bool(plot.get("watered", false)):
 		if has_input(player, WATER_ITEM):
-			return "[E] Полить рожь"
+			return "[E] Прополоть и полить рожь"
 		return "Рожь хочет пить — нужно ведро воды"
 	return "Рожь растёт: %d%%" % int(round(float(plot.get("growth", 0.0)) * 100.0))
 
 
 func interact(player: Node) -> void:
+	if _needs_weeding(player):
+		# Полив идёт через прополку: мини-игра открывается в базовом конвейере станции.
+		super.interact(player)
+		return
 	if not WorldState.try_claim(station_id, 0):
 		EventBus.notification.emit("Грядка занята")
 		return
@@ -100,6 +132,33 @@ func interact(player: Node) -> void:
 # Действия (публичные: их же дёргает test_step3)
 # ---------------------------------------------------------------------------
 
+## Растущая непролитая рожь + ведро в руках/инвентаре: полив идёт через прополку.
+func _needs_weeding(player: Node) -> bool:
+	var plot := WorldState.get_plot(plot_id)
+	return not String(plot.get("crop", "")).is_empty() \
+		and not is_ripe() \
+		and not bool(plot.get("watered", false)) \
+		and has_input(player, WATER_ITEM)
+
+
+func _build_minigame(player: Node) -> MinigameBase:
+	if not _needs_weeding(player):
+		return null
+	_weed_player = player
+	return WeedingScript.new()
+
+
+func _apply_minigame_result(result: Dictionary) -> void:
+	var player := _weed_player
+	_weed_player = null
+	if String(result.get("value", "")) != "ok":
+		EventBus.notification.emit("Сорняки не выполоты — полив отложен")
+		return
+	EventBus.notification.emit("Грядка прополота")
+	if water(player):
+		_refresh_visual()
+
+
 func plant() -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	if not String(plot.get("crop", "")).is_empty():
@@ -113,6 +172,7 @@ func plant() -> bool:
 		"plot_id": plot_id,
 		"data": {"crop": CROP_ID, "growth": GROWTH_START, "watered": false},
 	})
+	_grace_trample()
 	EventBus.notification.emit("Рожь посеяна")
 	return true
 
@@ -124,7 +184,7 @@ func water(player: Node) -> bool:
 	if bool(plot.get("watered", false)):
 		return false
 	if not has_input(player, WATER_ITEM):
-		EventBus.notification.emit("Нужно ведро воды из ручья")
+		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return false
 	if not take_input(player, WATER_ITEM):
 		return false
@@ -134,6 +194,7 @@ func water(player: Node) -> bool:
 		"plot_id": plot_id,
 		"data": {"watered": true},
 	})
+	_grace_trample()
 	EventBus.notification.emit("Грядка полита")
 	return true
 
@@ -160,12 +221,125 @@ func is_ripe() -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Затаптывание (публичные: их же дёргают тесты)
+# ---------------------------------------------------------------------------
+
+## Один проход по ржи. true — рожь сломалась (грядка пуста, семена у игрока).
+func trample(hits: int = 1) -> bool:
+	var plot := WorldState.get_plot(plot_id)
+	if hits <= 0 or String(plot.get("crop", "")).is_empty():
+		return false
+	_trample_hits += hits
+	if _trample_hits < TRAMPLE_HITS:
+		EventBus.notification.emit("Рожь примята — ещё раз, и сломается")
+		return false
+	_trample_hits = 0
+	return break_crop()
+
+
+## Сломать рожь: грядка снова пустая и вскопанная, семена — в инвентарь.
+func break_crop() -> bool:
+	var plot := WorldState.get_plot(plot_id)
+	if String(plot.get("crop", "")).is_empty():
+		return false
+	var result: Dictionary = WorldState.apply_intent({
+		"action": "set_plot",
+		"plot_id": plot_id,
+		"data": {"crop": "", "growth": 0.0, "watered": false},
+	})
+	if not bool(result.get("ok", false)):
+		return false
+	WorldState.apply_intent({"action": "add_item", "item_id": SEED_ITEM, "qty": TRAMPLE_SEEDS})
+	EventBus.notification.emit("Рожь затоптана. Семена подобраны: +%d" % TRAMPLE_SEEDS)
+	_refresh_visual()
+	return true
+
+
+# ---------------------------------------------------------------------------
+# Затаптывание: следим, кто стоит на грядке
+# ---------------------------------------------------------------------------
+
+func _tick_trample(delta: float) -> void:
+	if _trample_cooldown > 0.0:
+		_trample_cooldown = maxf(0.0, _trample_cooldown - delta)
+
+	var plot := WorldState.get_plot(plot_id)
+	if String(plot.get("crop", "")).is_empty():
+		_reset_trample()
+		return
+
+	var player := _player()
+	if player == null or not _stands_on_rye(player):
+		# Сошёл с грядки — «прыжок на рожь» больше не считается.
+		_on_rye = false
+		_airborne_over_rye = false
+		return
+
+	# В прыжке над рожью: шаг засчитываем только после приземления, а быстрое
+	# падение запоминаем — это и есть «прыжок на рожь».
+	if not player.is_on_floor():
+		var velocity: Vector3 = player.get("velocity")
+		if velocity.y <= TRAMPLE_JUMP_SPEED:
+			_airborne_over_rye = true
+		return
+
+	if _on_rye:
+		return
+	_on_rye = true
+
+	# Приземление с прыжка ломает рожь сразу, минуя счётчик проходов.
+	if _airborne_over_rye:
+		_airborne_over_rye = false
+		_trample_hits = 0
+		break_crop()
+		return
+
+	# Шаг по ржи: cooldown не даёт одному проходу засчитаться дважды.
+	if _trample_cooldown > 0.0:
+		return
+	_trample_cooldown = TRAMPLE_COOLDOWN
+	trample(1)
+
+
+## Игрок «на ржи»: по горизонтали внутри пятна грядки, по высоте — на её
+## коллайдере. Рядом с грядкой ([E] полить/собрать) зона не срабатывает:
+## коллайдер отодвигает игрока на радиус капсулы за край пятна.
+func _stands_on_rye(player: Node3D) -> bool:
+	var size := collider_size if collider_size != Vector3.ZERO else Vector3(2.2, 0.6, 1.6)
+	var local := to_local(player.global_position)
+	var feet_level := collider_offset_y + size.y * 0.5 - TRAMPLE_FEET_MARGIN
+	if local.y < feet_level:
+		return false
+	return absf(local.x) <= size.x * 0.5 and absf(local.z) <= size.z * 0.5
+
+
+func _player() -> Node3D:
+	if _player_ref == null or not is_instance_valid(_player_ref):
+		_player_ref = get_tree().get_first_node_in_group("player") as Node3D
+	return _player_ref
+
+
+func _reset_trample() -> void:
+	_trample_hits = 0
+	_on_rye = false
+	_airborne_over_rye = false
+
+
+## Игрок только что работал на грядке руками (посадил/полил): его шаг по ней
+## не считается — иначе можно «затоптать» рожь, стоя на ней во время полива.
+func _grace_trample() -> void:
+	_trample_hits = 0
+	_trample_cooldown = TRAMPLE_COOLDOWN
+
+
+# ---------------------------------------------------------------------------
 # Рост
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	_sway_time += delta
 	_animate_sway()
+	_tick_trample(delta)
 
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty() \

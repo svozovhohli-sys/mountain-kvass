@@ -9,8 +9,9 @@ extends SceneTree
 ## поиск узлов по /root через get_node_or_null().
 
 const EXPECTED_COUNTS := {
-	"items": 23,
-	"recipes": 5,
+	# +2 предмета (bottle_kvass_berry/herbal) и +2 рецепта настоев (Фаза 2.3).
+	"items": 25,
+	"recipes": 7,
 	"blueprints": 5,
 	"machines": 5,
 	"flavors": 2,

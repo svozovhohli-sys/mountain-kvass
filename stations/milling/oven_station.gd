@@ -2,13 +2,16 @@ class_name OvenStation
 extends StationInteractable
 ## Печь и сухари (этап 2). 2 rye_grain -> мини-игра обжарки -> 2 rye_rusks.
 ##
-## Три режима обжарки — это зоны на бегунке: светлая / средняя / тёмная.
+## Мини-игра «Выпечка» (ui/minigames/baking_minigame.gd): три режима обжарки —
+## зоны на шкале жара: светлая / средняя (золото) / тёмная.
 ## Режим уходит в WorldState.batch_quality["roast"] и потом влияет на цену
 ## бутылки в лавке (светлая дешевле, средняя — база).
 ##
 ## Фаза 2.2: скрафченная «Сухарорезка» (machine_id = bread_cutter) режет хлеб
 ## ровными ломтями, поэтому из той же партии выходит на один сухарь больше.
 ## Обжарку по-прежнему выбирает игрок — автоматизация ускоряет, но не решает.
+
+const BakingScript := preload("res://ui/minigames/baking_minigame.gd")
 
 const GRAIN := "rye_grain"
 const RUSKS := "rye_rusks"
@@ -74,32 +77,13 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if WorldState.get_item_count(GRAIN) < GRAIN_COST:
 		EventBus.notification.emit("Нужно %d меры зерна" % GRAIN_COST)
 		return null
-	return TimingMinigame.new()
+	return BakingScript.new()
 
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
-	ctx["title"] = "Обжарка сухарей"
-	ctx["hint"] = "Останови бегунок. Светлая — мягкий вкус, тёмная — смелая горчинка."
-	ctx["button"] = "Вынуть противень"
-	ctx["speed"] = 0.55
-	ctx["zones"] = [
-		{
-			"from": 0.0, "to": 0.33, "label": "Светлая", "value": "light",
-			"color": Color(0.86, 0.80, 0.58, 0.55),
-			"marker_color": Color(0.96, 0.92, 0.70),
-		},
-		{
-			"from": 0.33, "to": 0.66, "label": "Средняя", "value": "medium",
-			"color": Color(0.78, 0.52, 0.24, 0.55),
-			"marker_color": Color(1.0, 0.78, 0.42),
-		},
-		{
-			"from": 0.66, "to": 1.0, "label": "Тёмная", "value": "dark",
-			"color": Color(0.36, 0.22, 0.14, 0.65),
-			"marker_color": Color(0.80, 0.52, 0.32),
-		},
-	]
+	ctx["title"] = "Выпечка сухарей"
+	ctx["hint"] = "Держи жар в золотой зоне 3 секунды. Чуть ниже — светлые, выше — тёмные сухари."
 	return ctx
 
 

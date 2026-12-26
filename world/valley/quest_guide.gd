@@ -1,0 +1,304 @@
+class_name QuestGuide
+extends Node3D
+## Визуальная навигация обучения: золотистый ромб над текущей целью и
+## пунктирная дорожка по полу от игрока к ней.
+##
+## Узел самостоятельный: valley.gd создаёт его рядом с ValleyLife, а всё
+## остальное — внутри. Цель берётся из Story/WorldState (quest_step), поэтому
+## после загрузки сейва и смены вехи маркер переезжает сам, без ручных вызовов.
+##
+## Бюджет draw calls (HD 8670M): ромб — 1 MeshInstance3D, дорожка — 1
+## MultiMeshInstance3D (все тики одним вызовом). Материалы простые: ромб
+## светится эмиссией, тики — unshaded, тени оба не отбрасывают.
+##
+## Дорожка пересобирается ~10 раз в секунду (REFRESH_INTERVAL), а не каждый
+## кадр: игрок движется плавно, а 40 set_instance_transform в кадр — лишняя
+## работа для слабого ноутбука. Ромб при этом анимируется каждый кадр: это
+## только поворот и сдвиг одного узла.
+
+## Как часто пересобирать дорожку (секунды). 0.1 = 10 раз в секунду.
+const REFRESH_INTERVAL := 0.1
+## Тиков в дорожке. Шаг подбирается под дистанцию, поэтому линия всегда
+## доходит от игрока до цели, а не обрывается на полпути.
+const TICK_COUNT := 40
+const MIN_TICK_SPACING := 0.55
+const MAX_TICK_SPACING := 1.6
+## Тики лежат чуть выше полотна тропинок (0.048) и дороги (0.04): иначе на
+## стыке плоскостей начинается z-fighting.
+const TICK_LIFT := 0.06
+const TICK_SIZE := 0.18
+const TICK_COLOR := Color(1.0, 0.93, 0.72, 0.85)
+
+const MARKER_COLOR := Color(1.0, 0.80, 0.30)
+const MARKER_EMISSION := 1.9
+const MARKER_RADIUS := 0.24
+const MARKER_HALF_HEIGHT := 0.36
+const MARKER_BOB_SPEED := 2.1
+const MARKER_BOB_HEIGHT := 0.10
+const MARKER_PULSE := 0.06
+const MARKER_SPIN_SPEED := 1.1
+
+## Цели вех в мировых координатах долины (совпадают с valley.tscn и
+## ValleyBuilder). Высота — над землёй: над верстаком ромб поднят выше крыши
+## сарая, иначе снаружи его не видно.
+const STEPAN_POSITION := Vector3(19.4, 0.0, 14.4)
+const STEPAN_HEIGHT := 2.3
+const PLOT_POSITION := Vector3(-7.0, 0.0, -2.4)
+const PLOT_HEIGHT := 1.6
+const WORKBENCH_POSITION := Vector3(10.4, 0.0, -13.9)
+const WORKBENCH_HEIGHT := 3.8
+const SHOP_POSITION := Vector3(6.0, 0.0, 56.5)
+const SHOP_HEIGHT := 2.6
+
+var _marker: MeshInstance3D
+var _line: MultiMeshInstance3D
+var _multimesh: MultiMesh
+## Поворот тика на 45°: квадратик читается ромбиком, как и маркер.
+var _tick_basis := Basis(Vector3.UP, PI * 0.25)
+
+## ValleyBuilder: у него берём высоту рельефа, чтобы тики не висели в воздухе
+## и не утопали в холмах. Ссылка необязательна — без неё считаем землю плоской.
+var _builder: Node
+var _player: Node3D
+
+## Мировая точка цели (без покачивания) — от неё считается и маркер, и линия.
+var _target_world := Vector3.ZERO
+var _clock := 0.0
+var _refresh_timer := 0.0
+var _visible := false
+
+
+func _ready() -> void:
+	var parent := get_parent()
+	if parent != null:
+		_builder = parent.get_node_or_null("ValleyBuilder")
+	_build_marker()
+	_build_line()
+	EventBus.quest_updated.connect(_on_quest_updated)
+	EventBus.game_loaded.connect(_on_game_loaded)
+	_refresh()
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	_refresh_timer += delta
+	if _refresh_timer >= REFRESH_INTERVAL:
+		_refresh_timer = 0.0
+		_refresh()
+	if _visible:
+		_animate_marker(delta)
+
+
+# ---------------------------------------------------------------------------
+# Сборка визуала
+# ---------------------------------------------------------------------------
+
+## Ромб — октаэдр из 8 треугольников: дешевле любой готовой сферы и точно
+## читается как маркер. Нормали считаем по граням и при нужде разворачиваем
+## обход вершин, поэтому меш не зависит от порядка точек в списке.
+func _build_marker() -> void:
+	_marker = MeshInstance3D.new()
+	_marker.name = "Marker"
+	_marker.mesh = _diamond_mesh()
+	_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_marker.visible = false
+	add_child(_marker)
+
+
+func _build_line() -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(TICK_SIZE, 0.02, TICK_SIZE)
+	mesh.material = _tick_material()
+
+	_multimesh = MultiMesh.new()
+	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_multimesh.mesh = mesh
+	_multimesh.instance_count = TICK_COUNT
+	_multimesh.visible_instance_count = 0
+
+	_line = MultiMeshInstance3D.new()
+	_line.name = "Line"
+	_line.multimesh = _multimesh
+	_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_line.visible = false
+	add_child(_line)
+
+
+func _diamond_mesh() -> ArrayMesh:
+	var top := Vector3(0.0, MARKER_HALF_HEIGHT, 0.0)
+	var bottom := Vector3(0.0, -MARKER_HALF_HEIGHT, 0.0)
+	var ring := [
+		Vector3(MARKER_RADIUS, 0.0, 0.0),
+		Vector3(0.0, 0.0, MARKER_RADIUS),
+		Vector3(-MARKER_RADIUS, 0.0, 0.0),
+		Vector3(0.0, 0.0, -MARKER_RADIUS),
+	]
+	var faces := [
+		[top, ring[0], ring[1]], [top, ring[1], ring[2]],
+		[top, ring[2], ring[3]], [top, ring[3], ring[0]],
+		[bottom, ring[1], ring[0]], [bottom, ring[2], ring[1]],
+		[bottom, ring[3], ring[2]], [bottom, ring[0], ring[3]],
+	]
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for face in faces:
+		var a: Vector3 = face[0]
+		var b: Vector3 = face[1]
+		var c: Vector3 = face[2]
+		var normal := (b - a).cross(c - a)
+		# Октаэдр выпуклый и стоит в начале координат: если нормаль смотрит
+		# внутрь, значит обход вершин обратный — меняем b и c местами.
+		if normal.dot((a + b + c) / 3.0) < 0.0:
+			var swap := b
+			b = c
+			c = swap
+			normal = -normal
+		normal = normal.normalized()
+		vertices.append(a)
+		vertices.append(b)
+		vertices.append(c)
+		normals.append(normal)
+		normals.append(normal)
+		normals.append(normal)
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, _marker_material())
+	return mesh
+
+
+func _marker_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = MARKER_COLOR
+	material.emission_enabled = true
+	material.emission = MARKER_COLOR
+	material.emission_energy_multiplier = MARKER_EMISSION
+	material.roughness = 0.6
+	material.disable_receive_shadows = true
+	return material
+
+
+func _tick_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = TICK_COLOR
+	material.disable_receive_shadows = true
+	return material
+
+
+# ---------------------------------------------------------------------------
+# Обновление цели
+# ---------------------------------------------------------------------------
+
+## Веха -> мировая точка. Пустой словарь — цель не показываем (финал,
+## свободная игра и незнакомые шаги).
+func _resolve_target() -> Dictionary:
+	var step := String(WorldState.quest_step)
+	if step == Story.STEP_FREEPLAY or step == Story.STEP_ENDING:
+		return {}
+	if step == Story.STEP_INTRO or step == Story.STEP_STEPAN_REWARD:
+		return {"position": STEPAN_POSITION, "height": STEPAN_HEIGHT}
+	if step == Story.STEP_GROW_RYE:
+		return {"position": PLOT_POSITION, "height": PLOT_HEIGHT}
+	if step == Story.STEP_FIRST_MACHINE or step == Story.STEP_AUTOMATE:
+		return {"position": WORKBENCH_POSITION, "height": WORKBENCH_HEIGHT}
+	if step == Story.STEP_PAY_DEBT:
+		return {"position": SHOP_POSITION, "height": SHOP_HEIGHT}
+	return {}
+
+
+func _refresh() -> void:
+	if _marker == null or _line == null:
+		return
+	var target := _resolve_target()
+	if target.is_empty():
+		_set_visible(false)
+		return
+
+	var position: Vector3 = target["position"]
+	var height := float(target["height"])
+	_target_world = Vector3(
+		position.x, _ground_height(position.x, position.z) + height, position.z
+	)
+	_marker.global_position = _target_world
+	_marker.scale = Vector3.ONE
+	_set_visible(true)
+	_refresh_line()
+
+
+func _refresh_line() -> void:
+	var player := _get_player()
+	if player == null:
+		_multimesh.visible_instance_count = 0
+		return
+
+	# MultiMesh живёт в локальных координатах узла, а игрок и цель — в мировых.
+	var from := to_local(player.global_position)
+	var to := to_local(_target_world)
+	from.y = 0.0
+	to.y = 0.0
+
+	var distance := from.distance_to(to)
+	if distance < MIN_TICK_SPACING:
+		_multimesh.visible_instance_count = 0
+		return
+
+	var spacing := clampf(distance / float(TICK_COUNT), MIN_TICK_SPACING, MAX_TICK_SPACING)
+	var count := clampi(int(ceil(distance / spacing)), 1, TICK_COUNT)
+	var direction := (to - from) / distance
+	for i in range(count):
+		var point := from + direction * (spacing * (float(i) + 0.5))
+		point.y = _ground_height(point.x, point.z) + TICK_LIFT
+		_multimesh.set_instance_transform(i, Transform3D(_tick_basis, point))
+	_multimesh.visible_instance_count = count
+
+
+func _set_visible(value: bool) -> void:
+	_visible = value
+	if _marker != null:
+		_marker.visible = value
+	if _line != null:
+		_line.visible = value
+
+
+## Лёгкое покачивание и поворот: маркер «парит», а не висит гвоздём.
+func _animate_marker(delta: float) -> void:
+	_marker.rotation.y += delta * MARKER_SPIN_SPEED
+	var bob := sin(_clock * MARKER_BOB_SPEED) * MARKER_BOB_HEIGHT
+	_marker.global_position = _target_world + Vector3(0.0, bob, 0.0)
+	var pulse := 1.0 + sin(_clock * MARKER_BOB_SPEED * 1.7) * MARKER_PULSE
+	_marker.scale = Vector3(pulse, pulse, pulse)
+
+
+# ---------------------------------------------------------------------------
+# Помощники
+# ---------------------------------------------------------------------------
+
+## Высота рельефа из ValleyBuilder: тики повторяют землю, а не режут холмы.
+## Без билдера (отдельная сцена, тесты) считаем землю плоской.
+func _ground_height(x: float, z: float) -> float:
+	if _builder != null and _builder.has_method("terrain_height"):
+		return float(_builder.call("terrain_height", x, z))
+	return 0.0
+
+
+func _get_player() -> Node3D:
+	if _player != null and is_instance_valid(_player):
+		return _player
+	_player = get_tree().get_first_node_in_group("player") as Node3D
+	return _player
+
+
+func _on_quest_updated(_step_id: String, _text: String) -> void:
+	_refresh()
+
+
+func _on_game_loaded() -> void:
+	_refresh()

@@ -484,7 +484,11 @@ func _test_cycle() -> void:
 	_world.batch_quality.erase("wort_temp")
 
 	# --- Штамп на партию --------------------------------------------------
+	# Штампуются только реально готовые бутылки: без них стол не клеит этикетки.
 	var label_station := _node("Stations/LabelStation")
+	_check_eq(int(label_station.call("ready_bottle_count")), 0, "до розлива готовых бутылок нет")
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 3})
+	_check_eq(int(label_station.call("ready_bottle_count")), 3, "штамп видит 3 готовые бутылки")
 	_check(String(label_station.call("get_alt_prompt", _player)).contains("Штамп"),
 		"после крафта у стола этикеток есть [R] Штамп")
 	label_station.call("alt_interact", _player)

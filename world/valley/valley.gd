@@ -36,6 +36,36 @@ const BUDGET_MIN_FPS := 30.0
 const BUDGET_MAX_DRAW_CALLS := 250
 const BUDGET_MAX_PRIMITIVES := 30000
 
+## Скрипт интерактивного колодца грузим явным preload, а не по глобальному
+## имени: так Valley не зависит от кэша class_name (в чистом клоне .godot/ пуст).
+const WellScript := preload("res://world/landmarks/well_interactable.gd")
+## Почтовый ящик: модель строит ValleyBuilder, интерактив добавляем здесь.
+const MailboxScript := preload("res://world/landmarks/mailbox_interactable.gd")
+## Координаты совпадают с моделью ящика в ValleyBuilder (x=8.9, z=ROAD_Z-3.5).
+const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
+## Визуальная навигация обучения: ромб над целью и пунктир по полу. Грузим
+## скрипт явным preload, как и остальные узлы, создаваемые здесь.
+const QuestGuideScript := preload("res://world/valley/quest_guide.gd")
+
+## Физические пропы и переносной ящик у мастерской: скрипты грузим явным
+## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
+const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+const CarryCrateScript := preload("res://entities/physics/carry_crate.gd")
+## Ящик стоит перед навесом-мастерской (STEPAN_WORKSHOP = 18.5, 0, 18.5),
+## на открытом дворе — не на каменной площадке и не на тропинке.
+const CARRY_CRATE_POSITION := Vector3(18.5, 0.0, 22.6)
+## Стартовые пропы для наглядности: бутылка кваса и кучка сосновых брёвен.
+const STARTER_PROPS := [
+	["bottle_kvass_classic", Vector3(17.5, 0.0, 22.0)],
+	["pine_wood", Vector3(19.5, 0.0, 22.0)],
+]
+## Высота спавна над землёй: тело чуть падает и укладывается само.
+const CARRY_PROP_LIFT := 0.3
+
+## Вступительная кат-сцена новой игры (День 1): флаг в WorldState.quest_flags.
+const INTRO_FLAG := "intro_cutscene_done"
+const CutscenePlayerScript := preload("res://ui/cutscene_player.gd")
+
 const SUN_WARM := Color(1.0, 0.68, 0.42)
 const SUN_NOON := Color(1.0, 0.96, 0.88)
 const SUN_NIGHT := Color(0.42, 0.52, 0.78)
@@ -100,6 +130,11 @@ const SKY_AMBIENT_FACTORS := [0.50, 0.62, 0.85, 1.10, 0.90, 0.65, 0.50]
 ## если его нет в сцене, — так valley.tscn остаётся без лишних зависимостей.
 var _valley_life: ValleyLife
 
+## Навигация обучения: маркер над текущей целью и пунктирная дорожка к ней.
+## Узел создаётся здесь, если его нет в сцене, — valley.tscn остаётся без
+## лишних зависимостей.
+var _quest_guide: Node3D
+
 var _smoke_test := false
 var _frames := 0
 var _measured_frames := 0
@@ -125,6 +160,10 @@ func _ready() -> void:
 	GraphicsSettings.apply_preset(GraphicsSettings.get_preset(), world_environment, sun)
 	_last_day = WorldState.day
 	_ensure_valley_life()
+	_ensure_well()
+	_ensure_mailbox()
+	_ensure_quest_guide()
+	_ensure_carry_props()
 	# Материал ручья живёт в ValleyBuilder: сдвигаем ему UV, а не геометрию.
 	_water_material = builder.get("water_material") as StandardMaterial3D
 	# Колесо тоже строит ValleyBuilder: здесь мы его только крутим.
@@ -146,6 +185,7 @@ func _ready() -> void:
 		])
 
 	_update_sun(WorldState.time_of_day)
+	_maybe_play_intro()
 
 
 func _process(delta: float) -> void:
@@ -182,6 +222,174 @@ func _ensure_valley_life() -> void:
 	# Стартовое время берём из состояния мира: после загрузки сохранения или
 	# сна долина может начаться не с утра.
 	_valley_life.set_day_time(WorldState.time_of_day)
+
+
+# ---------------------------------------------------------------------------
+# Колодец
+# ---------------------------------------------------------------------------
+
+## Колодец во дворе: модель строит ValleyBuilder, а интерактивный узел для
+## [E] «Набрать воды из колодца» добавляется здесь, если его ещё нет.
+##
+## Вызов идемпотентен: сначала смотрим группу WellInteractable.WELL_GROUP,
+## потом — нет ли рядом (2 м) любого другого интерактивного объекта. Значит,
+## если колодец позже подключат прямо в valley.tscn (Stations/Well), второй
+## узел поверх того же места не появится.
+func _ensure_well() -> void:
+	var well := builder.get_node_or_null("VillageWell") as Node3D
+	if well == null:
+		return
+	if get_tree().get_first_node_in_group(WellScript.WELL_GROUP) != null:
+		return
+	for node in get_tree().get_nodes_in_group(InteractableBase.GROUP):
+		if node is Node3D \
+				and (node as Node3D).global_position.distance_to(well.global_position) < 2.0:
+			return
+
+	var well_body := WellScript.new()
+	well_body.name = "Well"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(well_body)
+	# Позицию берём у самой модели: если колодец переедет в ValleyBuilder,
+	# интерактивная зона переедет вместе с ним.
+	well_body.global_position = well.global_position
+
+
+# ---------------------------------------------------------------------------
+# Почтовый ящик
+# ---------------------------------------------------------------------------
+
+## Интерактивная зона почтового ящика. Модель уже стоит в долине (ValleyBuilder),
+## а этот узел даёт [E] «прочитать письмо» и [R] «внести платёж». Как и колодец,
+## вызов идемпотентен: если ящик когда-нибудь добавят в valley.tscn, дубля не будет.
+func _ensure_mailbox() -> void:
+	if get_tree().get_first_node_in_group(MailboxScript.MAILBOX_GROUP) != null:
+		return
+	for node in get_tree().get_nodes_in_group(InteractableBase.GROUP):
+		if node is Node3D \
+				and (node as Node3D).global_position.distance_to(MAILBOX_POSITION) < 1.5:
+			return
+
+	var mailbox := MailboxScript.new()
+	mailbox.name = "Mailbox"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(mailbox)
+	mailbox.global_position = MAILBOX_POSITION
+
+
+# ---------------------------------------------------------------------------
+# Навигация обучения
+# ---------------------------------------------------------------------------
+
+## QuestGuide — самостоятельный узел: сам читает текущую веху из Story и
+## рисует маркер над целью и пунктир от игрока. Здесь только создаём его, если
+## в сцене его ещё нет (как ValleyLife и колодец), поэтому valley.tscn не
+## обрастает зависимостями, а headless-тесты видят ту же сцену.
+func _ensure_quest_guide() -> void:
+	_quest_guide = get_node_or_null("QuestGuide") as Node3D
+	if _quest_guide != null:
+		return
+	_quest_guide = QuestGuideScript.new()
+	_quest_guide.name = "QuestGuide"
+	add_child(_quest_guide)
+
+
+# ---------------------------------------------------------------------------
+# Физические пропы и переносной ящик
+# ---------------------------------------------------------------------------
+
+## Ящик и два стартовых пропа у мастерской. Узлы создаются здесь, а не в
+## valley.tscn: сцена остаётся без лишних зависимостей, а headless-тесты видят
+## ту же долину. Идемпотентно — по группе CarryCrate.CRATE_GROUP.
+## Высоту берём из ValleyBuilder.terrain_height + 0.3 и отдаём физике: тела
+## чуть падают и укладываются сами, без ручной подгонки под рельеф.
+func _ensure_carry_props() -> void:
+	if get_tree().get_first_node_in_group(CarryCrateScript.CRATE_GROUP) != null:
+		return
+
+	var holder := get_node_or_null("CarryProps")
+	if holder == null:
+		holder = Node3D.new()
+		holder.name = "CarryProps"
+		add_child(holder)
+
+	var crate := CarryCrateScript.new()
+	crate.name = "CarryCrate"
+	holder.add_child(crate)
+	crate.global_position = _carry_ground_point(CARRY_CRATE_POSITION)
+
+	for entry in STARTER_PROPS:
+		var prop := PhysPropScript.new()
+		prop.item_id = String(entry[0])
+		prop.name = "PhysProp_%s" % String(entry[0])
+		holder.add_child(prop)
+		prop.global_position = _carry_ground_point(entry[1] as Vector3)
+
+
+## Точка спавна: высота рельефа в этой точке плюс запас, чтобы тело не
+## застряло в террейне. terrain_height живёт в ValleyBuilder, поэтому зовём
+## через call — Valley не зависит от его типа.
+func _carry_ground_point(point: Vector3) -> Vector3:
+	var height := 0.0
+	if builder != null and builder.has_method("terrain_height"):
+		height = float(builder.call("terrain_height", point.x, point.z))
+	return Vector3(point.x, height + CARRY_PROP_LIFT, point.z)
+
+
+# ---------------------------------------------------------------------------
+# Вступительная кат-сцена
+# ---------------------------------------------------------------------------
+
+## Новая игра (День 1) — три плана один раз. Флаг ставим сразу, до показа:
+## пропуск или выход посреди сцены не должны запускать её снова. В headless
+## и в smoke-тесте сцена не нужна — просто помечаем флаг.
+func _maybe_play_intro() -> void:
+	if _smoke_test or WorldState.day != 1 or bool(WorldState.quest_flags.get(INTRO_FLAG, false)):
+		return
+	WorldState.quest_flags[INTRO_FLAG] = true
+	if DisplayServer.get_name() == "headless":
+		return
+	_play_intro.call_deferred()
+
+
+func _play_intro() -> void:
+	if not is_inside_tree():
+		return
+	var camera := Camera3D.new()
+	camera.name = "IntroCamera"
+	add_child(camera)
+
+	var shots: Array[Dictionary] = [
+		# 1. Общий пролёт над долиной и горами.
+		{
+			"from": Vector3(-46.0, 34.0, 58.0), "to": Vector3(44.0, 40.0, 46.0),
+			"look_from": Vector3(0.0, 3.0, 0.0), "look_to": Vector3(-4.0, 8.0, -34.0),
+			"duration": 3.8,
+			"caption": "Горный Квас\nДолина, где каждый глоток — история",
+		},
+		# 2. Ручей, мостик и водяное колесо.
+		{
+			"from": Vector3(-11.0, 4.2, -6.0), "to": Vector3(9.0, 3.2, -34.0),
+			"look_from": Vector3(-3.0, 0.2, -20.0), "look_to": Vector3(-1.0, 0.6, -21.0),
+			"duration": 3.5,
+			"caption": "Старая мельница и чистый горный ручей",
+		},
+		# 3. Наезд на двор, бревенчатый дом и Деда Степана.
+		{
+			"from": Vector3(3.0, 3.2, 20.0), "to": Vector3(14.0, 2.4, 8.0),
+			"look_from": Vector3(0.0, 1.6, 2.0), "look_to": Vector3(19.4, 1.3, 14.4),
+			"duration": 3.6,
+			"caption": "Поговори с Дедом Степаном, чтобы начать",
+		},
+	]
+
+	var cutscene := CutscenePlayerScript.new()
+	add_child(cutscene)
+	cutscene.play_sequence(camera, shots, func() -> void: camera.queue_free())
 
 
 # ---------------------------------------------------------------------------
@@ -297,14 +505,21 @@ func _apply_sky(time_of_day: float) -> void:
 		blend = clampf((time_of_day - t0) / (t1 - t0), 0.0, 1.0)
 	blend = smoothstep(0.0, 1.0, blend)
 
+	var horizon := _blend_stop(SKY_HORIZON_COLORS, index, next, blend)
 	var sky := env.sky
 	if sky != null:
 		var material := sky.sky_material
 		if material is ProceduralSkyMaterial:
 			var procedural := material as ProceduralSkyMaterial
 			procedural.sky_top_color = _blend_stop(SKY_TOP_COLORS, index, next, blend)
-			procedural.sky_horizon_color = _blend_stop(SKY_HORIZON_COLORS, index, next, blend)
+			procedural.sky_horizon_color = horizon
 			procedural.ground_horizon_color = _blend_stop(SKY_GROUND_HORIZON_COLORS, index, next, blend)
+
+	# Туман красим в цвет горизонта: сам горизонт уже меняется плавно кадр за
+	# кадром, поэтому fog_light_color едет за ним без ступенек — дальний туман на
+	# рассвете, днём и на закате сливается с небом. Цвет берём из палитры, даже
+	# если в пресете кастомный скайбокс, а не ProceduralSkyMaterial.
+	env.fog_light_color = horizon
 
 	# Базу берём из пресета по одному разу на каждый Environment: динамика только
 	# масштабирует её, чтобы «Низкие» оставались темнее «Высоких».

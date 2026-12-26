@@ -4,7 +4,8 @@ extends StationInteractable
 ##
 ## Недоброд — квас есть, но «молодой»; оптимум — как надо; перекисший —
 ## уксус (vinegar_kvass, продаётся «на переработку» за 40 ₽).
-## Мини-игра — тот же бегунок, но медленный: пузырьки успевают «подумать».
+## Мини-игра «Брожение» (ui/minigames/fermenting_minigame.gd): снимай пену,
+## пока шкала брожения не дойдёт до 100%. Перелив — уксус (value "over").
 ##
 ## Сорта (Фаза 2): [R] переключает сорт партии (FlavorData.id из core/ids.gd).
 ## Окрошечный зреет без сахара и дольше — 19 игровых часов по рецепту
@@ -12,6 +13,8 @@ extends StationInteractable
 ## `fermented_kvass_okroshka`, а не базовый `fermented_kvass`.
 ##
 ## Горячее сусло в бочку не льётся: закваска сварится (см. BoilerStation).
+
+const FermentingScript := preload("res://ui/minigames/fermenting_minigame.gd")
 
 const WORT := "wort_bucket"
 const YEAST := "yeast"
@@ -83,32 +86,13 @@ func _build_minigame(player: Node) -> MinigameBase:
 	if WorldState.get_item_count(YEAST) < 1:
 		EventBus.notification.emit("Нужна закваска")
 		return null
-	return TimingMinigame.new()
+	return FermentingScript.new()
 
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Брожение в бочке"
-	ctx["hint"] = "Слушай пузырьки: останови, когда бродяга на пике — перекисшее станет уксусом."
-	ctx["button"] = "Закрыть бочку"
-	ctx["speed"] = 0.42
-	ctx["zones"] = [
-		{
-			"from": 0.0, "to": 0.34, "label": "Недоброд", "value": "under",
-			"color": Color(0.55, 0.52, 0.30, 0.55),
-			"marker_color": Color(0.88, 0.86, 0.52),
-		},
-		{
-			"from": 0.34, "to": 0.72, "label": "Оптимум", "value": "optimal",
-			"color": Color(0.32, 0.55, 0.30, 0.6),
-			"marker_color": Color(0.72, 1.0, 0.62),
-		},
-		{
-			"from": 0.72, "to": 1.0, "label": "Перекисает", "value": "over",
-			"color": Color(0.65, 0.28, 0.34, 0.6),
-			"marker_color": Color(1.0, 0.56, 0.60),
-		},
-	]
+	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%. Перелив — квас перекиснет."
 	return ctx
 
 

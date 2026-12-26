@@ -141,7 +141,7 @@ collider_size = Vector3(1.4, 1.2, 1.1)
 collider_offset_y = 0.6
 
 [node name="Stepan" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(0.819152, 0, 0.573576, 0, 1, 0, -0.573576, 0, 0.819152, 19.4, 0, 14.4)
+transform = Transform3D(-0.173648, 0, -0.984808, 0, 1, 0, 0.984808, 0, -0.173648, 19.4, 0, 14.4)
 script = ExtResource("16_stepan")
 
 [node name="Shop" type="StaticBody3D" parent="Stations"]

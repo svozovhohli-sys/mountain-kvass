@@ -3,8 +3,8 @@ extends StationInteractable
 ## Котёл для сусла (этап 3). 1 rye_rusks + 1 water_bucket -> 1 wort_bucket.
 ##
 ## Вода приходит из рук (тяжёлое ведро) или из инвентаря — станок не заставляет
-## бегать за ведром повторно. Мини-игра — «не перелей»: бегунок кипения,
-## остановка в зелёной зоне даёт аккуратное сусло, у края — «убежало».
+## бегать за ведром повторно. Мини-игра «Варка» (ui/minigames/brewing_minigame.gd):
+## огонь и мешалка, пена не должна убежать; итог — ok / weak / spilled.
 ##
 ## Шаг охлаждения (Фаза 2): после варки сусло ~90 °C, и лить его в бочку нельзя —
 ## закваска «сварится». Температура партии живёт в WorldState.batch_quality
@@ -16,6 +16,9 @@ extends StationInteractable
 ## Фаза 2.2: скрафченная «Мешалка сусла» (machine_id = auto_stirrer) крутит
 ## лопасти сама, и естественное остывание идёт втрое быстрее — [E] не нужен,
 ## но и не запрещён: рука по-прежнему даёт свои −8 °C за взмах.
+
+const BrewingScript := preload("res://ui/minigames/brewing_minigame.gd")
+const CoolingScript := preload("res://ui/minigames/cooling_minigame.gd")
 
 const RUSKS := "rye_rusks"
 const WATER := "water_bucket"
@@ -77,55 +80,50 @@ func get_prompt(player: Node) -> String:
 	return super.get_prompt(player)
 
 
-## Пока сусло горячее, [E] — это размешивание (ускоренное охлаждение).
-func interact(player: Node) -> void:
-	if wort_temp() > PITCH_MAX_TEMP:
-		stir()
-		return
-	super.interact(player)
-
-
+## Пока сусло горячее, [E] — это охлаждение (мини-игра «Охлаждение»).
 func _build_minigame(player: Node) -> MinigameBase:
 	if wort_temp() > PITCH_MAX_TEMP:
-		EventBus.notification.emit("В котле ещё горячее сусло — сначала остудите")
-		return null
+		return CoolingScript.new()
 	if WorldState.get_item_count(RUSKS) < 1:
 		EventBus.notification.emit("Сначала нужны сухари")
 		return null
 	if not has_input(player, WATER):
-		EventBus.notification.emit("Нужно ведро воды из ручья")
+		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return null
-	return TimingMinigame.new()
+	return BrewingScript.new()
 
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
-	ctx["title"] = "Кипячение сусла"
-	ctx["hint"] = "Останови бегунок в зелёной зоне — иначе сусло убежит через край."
-	ctx["button"] = "Снять котёл"
-	ctx["speed"] = 0.9
-	ctx["zones"] = [
-		{
-			"from": 0.0, "to": 0.42, "label": "Не догрелось", "value": "weak",
-			"color": Color(0.35, 0.45, 0.55, 0.55),
-			"marker_color": Color(0.70, 0.80, 0.90),
-		},
-		{
-			"from": 0.42, "to": 0.78, "label": "Кипит ровно", "value": "ok",
-			"color": Color(0.30, 0.55, 0.32, 0.6),
-			"marker_color": Color(0.70, 1.0, 0.66),
-		},
-		{
-			"from": 0.78, "to": 1.0, "label": "Убегает!", "value": "spilled",
-			"color": Color(0.72, 0.26, 0.18, 0.6),
-			"marker_color": Color(1.0, 0.52, 0.38),
-		},
-	]
+	if is_wort_hot():
+		ctx["title"] = "Охлаждение сусла"
+		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт."
+	else:
+		ctx["title"] = "Кипячение сусла"
+		ctx["hint"] = "Держи огонь и температуру 88–96 °C, мешай, чтобы пена не убежала."
 	return ctx
 
 
 func _apply_minigame_result(result: Dictionary) -> void:
+	if String(result.get("kind", "")) == "cool":
+		_finish_cooling(result)
+		return
 	boil(String(result.get("value", "ok")))
+
+
+## Итог охлаждения. Без температуры (headless) — обычное «размешать» на −8 °C.
+func _finish_cooling(result: Dictionary) -> void:
+	if not result.has("temp"):
+		stir()
+		return
+	_set_wort_temp(float(result["temp"]))
+	var after := wort_temp()
+	if String(result.get("value", "ok")) == "cold":
+		EventBus.notification.emit("Перестудили: %.0f °C (норма 22–28 °C)" % after)
+	elif after <= PITCH_MAX_TEMP:
+		EventBus.notification.emit("Сусло остыло: %.0f °C — можно в бочку" % after)
+	else:
+		EventBus.notification.emit("Размешали: %.0f °C" % after)
 
 
 func boil(quality: String = "ok") -> bool:
@@ -137,7 +135,7 @@ func boil(quality: String = "ok") -> bool:
 		return false
 	var player := get_tree().get_first_node_in_group("player")
 	if player == null or not has_input(player, WATER):
-		EventBus.notification.emit("Нужно ведро воды из ручья")
+		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return false
 	if not consume_item(RUSKS, 1):
 		return false

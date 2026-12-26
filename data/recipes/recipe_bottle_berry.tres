@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RecipeData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/recipe_data.gd" id="1_brrec"]
+
+[resource]
+script = ExtResource("1_brrec")
+id = "recipe_bottle_berry"
+display_name = "Настой «Ягодный квас»"
+inputs = {
+"bottle_kvass_classic": 1,
+"forest_berries": 1
+}
+output_id = "bottle_kvass_berry"
+output_qty = 1
+station_type = "infusion"
+craft_time = 6.0

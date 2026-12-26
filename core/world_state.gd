@@ -8,6 +8,12 @@ const DEFAULT_TIME_OF_DAY: float = 0.30
 const LOCK_TIMEOUT_MSEC: int = 60_000
 const LOCK_NONE: int = -1
 
+## Финальные ветки (см. DESIGN.md §2.5). ending_flag живёт в сейве.
+const ENDING_NONE := ""
+const ENDING_CREDITOR := "creditor"
+const ENDING_CELEBRITY := "celebrity"
+const ENDING_IDS: Array[String] = [ENDING_CREDITOR, ENDING_CELEBRITY]
+
 const PLOT_IDS: Array[String] = [
 	"plot_01", "plot_02", "plot_03", "plot_04", "plot_05", "plot_06",
 ]
@@ -17,6 +23,11 @@ const PLOT_DEFAULTS := {
 	"watered": false,
 	"quality": 1.0,
 }
+## Стартовый инвентарь новой партии: одно ведро воды.
+## Вёдра в долине не кончаются — их даёт колодец во дворе и ручей за огородом,
+## — но своё ведро под рукой с первого кадра: иначе первую грядку не полить,
+## пока не обежишь двор. DESIGN: «вёдра и котелок — стартовые».
+const STARTER_INVENTORY := {"water_bucket": 1}
 const STATION_DEFAULTS := {
 	"tier": 0,
 	"state": "idle",
@@ -75,6 +86,8 @@ func reset_new_game() -> void:
 
 	stations.clear()
 	inventory.clear()
+	for item_id in STARTER_INVENTORY:
+		inventory[String(item_id)] = int(STARTER_INVENTORY[item_id])
 	containers.clear()
 	contracts.clear()
 	blueprints_known = []
@@ -121,6 +134,8 @@ func apply_intent(intent: Dictionary) -> Dictionary:
 			result = _intent_advance_day(intent)
 		"set_quest_step":
 			result = _intent_set_quest_step(intent)
+		"set_ending":
+			result = _intent_set_ending(intent)
 		"register_label":
 			result = _intent_register_label(intent)
 		"put_in_container":
@@ -291,6 +306,14 @@ func _intent_set_quest_step(intent: Dictionary) -> Dictionary:
 	return {"ok": true, "step_id": step_id}
 
 
+func _intent_set_ending(intent: Dictionary) -> Dictionary:
+	var ending_id := String(intent.get("ending_id", ""))
+	if ending_id != ENDING_NONE and not ENDING_IDS.has(ending_id):
+		return _fail("invalid_ending")
+	ending_flag = ending_id
+	return {"ok": true, "ending_id": ending_id}
+
+
 func _intent_register_label(intent: Dictionary) -> Dictionary:
 	var label_id := String(intent.get("label_id", ""))
 	if not Ids.is_valid_id(label_id):
@@ -400,6 +423,20 @@ func get_station(station_id: String) -> Dictionary:
 	if stations.has(station_id):
 		return stations[station_id].duplicate(true)
 	return {}
+
+
+## Сколько уже выплачено (0..DEFAULT_DEBT). Сюжет считает по нему пороги писем.
+func debt_paid() -> int:
+	return clampi(DEFAULT_DEBT - debt, 0, DEFAULT_DEBT)
+
+
+func is_debt_paid() -> bool:
+	return debt <= 0
+
+
+## Свободная игра после финала: долг закрыт, история закончена, хозяйство живёт.
+func is_freeplay() -> bool:
+	return bool(quest_flags.get("freeplay", false))
 
 
 func _ensure_station(station_id: String) -> Dictionary:

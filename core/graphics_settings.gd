@@ -132,6 +132,8 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 		sun.directional_shadow_max_distance = float(cfg["draw_distance"])
 		if bool(cfg["shadows"]):
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+			# Смешиваем границы каскадов: без этого между ними видны швы теней.
+			sun.directional_shadow_blend_splits = true
 		else:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 

@@ -18,6 +18,12 @@ const STARTER_ITEMS := {
 }
 const REWARD_MONEY := 1000
 const REWARD_BLUEPRINT := "label_stamp"
+## Секунд на плавный разворот к игроку при разговоре: он не должен говорить
+## спиной, даже если игрок подошёл со стороны сруба.
+const TURN_DURATION := 0.35
+
+## Окно платежа по долгу грузим явным preload: не зависим от кэша class_name.
+const DebtUiScript := preload("res://ui/debt_ui.gd")
 
 const FLAG_INTRO := "stepan_intro_done"
 const FLAG_REWARD := "stepan_reward_paid"
@@ -25,8 +31,8 @@ const FLAG_FIRST_SALE := "first_sale_done"
 
 const INTRO_LINES: Array[String] = [
 	"А, сосед! Долг-то за тобой, а земля стоит пустая. Начнём с малого.",
-	"Грядки за домом, шесть штук. Семена у тебя уже есть — посади и полей из ручья.",
-	"Ручей за огородом, мостик найдёшь. Ведро тяжёлое, но вода — половина кваса.",
+	"Грядки за домом, шесть штук. Семена у тебя уже есть — посади и полей.",
+	"Вода — в колодце во дворе или в ручье за огородом, мостик найдёшь. Ведро тяжёлое, но вода — половина кваса.",
 	"Соберёшь рожь — неси в печь на моей мастерской: обжарка, потом котёл, потом бочка.",
 	"Дальше розлив и стол этикеток. Этикетку рисуешь сам, для души — на цену она не влияет.",
 	"Готовые бутылки — в лавку у дороги. Продашь первую — зайди, у меня для тебя найдётся.",
@@ -42,7 +48,37 @@ const REWARD_LINES: Array[String] = [
 	"Продал первую?! Вот это по-нашему.",
 	"Держи тысячу — уговор дороже денег. И чертёж моего штампа: будешь свой рисунок на всю партию отпечатывать.",
 	"Штамп собери на верстаке в сарае. Материалы там же, под ногами.",
-	"Дальше сам. Долг большой, но руки у тебя, вижу, на месте.",
+	"Дальше — мешалка, сухарорезка, разливочный станок. Автоматизация, брат: руки беречь надо.",
+	"А долг гаси частями. Деньги неси мне — нажми [R] рядом со мной, я передам кредиторам. Лавка тоже принимает.",
+]
+
+const FIRST_MACHINE_LINES: Array[String] = [
+	"Верстак в сарае, чертёж у тебя. Собери первый станок — хоть штамп, хоть тачку.",
+	"Станок — это не роскошь, а время. Пока руки заняты, голова должна думать о следующей партии.",
+	"Материалы: берёза, сосна, лом, ткань, верёвка. Всё в сарае лежит.",
+]
+
+const AUTOMATE_LINES: Array[String] = [
+	"Штамп — хорошо. Теперь автоматика: мешалка у котла, сухарорезка да разливочный станок.",
+	"Чертежи ищи у людей: Игнат даст мешалку, остальное валяется по сараям и у розлива.",
+	"Когда поток пойдёт сам — сможешь варить больше, чем руками. Тогда и до миллиона недалеко.",
+]
+
+const PAY_DEBT_LINES: Array[String] = [
+	"Долг — дело долгое, но ты уже не тот, что приехал с пустым рюкзаком.",
+	"Неси деньги мне: [R] — внести платёж. Можно частями: тысяча, десять тысяч — кредиторы считают.",
+	"И лавка у дороги принимает. Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
+]
+
+const DEBT_CLEARED_LINES: Array[String] = [
+	"Слышал, долг закрыт. Не поздравляю — тут не с чем поздравлять, просто работа сделана.",
+	"Теперь решай сам: остаться в долине или вернуться в город. Оба пути — твои.",
+	"А если останешься — печь твоя, ручей твой. Вари. В горах квас всегда нужен.",
+]
+
+const FREEPLAY_LINES: Array[String] = [
+	"Живёшь? Вот и славно. Квас — дело неспешное.",
+	"Заходи, когда будет что показать. Или просто посидеть на скамейке.",
 ]
 
 const CALM_LINES: Array[String] = [
@@ -51,6 +87,8 @@ const CALM_LINES: Array[String] = [
 ]
 
 var _dialog: MinigameBase = null
+var _debt_ui: MinigameBase = null
+var _turn_tween: Tween = null
 
 
 func _ready() -> void:
@@ -63,9 +101,19 @@ func get_prompt(_player: Node) -> String:
 	return "[E] Поговорить с Дедом Степаном"
 
 
-func interact(_player: Node) -> void:
-	if _dialog != null:
+## Пока долг не закрыт и есть деньги — Степан принимает платёж по [R].
+func get_alt_prompt(_player: Node) -> String:
+	if _dialog != null or _debt_ui != null:
+		return ""
+	if WorldState.debt <= 0 or WorldState.money <= 0:
+		return ""
+	return "[R] Внести платёж по долгу (%s ₽ на руках)" % _format_money(WorldState.money)
+
+
+func interact(player: Node) -> void:
+	if _dialog != null or _debt_ui != null:
 		return
+	_face_player(player)
 
 	var lines: Array = []
 	if not bool(WorldState.quest_flags.get(FLAG_INTRO, false)):
@@ -75,12 +123,63 @@ func interact(_player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(FLAG_REWARD, false)):
 		_grant_reward()
 		lines = REWARD_LINES.duplicate()
+	elif WorldState.debt <= 0:
+		# HUD уже показывает финал; если игрок успел подойти — говорим по-человечески.
+		lines = (FREEPLAY_LINES if WorldState.is_freeplay() else DEBT_CLEARED_LINES).duplicate()
 	elif not bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)):
 		lines = REMINDER_LINES.duplicate()
 	else:
-		lines = CALM_LINES.duplicate()
+		lines = _goal_lines()
 
 	_show_dialog(lines)
+
+
+func alt_interact(player: Node) -> void:
+	if _dialog != null or _debt_ui != null:
+		return
+	if WorldState.debt <= 0 or WorldState.money <= 0:
+		return
+	_face_player(player)
+	_open_debt_ui(player)
+
+
+## Плавный разворот к игроку по горизонтали: модель смотрит в +Z, поэтому
+## целевой yaw — atan2(dx, dz). Кратчайший путь через wrapf, чтобы из -170° в
+## +170° он не крутился почти на полный оборот. Вызывается на [E]/[R] — Степан
+## никогда не говорит спиной, даже если игрок подошёл со стороны сруба.
+func _face_player(player: Node) -> void:
+	var target := player as Node3D
+	if target == null:
+		return
+	var to := target.global_position - global_position
+	to.y = 0.0
+	if to.length_squared() < 0.0001:
+		return
+	var target_yaw := atan2(to.x, to.z)
+	var delta := wrapf(target_yaw - rotation.y, -PI, PI)
+	if absf(delta) < deg_to_rad(2.0):
+		rotation.y = target_yaw
+		return
+	if _turn_tween != null and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_turn_tween = create_tween()
+	_turn_tween.tween_property(self, "rotation:y", rotation.y + delta, TURN_DURATION) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+## Текущая цель словами Степана — игрок всегда понимает, что делать дальше.
+func _goal_lines() -> Array:
+	match String(WorldState.quest_step):
+		"first_machine":
+			return FIRST_MACHINE_LINES.duplicate()
+		"automate":
+			return AUTOMATE_LINES.duplicate()
+		"pay_debt", "ending_choice":
+			return PAY_DEBT_LINES.duplicate()
+		"freeplay":
+			return FREEPLAY_LINES.duplicate()
+		_:
+			return CALM_LINES.duplicate()
 
 
 # ---------------------------------------------------------------------------
@@ -95,11 +194,7 @@ func _grant_starter_kit() -> void:
 			"item_id": String(item_id),
 			"qty": int(STARTER_ITEMS[item_id]),
 		})
-	WorldState.apply_intent({
-		"action": "set_quest_step",
-		"step_id": "grow_rye",
-		"text": "посадить рожь и полить её из ручья",
-	})
+	Story.set_step(Story.STEP_GROW_RYE)
 	EventBus.notification.emit("Дед Степан выдал стартовый набор")
 
 
@@ -108,11 +203,8 @@ func _grant_reward() -> void:
 	WorldState.apply_intent({"action": "add_money", "amount": REWARD_MONEY})
 	WorldState.apply_intent({"action": "unlock_blueprint", "machine_id": REWARD_BLUEPRINT})
 	WorldState.quest_flags["bp_label_stamp_known"] = true
-	WorldState.apply_intent({
-		"action": "set_quest_step",
-		"step_id": "sell_more",
-		"text": "варить квас, продавать и гасить долг",
-	})
+	# Дальше — станок, автоматика и долг: цель подбирается по хозяйству игрока.
+	Story.goal_after_reward()
 	EventBus.notification.emit("Степан заплатил %d ₽ и отдал чертёж штампа" % REWARD_MONEY)
 
 
@@ -140,6 +232,46 @@ func _on_dialog_finished(_result: Variant = {}) -> void:
 		if is_instance_valid(_dialog):
 			_dialog.queue_free()
 		_dialog = null
+
+
+# ---------------------------------------------------------------------------
+# Платёж по долгу
+# ---------------------------------------------------------------------------
+
+func _open_debt_ui(player: Node) -> void:
+	var game := DebtUiScript.new() as MinigameBase
+	if game == null:
+		return
+	game.name = "StepanDebtUi"
+	game.finished.connect(_on_debt_ui_finished)
+	game.cancelled.connect(_on_debt_ui_finished)
+	_debt_ui = game
+
+	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
+	if layer != null:
+		layer.add_child(game)
+	else:
+		get_tree().root.add_child(game)
+	game.open({"npc": name, "player": player})
+
+
+func _on_debt_ui_finished(_result: Variant = {}) -> void:
+	if _debt_ui != null:
+		if is_instance_valid(_debt_ui):
+			_debt_ui.queue_free()
+		_debt_ui = null
+
+
+func _format_money(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	var count := 0
+	for i in range(digits.length() - 1, -1, -1):
+		out = digits[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = " " + out
+	return ("-" if value < 0 else "") + out
 
 
 # ---------------------------------------------------------------------------

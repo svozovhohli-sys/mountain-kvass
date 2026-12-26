@@ -13,6 +13,10 @@ extends Control
 signal finished(result: Dictionary)
 signal cancelled()
 
+## Группа открытых оверлеев. PauseMenu по ней понимает, что Esc уже занят
+## (верстак, лавка, диалог, платёж) и не должен открывать паузу поверх.
+const OVERLAY_GROUP := "ui_overlay"
+
 var context: Dictionary = {}
 ## true — владелец (станция) не удаляет мини-игру после закрытия, а переиспользует.
 var reusable := false
@@ -27,6 +31,7 @@ func open(new_context: Dictionary = {}) -> void:
 	_is_open = true
 	_resolved = false
 	visible = true
+	add_to_group(OVERLAY_GROUP)
 	_lock_player(true)
 	if not is_inside_tree():
 		# Мини-игра ещё не в дереве: _open() вызовется в _ready().
@@ -38,6 +43,7 @@ func close() -> void:
 	if not _is_open:
 		return
 	_is_open = false
+	remove_from_group(OVERLAY_GROUP)
 	_close()
 	visible = false
 	_lock_player(false)
@@ -45,6 +51,34 @@ func close() -> void:
 
 func is_open() -> bool:
 	return _is_open
+
+
+## true — движок без окна (тесты, сервер): мини-игры не открываются и не ждут ввода.
+## Станция тогда сразу применяет `auto_result()` (обычную логику без игры).
+static func is_headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+## Результат для headless-запуска — то, что станция получила бы от «среднего» исхода.
+## Наследники переопределяют; пустой словарь — станция возьмёт своё значение по умолчанию.
+func auto_result() -> Dictionary:
+	return {}
+
+
+## true — в headless эту игру не открывать, а сразу взять `auto_result()`.
+## По умолчанию false: лавка, этикетка и диалоги остаются UI-окнами и в headless.
+func skip_in_headless() -> bool:
+	return false
+
+
+## Открыт ли хоть один оверлей (верстак, лавка, диалог…). Спрашивает PauseMenu.
+static func any_overlay_open(tree: SceneTree) -> bool:
+	if tree == null:
+		return false
+	for node in tree.get_nodes_in_group(OVERLAY_GROUP):
+		if node is MinigameBase and (node as MinigameBase).is_open():
+			return true
+	return false
 
 
 ## Наследник сообщает результат и закрывается.
@@ -85,7 +119,9 @@ func _close() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_open:
 		return
-	if event.is_action_pressed("pause_menu"):
+	# Esc / ui_cancel закрывают только мини-игру и дальше события не пускают:
+	# иначе пауза открывается поверх верстака или лавки.
+	if event.is_action_pressed("pause_menu") or event.is_action_pressed("ui_cancel"):
 		cancel()
 		get_viewport().set_input_as_handled()
 

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_brbtt"]
+
+[resource]
+script = ExtResource("1_brbtt")
+id = "bottle_kvass_berry"
+display_name = "Ягодный квас"
+description = "Классика, настоянная на лесных ягодах. Рубиновый цвет, ягодная кислинка."
+tags = Array[String](["kvass", "bottle", "berry"])
+stack_max = 12
+base_price = 180
+label_slot = true

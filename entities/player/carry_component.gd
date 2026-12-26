@@ -113,7 +113,14 @@ func drop_carry() -> void:
 
 	var item_id := carried_item_id
 	var display_name := get_carried_display_name()
+	# Объект мира (например, переносной ящик CarryCrate) возвращается на землю
+	# сам: в инвентарь его не кладём, иначе получилась бы «вторая» копия.
+	var is_world_object := bool(carried_meta.get("world_object", false))
 	_clear()
+
+	if is_world_object:
+		EventBus.notification.emit("Опущено: %s" % display_name)
+		return
 
 	if item_id == "water_bucket":
 		EventBus.notification.emit("Вода вылита на землю.")

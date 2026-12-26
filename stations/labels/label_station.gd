@@ -7,10 +7,15 @@ extends StationInteractable
 ## cull_mode = CULL_DISABLED), поэтому рисунок виден в мире, а не в меню.
 ##
 ## Скрафченный «Штамп этикеток» (machine_id = label_stamp) даёт [R]:
-## мгновенно копирует активную этикетку на всю партию — это автоматизация
-## времени, не качества (DESIGN.md §4.7).
+## мгновенно копирует активную этикетку на партию готовых бутылок — это
+## автоматизация времени, не качества (DESIGN.md §4.7).
+##
+## Партию задаёт ИНВЕНТАРЬ, а не превью: штампуется min(BOTTLE_COUNT, реально
+## готовых бутылок кваса). Нет бутылок — нет штамповки (иначе стол клеил
+## этикетки на воздух).
 
 const BOTTLE_COUNT := 3
+const BOTTLE_IDS: Array[String] = ["bottle_kvass_classic", "bottle_kvass_okroshka"]
 
 var _label_materials: Array[StandardMaterial3D] = []
 var _bottles_root: Node3D
@@ -39,6 +44,8 @@ func get_alt_prompt(_player: Node) -> String:
 		return ""
 	if String(WorldState.active_label_id).is_empty():
 		return "[R] Штамп: сначала нарисуйте этикетку"
+	if ready_bottle_count() <= 0:
+		return "[R] Штамп: нужны готовые бутылки кваса"
 	return "[R] Штамп: скопировать этикетку на партию"
 
 
@@ -54,13 +61,27 @@ func alt_interact(_player: Node) -> void:
 	if label_id.is_empty():
 		EventBus.notification.emit("Сначала нарисуйте этикетку")
 		return
-	_apply_label(label_id, BOTTLE_COUNT)
+	# Штампуем только то, что реально лежит в инвентаре готовым к продаже.
+	var ready := ready_bottle_count()
+	if ready <= 0:
+		EventBus.notification.emit("Нет бутылок для штамповки!")
+		return
+	var count := mini(BOTTLE_COUNT, ready)
+	_apply_label(label_id, count)
 	WorldState.apply_intent({
 		"action": "set_station",
 		"station_id": station_id,
-		"data": {"state": "stamped", "payload": {"label_id": label_id}},
+		"data": {"state": "stamped", "payload": {"label_id": label_id, "count": count}},
 	})
-	EventBus.notification.emit("Штамп: этикетка размножена на партию (%d шт.)" % BOTTLE_COUNT)
+	EventBus.notification.emit("Штамп: этикетка размножена на %d шт." % count)
+
+
+## Публичная: сколько готовых бутылок кваса (классика + окрошечный) ждёт этикетку.
+func ready_bottle_count() -> int:
+	var total := 0
+	for item_id in BOTTLE_IDS:
+		total += WorldState.get_item_count(item_id)
+	return total
 
 
 # ---------------------------------------------------------------------------

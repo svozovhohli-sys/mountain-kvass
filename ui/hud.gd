@@ -13,6 +13,9 @@ const NOTIFICATION_FADE := 0.4
 const MAX_NOTIFICATIONS := 5
 const PERF_REFRESH_INTERVAL := 0.25
 
+## Финальный экран грузим явным preload — без зависимости от кэша class_name.
+const EndingUiScript := preload("res://ui/ending_ui.gd")
+
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
 @onready var day_label: Label = $Root/StatsBox/DayLabel
@@ -35,6 +38,7 @@ const PERF_REFRESH_INTERVAL := 0.25
 var _inventory_open := false
 var _perf_timer := 0.0
 var _last_carried_text := ""
+var _ending_ui: Control = null
 
 
 func _ready() -> void:
@@ -46,6 +50,8 @@ func _ready() -> void:
 	EventBus.inventory_changed.connect(_refresh_inventory)
 	EventBus.quest_updated.connect(_on_quest_updated)
 	EventBus.money_changed.connect(func(_money: int, _debt: int) -> void: _refresh_stats())
+	EventBus.ending_ready.connect(_on_ending_ready)
+	EventBus.game_loaded.connect(_on_game_loaded)
 
 	_refresh_stats()
 	_refresh_quest()
@@ -53,6 +59,8 @@ func _ready() -> void:
 	prompt_label.text = ""
 	alt_prompt_label.text = ""
 	carried_label.text = ""
+	# Сейв мог быть загружен до появления HUD — финал проверяем и на старте.
+	_maybe_show_ending.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -199,14 +207,36 @@ func _update_carried_indicator() -> void:
 
 func _refresh_quest() -> void:
 	var step := String(WorldState.quest_step)
-	var text := _quest_text(step)
+	var text := _step_text(step)
 	quest_label.text = "Дело: %s" % text
+
+
+## Текст вехи: сначала спрашиваем Story (у него живые остатки долга), потом
+## локальный словарь — HUD не должен падать, если сюжетный автолоад не поднялся.
+func _step_text(step_id: String) -> String:
+	if Story != null:
+		return Story.get_quest_text(step_id)
+	return _quest_text(step_id)
 
 
 func _quest_text(step_id: String) -> String:
 	match step_id:
 		"talk_stepan_intro":
 			return "поговорить с Дедом Степаном"
+		"grow_rye":
+			return "посадить рожь и полить её из колодца или ручья"
+		"stepan_reward":
+			return "вернуться к Деду Степану за наградой"
+		"first_machine":
+			return "собрать первый станок на верстаке в сарае"
+		"automate":
+			return "собрать станки автоматизации: мешалку, сухаререзку или разливочный"
+		"pay_debt":
+			return "погасить долг: осталось %s ₽ — платежи у Степана [R] или в лавке" % _format_money(WorldState.debt)
+		"ending_choice":
+			return "долг закрыт — решить, кем ты стал"
+		"freeplay":
+			return "свободная игра: жить в долине и варить квас"
 		"":
 			return "—"
 		_:
@@ -215,7 +245,7 @@ func _quest_text(step_id: String) -> String:
 
 func _on_quest_updated(step_id: String, text: String) -> void:
 	if text.is_empty():
-		quest_label.text = "Дело: %s" % _quest_text(step_id)
+		quest_label.text = "Дело: %s" % _step_text(step_id)
 	else:
 		quest_label.text = "Дело: %s" % text
 
@@ -243,6 +273,55 @@ func _on_notification(text: String) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Финал: долг закрыт -> выбор концовки
+# ---------------------------------------------------------------------------
+
+func _on_ending_ready() -> void:
+	# Сигнал приходит прямо из WorldState-интента: открываем экран на следующем
+	# кадре, чтобы окно лавки/платежа успело спокойно закрыться.
+	_maybe_show_ending.call_deferred()
+
+
+func _on_game_loaded() -> void:
+	_refresh_stats()
+	_refresh_quest()
+	_refresh_inventory()
+	_maybe_show_ending.call_deferred()
+
+
+func _maybe_show_ending() -> void:
+	if _ending_ui != null or Story == null:
+		return
+	if not Story.is_ending_ready():
+		return
+	close_inventory()
+	_cancel_open_minigames()
+
+	var ui := EndingUiScript.new() as Control
+	if ui == null:
+		return
+	ui.name = "EndingUi"
+	ui.connect("closed", _on_ending_closed)
+	$Root.add_child(ui)
+	ui.call("open")
+	_ending_ui = ui
+
+
+func _on_ending_closed() -> void:
+	_ending_ui = null
+
+
+## Закрыть окна станков/лавки, чтобы финальный экран не открывался поверх них.
+func _cancel_open_minigames() -> void:
+	var layer := get_tree().get_first_node_in_group("minigame_layer")
+	if layer == null:
+		return
+	for child in layer.get_children():
+		if child is MinigameBase and bool(child.call("is_open")):
+			child.call("cancel")
+
+
+# ---------------------------------------------------------------------------
 # Инвентарь
 # ---------------------------------------------------------------------------
 
@@ -265,7 +344,7 @@ func _refresh_inventory() -> void:
 		total_items += qty
 
 	if lines.is_empty():
-		inventory_list.text = "Пусто.\n\nСоберите урожай, наберите воды из ручья или загляните в сарай."
+		inventory_list.text = "Пусто.\n\nСоберите урожай, наберите воды из колодца или загляните в сарай."
 		return
 	lines.sort()
 	lines.append("")

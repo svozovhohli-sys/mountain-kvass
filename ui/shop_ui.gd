@@ -1,15 +1,61 @@
 ﻿class_name ShopUi
 extends MinigameBase
-## Диалог лавки у дороги: продажа бутылок, закупка расходников, выплата долга.
+## Лавка у дороги: маркетплейс материалов, продажа бутылок, торг, выплата долга.
 ##
 ## Цена бутылки считается по batch_quality: база и вилка — из FlavorData сорта
 ## (классика 100–140 ₽, окрошечный 150–200 ₽). Этикетка в расчёт
 ## НЕ входит: косметика не должна влиять на экономику (DESIGN.md §4.7).
 ## Все покупки/продажи идут через WorldState.apply_intent.
+##
+## Две новые механики Фазы 2.2:
+##   1. Маркетплейс: карточки с процедурными иконками и честными ценами на все
+##      материалы станков (см. data/shop_catalog.gd) — автоматизацию можно
+##      запустить, не вычесывая лес вручную.
+##   2. Торг: при продаже кваса открывается HaggleMinigame; итоговая выручка
+##      приходит из его finished(result), а списание бутылки и деньги остаются
+##      здесь, в одном месте.
+##
+## Касса самообслуживания (ShopCatalog.SELF_CHECKOUT) — покупка-флаг
+## `has_self_checkout`. Пока её нет, лавка принимает квас ТОЛЬКО через торг
+## (кнопка «Продать» перенаправляет в HaggleMinigame); касса открывает
+## мгновенную продажу в один клик. Публичные sell_bottle()/sell_okroshka()
+## остаются мгновенным путём для headless-тестов и для купленной кассы.
+##
+## Лесные дары (Фаза 2.3):
+##   - скупка ягод, грибов и трав поштучно (цены — ShopCatalog.SELL_GOODS);
+##   - настои: классическая бутылка + ягоды/травы превращаются в ягодный или
+##     травяной сорт прямо в лавке (рецепты лежат в data/recipes/, но кнопка
+##     «Настоять» не требует бочки — попробовать новый вкус можно сразу).
+
+const HaggleScript := preload("res://ui/haggle_minigame.gd")
+const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 
 const BOTTLE := "bottle_kvass_classic"
 const OKROSHKA_BOTTLE := "bottle_kvass_okroshka"
+const BERRY_BOTTLE := "bottle_kvass_berry"
+const HERBAL_BOTTLE := "bottle_kvass_herbal"
 const VINEGAR := "vinegar_kvass"
+
+## Цены новых сортов. Фиксированные, как у торговой вилки: за них лавка берёт
+## бутылку в один клик (без кассы самообслуживания — только через торг).
+const BERRY_PRICE := 210
+const HERBAL_PRICE := 195
+
+## kind -> {bottle, ingredient, name, icon} для секции «Настои из лесных даров».
+const INFUSIONS := {
+	"berry": {
+		"bottle": "bottle_kvass_berry",
+		"ingredient": "forest_berries",
+		"name": "Ягодный квас",
+		"icon": "bottle_berry",
+	},
+	"herbal": {
+		"bottle": "bottle_kvass_herbal",
+		"ingredient": "wild_herbs",
+		"name": "Травяной квас",
+		"icon": "bottle_herbal",
+	},
+}
 
 ## Сорта (FlavorData.id, см. core/ids.gd). Цена приходит из .tres, а не из кода.
 const SORT_CLASSIC := "classic_rye"
@@ -19,16 +65,29 @@ const BASE_PRICE := 100
 const MAX_PRICE := 140
 const VINEGAR_PRICE := 40
 
-const EMPTY_BOTTLE_PRICE := 15
-const YEAST_PRICE := 60
-const SEEDS_PRICE := 50
-
 const ROAST_BONUS := {"light": 0, "medium": 15, "dark": 10}
 const FERMENT_BONUS := 25
 
+const ICON_PX := 64
+const CARD_MIN_WIDTH := 392.0
+const CARD_BG := Color(0.125, 0.135, 0.155, 1.0)
+const SELL_ACCENT := Color(0.46, 0.72, 0.5)
+const MARKET_ACCENT := Color(0.78, 0.66, 0.36)
+const DISABLED_ACCENT := Color(0.36, 0.36, 0.38)
+
+## kind -> ImageTexture. Иконки процедурные, поэтому кэш статический:
+## карточки пересобираются на каждую покупку, а картинки — один раз.
+static var _icon_cache: Dictionary = {}
+
 var _money_label: Label
-var _list: VBoxContainer
+var _sell_flow: HFlowContainer
+var _sell_hint_label: Label
+var _forest_flow: HFlowContainer
+var _infusion_flow: HFlowContainer
+var _equipment_flow: HFlowContainer
+var _market_grid: GridContainer
 var _status_label: Label
+var _haggle: MinigameBase = null
 
 
 func _ready() -> void:
@@ -38,6 +97,13 @@ func _ready() -> void:
 
 func _open() -> void:
 	_rebuild()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Пока открыт торг, Esc принадлежит ему — лавку не закрываем.
+	if _haggle != null:
+		return
+	super._unhandled_input(event)
 
 
 # ---------------------------------------------------------------------------
@@ -76,11 +142,28 @@ func okroshka_price() -> int:
 	return price_for_flavor(SORT_OKROSHKA, WorldState.batch_quality)
 
 
+func berry_price() -> int:
+	return BERRY_PRICE
+
+
+func herbal_price() -> int:
+	return HERBAL_PRICE
+
+
+## Публичная: куплена ли касса самообслуживания (флаг в WorldState.quest_flags).
+func has_self_checkout() -> bool:
+	return bool(WorldState.quest_flags.get(String(ShopCatalogScript.SELF_CHECKOUT["flag"]), false))
+
+
 # ---------------------------------------------------------------------------
 # Действия
 # ---------------------------------------------------------------------------
 
+## Публичная: мгновенная продажа бутылки. Путь headless-тестов и купленной
+## кассы самообслуживания; «Продать» без кассы UI перенаправляет в торг.
 func sell_bottle() -> void:
+	if _haggle != null:
+		return
 	if not _consume(BOTTLE, 1):
 		_set_status("Нет бутылок кваса")
 		return
@@ -92,7 +175,10 @@ func sell_bottle() -> void:
 
 
 ## Окрошечный сорт: лавка принимает его по своей вилке из FlavorData.
+## Публичная, как и sell_bottle(): мгновенный путь для тестов и кассы.
 func sell_okroshka() -> void:
+	if _haggle != null:
+		return
 	if not _consume(OKROSHKA_BOTTLE, 1):
 		_set_status("Нет бутылок окрошечного")
 		return
@@ -103,7 +189,129 @@ func sell_okroshka() -> void:
 	_rebuild()
 
 
+## Кнопка «Продать» классики: без кассы самообслуживания уводит в торг.
+func sell_bottle_pressed() -> void:
+	if has_self_checkout():
+		sell_bottle()
+		return
+	sell_bottle_haggled()
+
+
+## Кнопка «Продать» окрошечного: без кассы самообслуживания уводит в торг.
+func sell_okroshka_pressed() -> void:
+	if has_self_checkout():
+		sell_okroshka()
+		return
+	sell_okroshka_haggled()
+
+
+## Ягодный сорт: цена фиксированная (BERRY_PRICE), путь — как у остальных сортов.
+## Публичная, как и sell_bottle(): мгновенный путь для тестов и кассы.
+func sell_berry() -> void:
+	if _haggle != null:
+		return
+	if not _consume(BERRY_BOTTLE, 1):
+		_set_status("Нет бутылок ягодного")
+		return
+	WorldState.apply_intent({"action": "add_money", "amount": BERRY_PRICE})
+	_mark_first_sale()
+	_set_status("Ягодный продан за %d ₽" % BERRY_PRICE)
+	_rebuild()
+
+
+## Травяной сорт: цена фиксированная (HERBAL_PRICE).
+func sell_herbal() -> void:
+	if _haggle != null:
+		return
+	if not _consume(HERBAL_BOTTLE, 1):
+		_set_status("Нет бутылок травяного")
+		return
+	WorldState.apply_intent({"action": "add_money", "amount": HERBAL_PRICE})
+	_mark_first_sale()
+	_set_status("Травяной продан за %d ₽" % HERBAL_PRICE)
+	_rebuild()
+
+
+## Кнопка «Продать» ягодного: без кассы самообслуживания уводит в торг.
+func sell_berry_pressed() -> void:
+	if has_self_checkout():
+		sell_berry()
+		return
+	sell_berry_haggled()
+
+
+## Кнопка «Продать» травяного: без кассы самообслуживания уводит в торг.
+func sell_herbal_pressed() -> void:
+	if has_self_checkout():
+		sell_herbal()
+		return
+	sell_herbal_haggled()
+
+
+## Скупка лесного дара: qty <= 0 — продать всё, что есть. Возвращает выручку.
+func sell_forest(item_id: String, qty: int = 1) -> int:
+	if _haggle != null:
+		return 0
+	var price := ShopCatalogScript.sell_price_of(item_id)
+	if price <= 0:
+		_set_status("Лавка такое не берёт")
+		return 0
+	var have := WorldState.get_item_count(item_id)
+	var amount := have if qty <= 0 else mini(qty, have)
+	if amount <= 0:
+		_set_status("Нечего продавать: %s" % _item_name(item_id))
+		return 0
+	if not _consume(item_id, amount):
+		return 0
+	var income := price * amount
+	WorldState.apply_intent({"action": "add_money", "amount": income})
+	_set_status("Сдано: %s ×%d за %d ₽" % [_item_name(item_id), amount, income])
+	_rebuild()
+	return income
+
+
+## Настой: классическая бутылка + лесной дар -> ягодный/травяной сорт.
+## Публичная: рецепты те же, что в data/recipes/, но бочка тут не нужна.
+func infuse(kind: String) -> bool:
+	if _haggle != null:
+		return false
+	if not INFUSIONS.has(kind):
+		_set_status("Такого настоя пока нет")
+		return false
+	var data: Dictionary = INFUSIONS[kind]
+	var ingredient := String(data["ingredient"])
+	if not can_infuse(kind):
+		_set_status("Нужны классический квас и %s" % _item_name(ingredient))
+		_rebuild()
+		return false
+	if not _consume(BOTTLE, 1):
+		_rebuild()
+		return false
+	if not _consume(ingredient, 1):
+		# Классику вернём, чтобы ингредиент не пропал зря.
+		WorldState.apply_intent({"action": "add_item", "item_id": BOTTLE, "qty": 1})
+		_rebuild()
+		return false
+	WorldState.apply_intent({"action": "add_item", "item_id": String(data["bottle"]), "qty": 1})
+	_set_status("Настояно: %s" % String(data["name"]))
+	_rebuild()
+	return true
+
+
+## Публичная проверка для UI и тестов: есть ли всё для настоя.
+func can_infuse(kind: String) -> bool:
+	if not INFUSIONS.has(kind):
+		return false
+	var data: Dictionary = INFUSIONS[kind]
+	return (
+		WorldState.get_item_count(BOTTLE) > 0
+		and WorldState.get_item_count(String(data["ingredient"])) > 0
+	)
+
+
 func sell_vinegar() -> void:
+	if _haggle != null:
+		return
 	if not _consume(VINEGAR, 1):
 		_set_status("Нет уксусного кваса")
 		return
@@ -113,16 +321,40 @@ func sell_vinegar() -> void:
 
 
 func buy_item(item_id: String, price: int) -> void:
+	if _haggle != null:
+		return
 	if WorldState.money < price:
 		_set_status("Не хватает денег")
 		return
 	WorldState.apply_intent({"action": "add_money", "amount": -price})
 	WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": 1})
-	_set_status("Куплено: %s" % item_id)
+	_set_status("Куплено: %s за %d ₽" % [_item_name(item_id), price])
+	_rebuild()
+
+
+## Публичная: покупка кассы самообслуживания. Это не предмет, а флаг
+## `quest_flags["has_self_checkout"]`: он снимает обязательный торг.
+func buy_self_checkout() -> void:
+	if _haggle != null:
+		return
+	if has_self_checkout():
+		_set_status("Касса самообслуживания уже стоит")
+		return
+	var data := ShopCatalogScript.SELF_CHECKOUT
+	var price := int(data["price"])
+	if WorldState.money < price:
+		_set_status("Не хватает денег: касса стоит %d ₽" % price)
+		return
+	WorldState.apply_intent({"action": "add_money", "amount": -price})
+	WorldState.quest_flags[String(data["flag"])] = true
+	EventBus.notification.emit("Касса самообслуживания установлена: продажа без торга")
+	_set_status("Куплено: %s за %d ₽" % [String(data["name"]), price])
 	_rebuild()
 
 
 func pay_debt(amount: int) -> void:
+	if _haggle != null:
+		return
 	var payable := amount
 	if payable <= 0:
 		payable = mini(WorldState.money, WorldState.debt)
@@ -134,15 +366,97 @@ func pay_debt(amount: int) -> void:
 	_rebuild()
 
 
+# ---------------------------------------------------------------------------
+# Торг
+# ---------------------------------------------------------------------------
+
+## Открывает мини-игру торга для проданной бутылки. Публичная: её дёргает UI.
+func start_haggle(item_id: String, base_price: int) -> void:
+	if _haggle != null:
+		return
+	if WorldState.get_item_count(item_id) <= 0:
+		_set_status("Продавать нечего — сначала разлейте квас")
+		_rebuild()
+		return
+	var game := HaggleScript.new() as MinigameBase
+	if game == null:
+		return
+	_haggle = game
+	game.name = "HaggleMinigame"
+	add_child(game)
+	game.finished.connect(_on_haggle_finished.bind(item_id))
+	game.cancelled.connect(_on_haggle_cancelled)
+	game.tree_exited.connect(_on_haggle_tree_exited)
+	game.open({
+		"base_price": base_price,
+		"title": "Торг за квас",
+		"hint": "Останови ползунок в зелёной зоне — покупатель даст +25% к цене.",
+	})
+
+
+func sell_bottle_haggled() -> void:
+	start_haggle(BOTTLE, bottle_price())
+
+
+func sell_okroshka_haggled() -> void:
+	start_haggle(OKROSHKA_BOTTLE, okroshka_price())
+
+
+func sell_berry_haggled() -> void:
+	start_haggle(BERRY_BOTTLE, berry_price())
+
+
+func sell_herbal_haggled() -> void:
+	start_haggle(HERBAL_BOTTLE, herbal_price())
+
+
+func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
+	var paid := int(result.get("price", 0))
+	var zone := String(result.get("zone", "ok"))
+	_drop_haggle()
+	if not _consume(item_id, 1):
+		_set_status("Товар закончился — сделка не состоялась")
+		_rebuild()
+		return
+	if paid > 0:
+		WorldState.apply_intent({"action": "add_money", "amount": paid})
+	_mark_first_sale()
+	match zone:
+		"good":
+			EventBus.notification.emit("Выгодная сделка! +25%% к выручке: %d ₽" % paid)
+			_set_status("Выгодная сделка! Покупатель заплатил %d ₽ (+25%%)" % paid)
+		"walked":
+			_set_status("Покупатель сбил цену: %d ₽ (−15%%)" % paid)
+		_:
+			_set_status("Обычная цена: %d ₽" % paid)
+	_rebuild()
+
+
+func _on_haggle_cancelled() -> void:
+	_drop_haggle()
+	_set_status("Торг отменён")
+	_rebuild()
+
+
+func _on_haggle_tree_exited() -> void:
+	_haggle = null
+	_lock_player(true)
+
+
+func _drop_haggle() -> void:
+	if _haggle != null:
+		if is_instance_valid(_haggle):
+			_haggle.queue_free()
+		_haggle = null
+	# Торг размыкал лок игрока своим close() — лавка ещё открыта, лок вернём.
+	_lock_player(true)
+
+
 func _mark_first_sale() -> void:
 	if bool(WorldState.quest_flags.get("first_sale_done", false)):
 		return
 	WorldState.quest_flags["first_sale_done"] = true
-	WorldState.apply_intent({
-		"action": "set_quest_step",
-		"step_id": "stepan_reward",
-		"text": "вернуться к Деду Степану за наградой",
-	})
+	Story.set_step(Story.STEP_STEPAN_REWARD)
 	EventBus.notification.emit("Первая бутылка продана! Степан ждёт.")
 
 
@@ -171,7 +485,7 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(520, 0)
+	panel.custom_minimum_size = Vector2(860, 0)
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -195,9 +509,87 @@ func _build_ui() -> void:
 	_money_label.add_theme_font_size_override("font_size", 14)
 	box.add_child(_money_label)
 
-	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 6)
-	box.add_child(_list)
+	# Высокий диалог не влезает в 720p — содержимое живёт в скролле.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 8)
+	scroll.add_child(content)
+
+	_add_section(content, "Продажа кваса")
+
+	# Подсказка динамическая: зависит от того, куплена ли касса самообслуживания.
+	_sell_hint_label = _make_label("", 11, Color(0.7, 0.73, 0.67), true)
+	content.add_child(_sell_hint_label)
+
+	_sell_flow = HFlowContainer.new()
+	_sell_flow.add_theme_constant_override("h_separation", 8)
+	_sell_flow.add_theme_constant_override("v_separation", 8)
+	content.add_child(_sell_flow)
+
+	_add_section(
+		content,
+		"Скупка лесных даров",
+		"Ягоды, грибы и травы лавка берёт поштучно: поход в лес окупается."
+	)
+
+	_forest_flow = HFlowContainer.new()
+	_forest_flow.add_theme_constant_override("h_separation", 8)
+	_forest_flow.add_theme_constant_override("v_separation", 8)
+	content.add_child(_forest_flow)
+
+	_add_section(
+		content,
+		"Маркетплейс материалов",
+		"Всё для станков на верстаке: мешалка, хлеборезка, розлив, тележка, штамп."
+	)
+
+	_market_grid = GridContainer.new()
+	_market_grid.columns = 2
+	_market_grid.add_theme_constant_override("h_separation", 8)
+	_market_grid.add_theme_constant_override("v_separation", 8)
+	content.add_child(_market_grid)
+
+	_add_section(
+		content,
+		"Настои из лесных даров",
+		"Классическая бутылка + ягоды или травы — новый сорт без бочки."
+	)
+
+	_infusion_flow = HFlowContainer.new()
+	_infusion_flow.add_theme_constant_override("h_separation", 8)
+	_infusion_flow.add_theme_constant_override("v_separation", 8)
+	content.add_child(_infusion_flow)
+
+	_add_section(content, "Оборудование лавки", "Разовая покупка: меняет правила продажи кваса.")
+
+	_equipment_flow = HFlowContainer.new()
+	_equipment_flow.add_theme_constant_override("h_separation", 8)
+	_equipment_flow.add_theme_constant_override("v_separation", 8)
+	content.add_child(_equipment_flow)
+
+	_add_section(content, "Долг Игнату", "Платить можно частями.")
+
+	var debt_row := HBoxContainer.new()
+	debt_row.add_theme_constant_override("separation", 8)
+	content.add_child(debt_row)
+
+	var pay_100 := Button.new()
+	pay_100.text = "Погасить 100 ₽"
+	pay_100.custom_minimum_size = Vector2(170, 30)
+	pay_100.pressed.connect(pay_debt.bind(100))
+	debt_row.add_child(pay_100)
+
+	var pay_all := Button.new()
+	pay_all.text = "Погасить всё, что можно"
+	pay_all.custom_minimum_size = Vector2(230, 30)
+	pay_all.pressed.connect(pay_debt.bind(0))
+	debt_row.add_child(pay_all)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 12)
@@ -212,86 +604,687 @@ func _build_ui() -> void:
 	box.add_child(close_button)
 
 
-func _rebuild() -> void:
-	if _list == null:
-		return
-	for child in _list.get_children():
-		_list.remove_child(child)
-		child.queue_free()
-
-	_money_label.text = "Деньги: %d ₽   Долг: %d ₽" % [WorldState.money, WorldState.debt]
-
-	_add_row(
-		"Продать бутылку кваса (%d ₽)" % bottle_price(),
-		"У вас: %d" % WorldState.get_item_count(BOTTLE),
-		WorldState.get_item_count(BOTTLE) > 0,
-		sell_bottle
-	)
-	_add_row(
-		"Продать бутылку окрошечного (%d ₽)" % okroshka_price(),
-		"У вас: %d" % WorldState.get_item_count(OKROSHKA_BOTTLE),
-		WorldState.get_item_count(OKROSHKA_BOTTLE) > 0,
-		sell_okroshka
-	)
-	_add_row(
-		"Сдать уксусный квас (%d ₽)" % VINEGAR_PRICE,
-		"У вас: %d" % WorldState.get_item_count(VINEGAR),
-		WorldState.get_item_count(VINEGAR) > 0,
-		sell_vinegar
-	)
-	_add_row(
-		"Купить пустую бутылку (%d ₽)" % EMPTY_BOTTLE_PRICE,
-		"Бутылки — расходник розлива",
-		WorldState.money >= EMPTY_BOTTLE_PRICE,
-		buy_item.bind("empty_bottle", EMPTY_BOTTLE_PRICE)
-	)
-	_add_row(
-		"Купить закваску (%d ₽)" % YEAST_PRICE,
-		"Дрожжи для бочки",
-		WorldState.money >= YEAST_PRICE,
-		buy_item.bind("yeast", YEAST_PRICE)
-	)
-	_add_row(
-		"Купить семена ржи (%d ₽)" % SEEDS_PRICE,
-		"Посев на грядку",
-		WorldState.money >= SEEDS_PRICE,
-		buy_item.bind("rye_seeds", SEEDS_PRICE)
-	)
-	_add_row(
-		"Погасить 100 ₽ долга",
-		"",
-		WorldState.money > 0 and WorldState.debt > 0,
-		pay_debt.bind(100)
-	)
-	_add_row(
-		"Погасить всё, что можно",
-		"",
-		WorldState.money > 0 and WorldState.debt > 0,
-		pay_debt.bind(0)
-	)
-
-
-func _add_row(title: String, hint: String, enabled: bool, action: Callable) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-
+func _add_section(parent: Node, text: String, hint: String = "") -> void:
 	var label := Label.new()
-	label.text = title if hint.is_empty() else "%s — %s" % [title, hint]
-	label.add_theme_font_size_override("font_size", 13)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(label)
+	label.text = text
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.68))
+	parent.add_child(label)
+	if hint.is_empty():
+		return
+	var note := Label.new()
+	note.text = hint
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Color(0.7, 0.73, 0.67))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(note)
 
-	var button := Button.new()
-	button.text = "→"
-	button.custom_minimum_size = Vector2(52, 28)
-	button.disabled = not enabled
-	button.pressed.connect(action)
-	row.add_child(button)
 
-	_list.add_child(row)
+func _rebuild() -> void:
+	if _sell_flow == null:
+		return
+	_clear_children(_sell_flow)
+	_clear_children(_forest_flow)
+	_clear_children(_market_grid)
+	_clear_children(_infusion_flow)
+	_clear_children(_equipment_flow)
+
+	_money_label.text = "В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
+
+	if _sell_hint_label != null:
+		if has_self_checkout():
+			_sell_hint_label.text = "Касса самообслуживания работает: продажа в один клик, торг — по желанию (+25%)."
+		else:
+			_sell_hint_label.text = (
+				"Пока нет кассы самообслуживания, квас принимают только через торг:"
+				+ " зелёная зона +25%, красная — минус 15%."
+			)
+
+	_add_sell_card(
+		"bottle",
+		"Бутылка кваса — классика",
+		"Ржаной сорт. Этикетка — косметика, на цену не влияет.",
+		bottle_price(),
+		WorldState.get_item_count(BOTTLE),
+		sell_bottle_pressed,
+		sell_bottle_haggled
+	)
+	_add_sell_card(
+		"bottle_okroshka",
+		"Бутылка кваса — окрошечный",
+		"Летний сорт, лавка берёт дороже.",
+		okroshka_price(),
+		WorldState.get_item_count(OKROSHKA_BOTTLE),
+		sell_okroshka_pressed,
+		sell_okroshka_haggled
+	)
+	_add_sell_card(
+		"bottle_berry",
+		"Бутылка кваса — ягодный",
+		"Настой на лесных ягодах: рубиновый, с кислинкой.",
+		berry_price(),
+		WorldState.get_item_count(BERRY_BOTTLE),
+		sell_berry_pressed,
+		sell_berry_haggled
+	)
+	_add_sell_card(
+		"bottle_herbal",
+		"Бутылка кваса — травяной",
+		"Настой на диких травах: лёгкий, луговой.",
+		herbal_price(),
+		WorldState.get_item_count(HERBAL_BOTTLE),
+		sell_herbal_pressed,
+		sell_herbal_haggled
+	)
+	_add_sell_card(
+		"vinegar",
+		"Уксусный квас",
+		"Перекис — не беда: лавка берёт и такой.",
+		VINEGAR_PRICE,
+		WorldState.get_item_count(VINEGAR),
+		sell_vinegar,
+		Callable()
+	)
+
+	for good in ShopCatalogScript.SELL_GOODS:
+		_add_forest_card(good)
+
+	for good in ShopCatalogScript.GOODS:
+		_add_market_card(good)
+
+	for kind in INFUSIONS:
+		_add_infusion_card(String(kind))
+
+	_add_self_checkout_card()
+
+
+func _add_sell_card(
+	icon_kind: String,
+	title: String,
+	subtitle: String,
+	price: int,
+	have: int,
+	sell_action: Callable,
+	haggle_action: Callable
+) -> void:
+	var card := _make_card(SELL_ACCENT if have > 0 else DISABLED_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(icon_kind))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(subtitle, 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 4)
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(buttons)
+
+	var sell := Button.new()
+	sell.custom_minimum_size = Vector2(126, 28)
+	sell.disabled = have <= 0
+	# Без кассы самообслуживания мгновенной продажи нет: та же кнопка ведёт в торг.
+	if has_self_checkout() or not haggle_action.is_valid():
+		sell.text = "Продать"
+		sell.pressed.connect(sell_action)
+	else:
+		sell.text = "Продать (через торг)"
+		sell.pressed.connect(haggle_action)
+	buttons.add_child(sell)
+
+	if haggle_action.is_valid() and has_self_checkout():
+		var haggle := Button.new()
+		haggle.text = "Поторговаться!"
+		haggle.custom_minimum_size = Vector2(126, 28)
+		haggle.disabled = have <= 0
+		haggle.pressed.connect(haggle_action)
+		buttons.add_child(haggle)
+
+	_sell_flow.add_child(card)
+
+
+## Карточка скупки лесного дара: две кнопки — поштучно и «всё, что есть».
+func _add_forest_card(good: Dictionary) -> void:
+	var item_id := String(good["item_id"])
+	var price := int(good["price"])
+	var have := WorldState.get_item_count(item_id)
+	var card := _make_card(MARKET_ACCENT if have > 0 else DISABLED_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(good.get("icon", ""))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label("Скупка: %d ₽ за шт." % price, 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("у вас: %d" % have, 12, Color(0.88, 0.92, 0.66)))
+
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 4)
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(buttons)
+
+	var sell_one := Button.new()
+	sell_one.text = "Продать 1"
+	sell_one.custom_minimum_size = Vector2(126, 28)
+	sell_one.disabled = have <= 0
+	sell_one.pressed.connect(sell_forest.bind(item_id, 1))
+	buttons.add_child(sell_one)
+
+	var sell_all := Button.new()
+	sell_all.text = "Продать все (%d)" % have
+	sell_all.custom_minimum_size = Vector2(126, 28)
+	sell_all.disabled = have <= 0
+	sell_all.pressed.connect(sell_forest.bind(item_id, 0))
+	buttons.add_child(sell_all)
+
+	_forest_flow.add_child(card)
+
+
+## Карточка настоя: «Настоять» активна, когда есть классика и лесной дар.
+func _add_infusion_card(kind: String) -> void:
+	var data: Dictionary = INFUSIONS[kind]
+	var ingredient := String(data["ingredient"])
+	var ready := can_infuse(kind)
+	var card := _make_card(SELL_ACCENT if ready else DISABLED_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(data["icon"])))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(
+		"Нужно: %s ×1 + %s ×1" % [_item_name(BOTTLE), _item_name(ingredient)],
+		11,
+		Color(0.72, 0.76, 0.7),
+		true
+	))
+	info.add_child(_make_label(
+		"у вас: квас %d · %s %d" % [
+			WorldState.get_item_count(BOTTLE),
+			_item_name(ingredient),
+			WorldState.get_item_count(ingredient),
+		],
+		12,
+		Color(0.88, 0.92, 0.66)
+	))
+
+	var brew := Button.new()
+	brew.text = "Настоять"
+	brew.custom_minimum_size = Vector2(96, 30)
+	brew.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	brew.disabled = not ready
+	brew.pressed.connect(infuse.bind(kind))
+	row.add_child(brew)
+
+	_infusion_flow.add_child(card)
+
+
+## Карточка кассы самообслуживания: куплена -> «Куплено» и кнопка неактивна.
+func _add_self_checkout_card() -> void:
+	if _equipment_flow == null:
+		return
+	var data := ShopCatalogScript.SELF_CHECKOUT
+	var price := int(data["price"])
+	var owned := has_self_checkout()
+	var affordable := WorldState.money >= price
+
+	var accent := DISABLED_ACCENT
+	if owned:
+		accent = SELL_ACCENT
+	elif affordable:
+		accent = MARKET_ACCENT
+
+	var card := _make_card(accent)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(data.get("icon", ""))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(String(data.get("description", "")), 11, Color(0.72, 0.76, 0.7), true))
+	if owned:
+		info.add_child(_make_label("Куплено · продажа без торга", 12, Color(0.66, 0.9, 0.62)))
+	else:
+		info.add_child(_make_label("%d ₽ · пока не куплено" % price, 12, Color(0.88, 0.92, 0.66)))
+
+	var buy := Button.new()
+	buy.text = "Куплено" if owned else "Купить"
+	buy.custom_minimum_size = Vector2(96, 30)
+	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	buy.disabled = owned or not affordable
+	buy.pressed.connect(buy_self_checkout)
+	row.add_child(buy)
+
+	if owned:
+		# После покупки позиция остаётся на месте, но выводится только как «Куплено».
+		card.tooltip_text = "Касса самообслуживания уже установлена"
+	_equipment_flow.add_child(card)
+
+
+func _add_market_card(good: Dictionary) -> void:
+	var item_id := String(good["item_id"])
+	var price := int(good["price"])
+	var have := WorldState.get_item_count(item_id)
+	var affordable := WorldState.money >= price
+
+	var card := _make_card(MARKET_ACCENT if affordable else DISABLED_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(good.get("icon", ""))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(_used_by_text(item_id), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+
+	var buy := Button.new()
+	buy.text = "Купить"
+	buy.custom_minimum_size = Vector2(96, 30)
+	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	buy.disabled = not affordable
+	buy.pressed.connect(buy_item.bind(item_id, price))
+	row.add_child(buy)
+
+	_market_grid.add_child(card)
+
+
+func _make_card(accent: Color) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(CARD_MIN_WIDTH, 0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var style := StyleBoxFlat.new()
+	style.bg_color = CARD_BG
+	style.border_color = accent
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
+	style.content_margin_top = 8.0
+	style.content_margin_bottom = 8.0
+	card.add_theme_stylebox_override("panel", style)
+	return card
+
+
+func _make_icon(kind: String, px: int = 56) -> TextureRect:
+	var rect := TextureRect.new()
+	rect.texture = item_icon(kind)
+	rect.custom_minimum_size = Vector2(px, px)
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
+
+
+func _make_label(text: String, size: int, color: Color, wrap: bool = false) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", color)
+	if wrap:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+func _item_name(item_id: String) -> String:
+	var item: ItemData = Registry.get_item(item_id) if Registry != null else null
+	return String(item.display_name) if item != null else item_id
+
+
+## Для какой автоматизации пригодится материал: имена станков из MachineData.
+func _used_by_text(item_id: String) -> String:
+	var names: Array[String] = []
+	if Registry != null:
+		for blueprint in Registry.get_all_blueprints():
+			var required: Dictionary = blueprint.required_resources
+			if not required.has(item_id):
+				continue
+			var machine: MachineData = Registry.get_machine(String(blueprint.machine_id))
+			var name := String(machine.display_name) if machine != null else String(blueprint.display_name)
+			if not names.has(name):
+				names.append(name)
+	if names.is_empty():
+		return "Расходник"
+	return "Нужно на: " + ", ".join(names)
 
 
 func _set_status(text: String) -> void:
 	if _status_label != null:
 		_status_label.text = text
+
+
+# ---------------------------------------------------------------------------
+# Иконки: процедурные «превью» товара (64×64, RGBA), без внешних ассетов
+# ---------------------------------------------------------------------------
+
+## Публичная: иконку по kind можно переиспользовать в других UI.
+static func item_icon(kind: String) -> Texture2D:
+	if _icon_cache.has(kind):
+		return _icon_cache[kind]
+	var image := Image.create(ICON_PX, ICON_PX, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	match kind:
+		"birch":
+			_paint_birch(image)
+		"pine":
+			_paint_pine(image)
+		"cloth":
+			_paint_cloth(image)
+		"rope":
+			_paint_rope(image)
+		"metal":
+			_paint_metal(image)
+		"seeds":
+			_paint_seeds(image)
+		"berries":
+			_paint_berries(image)
+		"mushrooms":
+			_paint_mushrooms(image)
+		"herbs":
+			_paint_herbs(image)
+		"jar":
+			_paint_jar(image)
+		"bottle_empty":
+			_paint_bottle(image, Color(0.74, 0.8, 0.82), Color(0.55, 0.48, 0.4))
+		"bottle":
+			_paint_bottle(image, Color(0.34, 0.62, 0.32), Color(0.93, 0.84, 0.5))
+		"bottle_okroshka":
+			_paint_bottle(image, Color(0.78, 0.6, 0.22), Color(0.95, 0.9, 0.62))
+		"bottle_berry":
+			_paint_bottle(image, Color(0.55, 0.16, 0.28), Color(0.9, 0.55, 0.62))
+		"bottle_herbal":
+			_paint_bottle(image, Color(0.32, 0.5, 0.26), Color(0.85, 0.9, 0.6))
+		"vinegar":
+			_paint_bottle(image, Color(0.5, 0.28, 0.16), Color(0.85, 0.8, 0.66))
+		"checkout":
+			_paint_checkout(image)
+		_:
+			_paint_placeholder(image)
+	var texture := ImageTexture.create_from_image(image)
+	_icon_cache[kind] = texture
+	return texture
+
+
+static func _box(image: Image, x: int, y: int, w: int, h: int, color: Color) -> void:
+	image.fill_rect(Rect2i(x, y, w, h), color)
+
+
+static func _disc(image: Image, cx: int, cy: int, radius: int, color: Color) -> void:
+	_blob(image, cx, cy, 0.0, float(radius), color)
+
+
+static func _ring(image: Image, cx: int, cy: int, outer: int, inner: int, color: Color) -> void:
+	_blob(image, cx, cy, float(inner), float(outer), color)
+
+
+static func _blob(image: Image, cx: int, cy: int, inner: float, outer: float, color: Color) -> void:
+	var width := image.get_width()
+	var height := image.get_height()
+	var outer_i := int(outer)
+	var inner2 := inner * inner
+	var outer2 := outer * outer
+	for y in range(cy - outer_i, cy + outer_i + 1):
+		if y < 0 or y >= height:
+			continue
+		for x in range(cx - outer_i, cx + outer_i + 1):
+			if x < 0 or x >= width:
+				continue
+			var dx := float(x - cx)
+			var dy := float(y - cy)
+			var d2 := dx * dx + dy * dy
+			if d2 <= outer2 and d2 >= inner2:
+				image.set_pixel(x, y, color)
+
+
+static func _paint_birch(image: Image) -> void:
+	var bark := Color(0.94, 0.91, 0.83)
+	var shade := Color(0.78, 0.74, 0.64)
+	var mark := Color(0.28, 0.25, 0.22)
+	var cut := Color(0.88, 0.8, 0.64)
+	_box(image, 6, 22, 44, 18, bark)
+	_box(image, 6, 34, 44, 6, shade)
+	_box(image, 12, 26, 6, 3, mark)
+	_box(image, 26, 30, 4, 2, mark)
+	_box(image, 36, 25, 7, 3, mark)
+	_box(image, 14, 33, 4, 2, mark)
+	_disc(image, 50, 31, 9, cut)
+	_disc(image, 50, 31, 6, cut.darkened(0.12))
+	_disc(image, 50, 31, 3, cut.darkened(0.24))
+
+
+static func _paint_pine(image: Image) -> void:
+	var bark := Color(0.55, 0.35, 0.19)
+	var shade := Color(0.41, 0.26, 0.13)
+	var cut := Color(0.87, 0.68, 0.38)
+	_box(image, 6, 22, 44, 18, bark)
+	_box(image, 6, 34, 44, 6, shade)
+	_box(image, 10, 27, 10, 2, shade)
+	_box(image, 24, 24, 8, 2, shade)
+	_box(image, 20, 32, 12, 2, shade.darkened(0.1))
+	_disc(image, 50, 31, 9, cut)
+	_ring(image, 50, 31, 9, 7, cut.darkened(0.18))
+	_ring(image, 50, 31, 5, 3, cut.darkened(0.18))
+
+
+static func _paint_cloth(image: Image) -> void:
+	var base := Color(0.44, 0.56, 0.74)
+	var light := Color(0.6, 0.71, 0.87)
+	var dark := Color(0.31, 0.4, 0.55)
+	_box(image, 8, 16, 48, 34, base)
+	_box(image, 8, 16, 48, 5, light)
+	_box(image, 8, 45, 48, 5, dark)
+	_box(image, 8, 30, 48, 2, light)
+	for x in [17, 27, 37, 47]:
+		_box(image, x, 22, 2, 22, dark)
+	for x in range(10, 54, 5):
+		_box(image, x, 41, 2, 2, light)
+
+
+static func _paint_rope(image: Image) -> void:
+	var tan := Color(0.76, 0.61, 0.35)
+	var dark := Color(0.55, 0.42, 0.22)
+	var width := image.get_width()
+	var height := image.get_height()
+	var cx := 30
+	var cy := 31
+	var inner := 12.0
+	var outer := 22.0
+	for y in range(cy - 23, cy + 24):
+		if y < 0 or y >= height:
+			continue
+		for x in range(cx - 23, cx + 24):
+			if x < 0 or x >= width:
+				continue
+			var dx := float(x - cx)
+			var dy := float(y - cy)
+			var d := sqrt(dx * dx + dy * dy)
+			if d > outer or d < inner:
+				continue
+			image.set_pixel(x, y, dark if (x + y) % 9 < 3 else tan)
+	# Свободный конец верёвки.
+	_box(image, 44, 44, 4, 12, tan)
+	_box(image, 44, 50, 4, 6, dark)
+
+
+static func _paint_metal(image: Image) -> void:
+	var steel := Color(0.6, 0.65, 0.7)
+	var light := Color(0.79, 0.84, 0.88)
+	var dark := Color(0.4, 0.45, 0.5)
+	var rust := Color(0.62, 0.36, 0.22)
+	var clear := Color(0, 0, 0, 0)
+	_box(image, 8, 18, 48, 30, steel)
+	_box(image, 8, 18, 48, 5, light)
+	_box(image, 8, 43, 48, 5, dark)
+	# Рваные края — это лом, а не лист с проката.
+	_box(image, 8, 18, 8, 6, clear)
+	_box(image, 48, 42, 8, 6, clear)
+	_box(image, 44, 18, 6, 4, clear)
+	for bolt in [Vector2i(16, 27), Vector2i(47, 27), Vector2i(16, 40), Vector2i(47, 40)]:
+		_disc(image, bolt.x, bolt.y, 3, dark)
+		_disc(image, bolt.x - 1, bolt.y - 1, 1, light)
+	_box(image, 28, 33, 7, 4, rust)
+	_box(image, 33, 22, 4, 3, rust)
+
+
+static func _paint_seeds(image: Image) -> void:
+	var sack := Color(0.79, 0.7, 0.5)
+	var sack_shade := Color(0.62, 0.53, 0.36)
+	var grain := Color(0.93, 0.8, 0.42)
+	var leaf := Color(0.45, 0.7, 0.36)
+	_box(image, 14, 22, 34, 30, sack)
+	_box(image, 14, 46, 34, 6, sack_shade)
+	_box(image, 14, 22, 34, 4, sack.lightened(0.12))
+	_box(image, 24, 14, 16, 10, sack_shade)
+	_box(image, 23, 20, 18, 4, Color(0.55, 0.4, 0.24))
+	_disc(image, 46, 47, 3, grain)
+	_disc(image, 52, 42, 2, grain)
+	_disc(image, 41, 52, 2, grain)
+	_box(image, 31, 8, 2, 8, leaf)
+	_disc(image, 35, 9, 3, leaf)
+
+
+## Лесные ягоды: горсть тёмно-красных ягод на зелёном листе.
+static func _paint_berries(image: Image) -> void:
+	var leaf := Color(0.36, 0.58, 0.3)
+	var berry := Color(0.72, 0.13, 0.22)
+	var berry_dark := Color(0.5, 0.09, 0.16)
+	var shine := Color(0.98, 0.78, 0.78)
+	_disc(image, 22, 24, 9, leaf)
+	_disc(image, 44, 24, 8, leaf.darkened(0.08))
+	_disc(image, 24, 38, 9, berry)
+	_disc(image, 40, 36, 10, berry)
+	_disc(image, 32, 47, 8, berry_dark)
+	_disc(image, 48, 47, 7, berry_dark)
+	_disc(image, 17, 49, 6, berry)
+	_disc(image, 22, 35, 2, shine)
+	_disc(image, 38, 33, 2, shine)
+
+
+## Лесные грибы: два боровика — шляпка и светлая ножка.
+static func _paint_mushrooms(image: Image) -> void:
+	var stem := Color(0.9, 0.84, 0.7)
+	var stem_shade := Color(0.72, 0.64, 0.5)
+	var cap := Color(0.55, 0.31, 0.16)
+	var cap_light := Color(0.68, 0.42, 0.22)
+	var spot := Color(0.82, 0.7, 0.5)
+	var ground := Color(0.24, 0.3, 0.16)
+	_box(image, 25, 30, 12, 24, stem)
+	_box(image, 25, 30, 4, 24, stem_shade)
+	_disc(image, 31, 30, 16, cap)
+	_disc(image, 27, 26, 4, cap_light)
+	_disc(image, 36, 28, 2, spot)
+	_box(image, 47, 44, 8, 12, stem)
+	_disc(image, 51, 44, 10, cap_light)
+	_box(image, 40, 54, 22, 3, ground)
+
+
+## Дикие травы: пучок стеблей, перевязанный верёвкой.
+static func _paint_herbs(image: Image) -> void:
+	var stem := Color(0.34, 0.56, 0.28)
+	var leaf := Color(0.5, 0.72, 0.34)
+	var tie := Color(0.62, 0.47, 0.26)
+	for x in [18, 26, 34, 42]:
+		_box(image, x, 12, 3, 38, stem)
+	_disc(image, 20, 26, 5, leaf)
+	_disc(image, 38, 22, 5, leaf)
+	_disc(image, 28, 34, 4, leaf.darkened(0.08))
+	_disc(image, 44, 34, 4, leaf)
+	_box(image, 16, 40, 32, 6, tie)
+	_box(image, 16, 45, 32, 2, tie.darkened(0.2))
+
+
+static func _paint_jar(image: Image) -> void:
+	var glass := Color(0.72, 0.8, 0.83, 0.85)
+	var content := Color(0.85, 0.72, 0.42)
+	var lid := Color(0.5, 0.45, 0.38)
+	var highlight := Color(0.95, 0.98, 1.0, 0.55)
+	_box(image, 20, 20, 24, 34, glass)
+	_box(image, 22, 30, 20, 22, content)
+	_box(image, 22, 30, 20, 3, content.lightened(0.15))
+	_box(image, 18, 14, 28, 7, lid)
+	_box(image, 22, 24, 3, 22, highlight)
+
+
+static func _paint_bottle(image: Image, glass: Color, cap: Color) -> void:
+	var clear := Color(0, 0, 0, 0)
+	var label := Color(0.95, 0.93, 0.85)
+	_box(image, 22, 28, 20, 28, glass)
+	_box(image, 24, 22, 16, 8, glass)
+	_box(image, 28, 14, 8, 9, glass)
+	_box(image, 27, 9, 10, 5, cap)
+	# Скругление плеч и донышка.
+	_box(image, 22, 28, 3, 3, clear)
+	_box(image, 39, 28, 3, 3, clear)
+	_box(image, 25, 32, 3, 20, glass.lightened(0.35))
+	_box(image, 38, 44, 3, 12, glass.darkened(0.3))
+	_box(image, 22, 52, 20, 4, glass.darkened(0.22))
+	# Этикетка.
+	_box(image, 24, 40, 16, 9, label)
+	_box(image, 27, 42, 4, 4, glass.darkened(0.15))
+	_box(image, 34, 43, 4, 2, cap.darkened(0.1))
+
+
+## Касса самообслуживания: терминал со экраном, клавишами и чеком.
+static func _paint_checkout(image: Image) -> void:
+	var body := Color(0.30, 0.34, 0.40)
+	var body_dark := Color(0.20, 0.23, 0.28)
+	var screen := Color(0.35, 0.72, 0.46)
+	var screen_glow := Color(0.62, 0.92, 0.68)
+	var key := Color(0.86, 0.87, 0.84)
+	var paper := Color(0.95, 0.94, 0.88)
+	# Корпус с подставкой.
+	_box(image, 10, 26, 44, 26, body)
+	_box(image, 10, 46, 44, 6, body_dark)
+	_box(image, 14, 50, 36, 4, body_dark)
+	# Экран кассира.
+	_box(image, 15, 18, 30, 14, body_dark)
+	_box(image, 17, 20, 26, 10, screen)
+	_box(image, 19, 22, 12, 2, screen_glow)
+	_box(image, 19, 26, 18, 2, screen.lightened(0.25))
+	# Клавиатура.
+	for row in range(3):
+		for col in range(4):
+			_box(image, 16 + col * 7, 31 + row * 5, 5, 3, key)
+	# Чек, торчащий справа.
+	_box(image, 47, 14, 10, 22, paper)
+	_box(image, 49, 17, 6, 1, body_dark)
+	_box(image, 49, 20, 6, 1, body_dark)
+	_box(image, 49, 23, 4, 1, body_dark)
+
+
+static func _paint_placeholder(image: Image) -> void:
+	var gray := Color(0.5, 0.52, 0.55)
+	_box(image, 16, 16, 32, 32, gray)
+	_box(image, 16, 16, 32, 3, gray.lightened(0.2))

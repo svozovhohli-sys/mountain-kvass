@@ -15,3 +15,9 @@ signal machine_crafted(machine_id: String)
 signal quest_updated(step_id: String, text: String)
 signal label_saved(label_id: String)
 signal notification(text: String)
+## Долг закрыт и ждёт финального выбора (HUD открывает экран концовок).
+signal ending_ready()
+## Игрок выбрал концовку и остался в долине (freeplay) или начал заново.
+signal ending_chosen(ending_id: String)
+## Сейв успешно загружен: визуалы перечитывают WorldState и заново оценивают сюжет.
+signal game_loaded()

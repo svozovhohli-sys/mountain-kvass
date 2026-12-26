@@ -31,6 +31,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_menu"):
 		if visible:
 			close()
+		elif MinigameBase.any_overlay_open(get_tree()):
+			# Открыт верстак/лавка/диалог: Esc закрывает их самих, а не паузу.
+			# Событие не поглощаем — оверлей получит его следующим и закроется.
+			return
 		else:
 			open()
 		get_viewport().set_input_as_handled()

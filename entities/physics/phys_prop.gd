@@ -1,0 +1,339 @@
+class_name PhysProp
+extends RigidBody3D
+## Физический предмет мира: бутылка кваса или крафт-материал.
+##
+## Зачем RigidBody3D: ящик и бутылки должны реально лежать на земле и падать в
+## него, а не висеть мешами. Их единицы (стартовые пропы + то, что игрок
+## оставил), поэтому даже на HD 8670M это не «слайд-шоу» (ср. DEVLOG #001:
+## проблема была в десятках тел, а не в физике как таковой).
+##
+## Слои: 1 (мир) — рейкаст игрока (InteractRay, mask 1) видит предмет, и он же
+## стоит на терраине (его коллайдеры тоже слой 1). Группа "interactable" —
+## подсказки HUD ([E]/[R]) работают так же, как у станков, хотя тело не
+## StaticBody3D: игрок ищет цель по группе, а не по типу узла.
+##
+## Модель строится по item_id процедурно (как у ResourcePickup): на глаз видно,
+## что лежит — бутылка с этикеткой и пробкой или компактная кучка материала.
+## Никаких .tres-моделей и импорта: низкополигональные примитивы + 1 материал
+## на деталь, тени выключены ради draw calls.
+
+const GROUP := "interactable"
+## Слой «мир»: его видят рейкаст игрока (mask 1) и коллайдеры террейна.
+const PHYS_LAYER := 1
+const PHYS_MASK := 1
+
+const BOTTLE_IDS: Array[String] = [
+	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_vinegar",
+]
+
+## Палитра — в тон ResourcePickup/KvassModels, чтобы пропы не выбивались.
+const ROPE_COLOR := Color(0.88, 0.82, 0.64)
+const PINE_BARK := Color(0.58, 0.33, 0.16)
+const PINE_CUT := Color(0.84, 0.66, 0.42)
+const BIRCH_BARK := Color(0.94, 0.91, 0.82)
+const BIRCH_MARK := Color(0.30, 0.28, 0.26)
+const BIRCH_CUT := Color(0.90, 0.84, 0.68)
+const CLOTH_CREAM := Color(0.92, 0.88, 0.76)
+const CLOTH_BLUE := Color(0.28, 0.38, 0.56)
+const SCRAP_STEEL := Color(0.34, 0.36, 0.39)
+const SCRAP_RUST := Color(0.45, 0.27, 0.17)
+const CORK_COLOR := Color(0.72, 0.55, 0.33)
+
+const KVASS_CLASSIC_GLASS := Color(0.16, 0.30, 0.16)
+const KVASS_OKROSHKA_GLASS := Color(0.52, 0.30, 0.12)
+const VINEGAR_GLASS := Color(0.72, 0.76, 0.66)
+const CLASSIC_LABEL := Color(0.92, 0.86, 0.66)
+const OKROSHKA_LABEL := Color(0.86, 0.90, 0.74)
+const VINEGAR_LABEL := Color(0.90, 0.90, 0.86)
+const LABEL_ACCENT := Color(0.45, 0.14, 0.12)
+
+## id предмета. Меняется до add_child(), модель строится в _ready().
+@export var item_id: String = "bottle_kvass_classic"
+## Масса: бутылка лёгкая, кучка материала тяжелее (но обе поднимаются руками).
+@export var bottle_mass: float = 0.6
+@export var material_mass: float = 1.2
+
+## Уже подобрано/убрано — предмет больше не предлагает [E].
+var _collected := false
+
+
+func _ready() -> void:
+	add_to_group(GROUP)
+	add_to_group("phys_prop")
+	collision_layer = PHYS_LAYER
+	collision_mask = PHYS_MASK
+	mass = bottle_mass if is_bottle(item_id) else material_mass
+	_build()
+
+
+# ---------------------------------------------------------------------------
+# Состояние
+# ---------------------------------------------------------------------------
+
+func is_bottle(id: String) -> bool:
+	return BOTTLE_IDS.has(id)
+
+
+func get_display_name() -> String:
+	var item: ItemData = Registry.get_item(item_id)
+	if item != null and not item.display_name.is_empty():
+		return item.display_name
+	return item_id.replace("_", " ")
+
+
+# ---------------------------------------------------------------------------
+# Взаимодействие
+# ---------------------------------------------------------------------------
+
+## [E]: пустые руки — берём в руки; Shift — сразу в инвентарь.
+## Занятые руки без Shift — предмет остаётся лежать (подсказка об этом).
+func get_prompt(player: Node = null) -> String:
+	if _collected:
+		return ""
+	var carry := _carry_of(player)
+	if carry != null and bool(carry.call("is_carrying")):
+		return "[Shift+E] В инвентарь: %s" % get_display_name()
+	return "[E] Взять: %s   [Shift+E] в инвентарь" % get_display_name()
+
+
+## Альтернативного действия у пропа нет: [E] сам решает руки/инвентарь.
+func get_alt_prompt(_player: Node = null) -> String:
+	return ""
+
+
+func interact(player: Node) -> void:
+	if _collected:
+		return
+	var carry := _carry_of(player)
+	var to_inventory := Input.is_key_pressed(KEY_SHIFT)
+
+	if not to_inventory:
+		if carry == null or bool(carry.call("is_carrying")):
+			EventBus.notification.emit("Руки заняты: %s остаётся лежать" % get_display_name())
+			return
+		if not bool(carry.call("pick_up", item_id, {"from_world": true})):
+			return
+		_collect()
+		return
+
+	# Shift: предмет уходит в инвентарь, физическое тело из мира убираем.
+	var stored: Dictionary = WorldState.apply_intent({
+		"action": "add_item", "item_id": item_id, "qty": 1,
+	})
+	if not bool(stored.get("ok", false)):
+		EventBus.notification.emit("Не удалось убрать %s" % get_display_name())
+		return
+	EventBus.notification.emit("В инвентарь: %s" % get_display_name())
+	_collect()
+
+
+## Предмет исчез из мира: коллайдер и физику выключаем сразу, узел удаляем
+## отложенно (queue_free безопасен и внутри колбэка рейкаста).
+func _collect() -> void:
+	_collected = true
+	collision_layer = 0
+	collision_mask = 0
+	freeze = true
+	queue_free()
+
+
+# ---------------------------------------------------------------------------
+# Сборка тела
+# ---------------------------------------------------------------------------
+
+func _build() -> void:
+	for child in get_children():
+		remove_child(child)
+		child.queue_free()
+
+	var visual := build_visual(item_id)
+	visual.name = "Visual"
+	add_child(visual)
+
+	var collision := CollisionShape3D.new()
+	collision.name = "Collision"
+	collision.shape = build_shape(item_id)
+	add_child(collision)
+
+
+func _carry_of(player: Node) -> Node:
+	if player == null or not is_instance_valid(player):
+		return null
+	var carry: Variant = player.get("carry")
+	return carry as Node
+
+
+# ---------------------------------------------------------------------------
+# Модели по item_id (статические: их же использует CarryCrate для содержимого)
+# ---------------------------------------------------------------------------
+
+static func build_visual(p_item_id: String) -> Node3D:
+	var root := Node3D.new()
+	if BOTTLE_IDS.has(p_item_id):
+		_bottle(root, p_item_id)
+	elif p_item_id == "rope":
+		_rope(root)
+	elif p_item_id == "pine_wood":
+		_logs(root, PINE_BARK, PINE_CUT, Color(0.0, 0.0, 0.0, 0.0))
+	elif p_item_id == "birch_wood":
+		_logs(root, BIRCH_BARK, BIRCH_CUT, BIRCH_MARK)
+	elif p_item_id == "cloth":
+		_cloth(root)
+	elif p_item_id == "scrap_metal":
+		_scrap(root)
+	else:
+		# Незнакомый id — аккуратный брусок, чтобы предмет всё равно читался.
+		_add_box(root, Vector3(0.22, 0.16, 0.18), Vector3.ZERO,
+			Color(0.62, 0.55, 0.42), 0.9)
+	return root
+
+
+## Коллизия по силуэту: бутылка — цилиндр, материалы — коробка.
+static func build_shape(p_item_id: String) -> Shape3D:
+	if BOTTLE_IDS.has(p_item_id):
+		var cylinder := CylinderShape3D.new()
+		cylinder.radius = 0.052
+		cylinder.height = 0.30
+		return cylinder
+	var box := BoxShape3D.new()
+	match p_item_id:
+		"rope":
+			box.size = Vector3(0.26, 0.16, 0.26)
+		"pine_wood", "birch_wood":
+			box.size = Vector3(0.36, 0.22, 0.26)
+		"cloth":
+			box.size = Vector3(0.34, 0.24, 0.26)
+		"scrap_metal":
+			box.size = Vector3(0.40, 0.16, 0.30)
+		_:
+			box.size = Vector3(0.24, 0.18, 0.20)
+	return box
+
+
+## Бутылка: тело, плечи, горлышко, этикетка с полосой и пробка.
+## Центр модели — в центре коллизии (низ на y = -0.15).
+static func _bottle(root: Node3D, p_item_id: String) -> void:
+	var glass := KVASS_CLASSIC_GLASS
+	var label := CLASSIC_LABEL
+	match p_item_id:
+		"bottle_kvass_okroshka":
+			glass = KVASS_OKROSHKA_GLASS
+			label = OKROSHKA_LABEL
+		"bottle_vinegar":
+			glass = VINEGAR_GLASS
+			label = VINEGAR_LABEL
+	_add_cylinder(root, 0.045, 0.22, -0.04, glass, 0.25)
+	_add_cylinder(root, 0.036, 0.04, 0.085, glass, 0.25)
+	_add_cylinder(root, 0.019, 0.09, 0.105, glass, 0.25)
+	_add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
+	_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
+	_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+
+
+## Моток верёвки: два кольца друг на друге и короткий хвост вбок.
+static func _rope(root: Node3D) -> void:
+	for entry in [[-0.02, 0.11, 0.0], [0.04, 0.10, 25.0]]:
+		var mesh := TorusMesh.new()
+		mesh.inner_radius = 0.052
+		mesh.outer_radius = float(entry[1])
+		mesh.rings = 12
+		mesh.ring_segments = 6
+		var instance := MeshInstance3D.new()
+		instance.mesh = mesh
+		instance.position = Vector3(0.0, float(entry[0]), 0.0)
+		instance.rotation_degrees = Vector3(0.0, float(entry[2]), 0.0)
+		instance.material_override = _material(ROPE_COLOR, 0.95)
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(instance)
+	_add_cylinder(root, 0.016, 0.20, -0.02, ROPE_COLOR, 0.95, 0.0,
+		Vector3(0.0, 0.0, 90.0), Vector3(0.13, -0.02, 0.02))
+
+
+## Брёвна пирамидкой: два внизу, одно сверху. `mark` — цвет поперечных полос
+## (берёзовые «чёрточки»); прозрачный mark — брёвна без полос.
+static func _logs(root: Node3D, bark: Color, cut: Color, mark: Color) -> void:
+	var lying := Vector3(0.0, 0.0, 90.0)
+	for entry in [
+		[Vector3(0.0, -0.03, -0.06), 6.0],
+		[Vector3(0.0, -0.03, 0.06), -6.0],
+		[Vector3(0.0, 0.05, 0.0), 14.0],
+	]:
+		var at: Vector3 = entry[0]
+		_add_cylinder(root, 0.055, 0.34, at.y, bark, 0.9, 0.0,
+			lying, Vector3(at.x, 0.0, at.z))
+		# Торцы светлее коры — бревно читается срубленным, а не палкой.
+		for side: float in [-1.0, 1.0]:
+			_add_cylinder(root, 0.052, 0.012, at.y, cut, 0.9, 0.0,
+				lying, Vector3(side * 0.17, 0.0, at.z))
+		if mark.a > 0.0:
+			for side: float in [-0.07, 0.08]:
+				_add_cylinder(root, 0.0565, 0.012, at.y, mark, 0.95, 0.0,
+					lying, Vector3(side, 0.0, at.z))
+
+
+## Ткань: свёрнутый рулон с синей полосой и стопка отреза сверху.
+static func _cloth(root: Node3D) -> void:
+	var along_x := Vector3(0.0, 0.0, 90.0)
+	_add_cylinder(root, 0.085, 0.32, -0.02, CLOTH_CREAM, 0.95, 0.0, along_x)
+	_add_cylinder(root, 0.088, 0.05, -0.02, CLOTH_BLUE, 0.95, 0.0, along_x)
+	_add_box(root, Vector3(0.28, 0.05, 0.24), Vector3(0.0, 0.08, 0.0),
+		CLOTH_CREAM, 0.95)
+	_add_box(root, Vector3(0.24, 0.04, 0.20), Vector3(0.0, 0.11, 0.0),
+		CLOTH_BLUE, 0.95)
+
+
+## Лом металла: пластины вразнобой, ржавая жестянка и шестерёнка.
+static func _scrap(root: Node3D) -> void:
+	_add_box(root, Vector3(0.36, 0.03, 0.26), Vector3(0.0, -0.04, 0.0),
+		SCRAP_STEEL, 0.7, 0.5, Vector3(0.0, 10.0, 2.0))
+	_add_box(root, Vector3(0.30, 0.03, 0.22), Vector3(0.02, 0.0, 0.02),
+		SCRAP_RUST, 0.8, 0.3, Vector3(2.0, -24.0, -3.0))
+	_add_box(root, Vector3(0.24, 0.03, 0.18), Vector3(-0.03, 0.04, -0.03),
+		SCRAP_STEEL, 0.6, 0.5, Vector3(-3.0, 36.0, 4.0))
+	_add_cylinder(root, 0.075, 0.035, 0.07, SCRAP_STEEL, 0.55, 0.6,
+		Vector3.ZERO, Vector3(0.12, 0.0, 0.06))
+
+
+# ---------------------------------------------------------------------------
+# Примитивы
+# ---------------------------------------------------------------------------
+
+static func _add_cylinder(root: Node3D, radius: float, height: float, y: float,
+		color: Color, roughness: float, metallic: float = 0.0,
+		rotation_deg: Vector3 = Vector3.ZERO,
+		offset: Vector3 = Vector3.ZERO) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius * 0.96
+	mesh.height = height
+	mesh.radial_segments = 10
+	mesh.rings = 1
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = Vector3(offset.x, y + offset.y, offset.z)
+	instance.rotation_degrees = rotation_deg
+	instance.material_override = _material(color, roughness, metallic)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+
+
+static func _add_box(root: Node3D, size: Vector3, position: Vector3, color: Color,
+		roughness: float, metallic: float = 0.0,
+		rotation_deg: Vector3 = Vector3.ZERO) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = position
+	instance.rotation_degrees = rotation_deg
+	instance.material_override = _material(color, roughness, metallic)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+
+
+static func _material(color: Color, roughness: float, metallic: float = 0.0) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	material.metallic = metallic
+	return material

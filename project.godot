@@ -10,11 +10,12 @@ config_version=5
 
 [application]
 
+config/icon="res://assets/icon.png"
 config/name="Горный Квас (Empire of Kvass)"
 config/description="Уютный квасной бизнес в горах. gl_compatibility (OpenGL 3.3), целевое железо: Radeon HD 8670M."
 config/version="0.1.0"
 run/main_scene="res://world/valley/valley.tscn"
-config/features=PackedStringArray("4.4", "GL Compatibility")
+config/features=PackedStringArray("4.4", "Forward Plus")
 boot_splash/bg_color=Color(0.0862745, 0.0980392, 0.117647, 1)
 boot_splash/show_image=false
 
@@ -25,6 +26,7 @@ EventBus="*res://core/event_bus.gd"
 Registry="*res://core/registry.gd"
 LabelStore="*res://core/label_store.gd"
 WorldState="*res://core/world_state.gd"
+Story="*res://core/story.gd"
 SaveManager="*res://core/save_manager.gd"
 GraphicsSettings="*res://core/graphics_settings.gd"
 
@@ -32,6 +34,7 @@ GraphicsSettings="*res://core/graphics_settings.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/mode=3
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/vsync/vsync_mode=0
@@ -112,10 +115,10 @@ quick_load={
 
 [rendering]
 
-rendering_device/driver.windows="opengl3"
+rendering_device/driver.windows="vulkan"
 gl_compatibility/driver.windows="opengl3"
 gl_compatibility/fallback_to_angle=false
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=0
 lights_and_shadows/directional_shadow/size=1024
