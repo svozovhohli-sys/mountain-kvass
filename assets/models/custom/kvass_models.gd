@@ -1,6 +1,6 @@
 class_name KvassModels
 extends RefCounted
-## Процедурные low-poly модели «Горного Кваса» (gl_compatibility, OpenGL 3.3).
+## Процедурные low-poly модели «Empire of Kvass» (gl_compatibility, OpenGL 3.3).
 ##
 ## Общие правила для всех build_*():
 ##   * основание модели на y = 0, «лицо» смотрит в +Z;

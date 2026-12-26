@@ -12,6 +12,10 @@ const DEFAULT_PRESET := "medium"
 ## (KvassModels.make_mountain_ring_mesh, гребень на 115 м, внешний склон на 130 м)
 ## должен попадать в кадр на любом пресете, иначе долина «обрывается» в туман.
 const SKYLINE_FAR := 280.0
+## Группа травяного поля (MultiMesh). Пресет «Низкие» уменьшает у него
+## visible_instance_count: трава — самый массовый декор долины, и треть пучков
+## можно убрать без потери картинки. Имя повторено в world/valley/valley_builder.gd.
+const GRASS_FIELD_GROUP := "grass_field"
 const LOW_END_HINTS: Array[String] = [
 	"HD 8",
 	"HD 7",
@@ -21,29 +25,51 @@ const LOW_END_HINTS: Array[String] = [
 ]
 
 ## Ключи пресета:
+##   shadows                — включены ли тени солнца вообще;
+##   shadow_max_distance    — до какой дистанции рисуются тени (м). Только
+##                            ближний план: дальние каскады стоили целого
+##                            теневого прохода по всей карте и давали «полосы»
+##                            на рельефе;
+##   shadow_splits          — 2 = два каскада (ближний + дальний), 1 = один;
+##   shadow_bias            — смещение теневой карты по глубине: слишком мало —
+##                            рябь (acne), слишком много — тень «отрывается»;
+##   shadow_normal_bias     — дополнительное смещение по нормали поверхности;
 ##   soft_shadow_filter     — качество фильтра мягких теней солнца (RenderingServer.SHADOW_QUALITY_*);
 ##   light_angular_distance — угловой диаметр солнца в градусах: чем больше, тем шире
 ##                            полутень и «киношнее» тень у предметов (0 — резкая тень);
 ##   screen_space_aa        — FXAA поверх геометрии: лечит «лесенки» на кромках,
-##                            которые не закрывает MSAA (травы, листья, провода).
+##                            которые не закрывает MSAA (травы, листья, провода);
+##   grass_density          — доля пучков травы, которые рисуются (1.0 — все).
+##                            Трава — самый массовый MultiMesh: на «Низких»
+##                            половина пучков уходит, поле остаётся плотным
+##                            вблизи и редеет к горизонту, где его съедает туман.
 const PRESETS := {
 	"low": {
 		"environment": "res://world/lighting/env_low.tres",
 		"shadows": false,
+		"shadow_max_distance": 30.0,
+		"shadow_splits": 1,
+		"shadow_bias": 0.08,
+		"shadow_normal_bias": 2.0,
 		"shadow_size": 512,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_HARD,
 		"light_angular_distance": 0.0,
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"msaa_2d": Viewport.MSAA_DISABLED,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
-		"scaling_3d": 1.0,
+		"scaling_3d": 0.85,
 		"draw_distance": 60.0,
+		"grass_density": 0.5,
 		"glow": false,
 		"vsync": false,
 	},
 	"medium": {
 		"environment": "res://world/lighting/env_medium.tres",
 		"shadows": true,
+		"shadow_max_distance": 70.0,
+		"shadow_splits": 2,
+		"shadow_bias": 0.04,
+		"shadow_normal_bias": 1.5,
 		"shadow_size": 1024,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		"light_angular_distance": 0.5,
@@ -52,12 +78,17 @@ const PRESETS := {
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
 		"draw_distance": 120.0,
+		"grass_density": 1.0,
 		"glow": true,
 		"vsync": true,
 	},
 	"high": {
 		"environment": "res://world/lighting/env_high.tres",
 		"shadows": true,
+		"shadow_max_distance": 80.0,
+		"shadow_splits": 2,
+		"shadow_bias": 0.03,
+		"shadow_normal_bias": 1.2,
 		"shadow_size": 4096,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
 		"light_angular_distance": 0.8,
@@ -66,6 +97,7 @@ const PRESETS := {
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
 		"draw_distance": 200.0,
+		"grass_density": 1.0,
 		"glow": true,
 		"vsync": true,
 	},
@@ -145,16 +177,28 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 
 	if sun != null:
 		sun.shadow_enabled = bool(cfg["shadows"])
-		sun.directional_shadow_max_distance = float(cfg["draw_distance"])
-		# Угловой диаметр солнца задаёт ширину полутени: мягкая, «киношная» тень
-		# вместо ножевой кромки. 0 — резкая тень (как на «Низких»).
-		sun.light_angular_distance = float(cfg["light_angular_distance"])
-		if bool(cfg["shadows"]):
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		# Тени — только вблизи: дальние каскады (120–200 м) стоили целого
+		# теневого прохода по всей карте, а на рельефе давали полосы.
+		sun.directional_shadow_max_distance = float(cfg["shadow_max_distance"])
+		if int(cfg["shadow_splits"]) >= 2:
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			# Первый каскад — 35% дистанции: у ног честная тень, дальше мягкая.
 			# Смешиваем границы каскадов: без этого между ними видны швы теней.
+			sun.directional_shadow_split_1 = 0.35
 			sun.directional_shadow_blend_splits = true
 		else:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		# Смещения теневой карты: без них на подразделённом рельефе и на
+		# траве-плоскостях появляется рябь (shadow acne), а слишком большие
+		# отрывают тень от объекта «парящей» подошвой.
+		sun.shadow_bias = float(cfg["shadow_bias"])
+		sun.shadow_normal_bias = float(cfg["shadow_normal_bias"])
+		# Кромка теней гаснет до конца дистанции: каскад не обрывается жёсткой
+		# линией поперёк двора.
+		sun.directional_shadow_fade_start = 0.85
+		# Угловой диаметр солнца задаёт ширину полутени: мягкая, «киношная» тень
+		# вместо ножевой кромки. 0 — резкая тень (как на «Низких»).
+		sun.light_angular_distance = float(cfg["light_angular_distance"])
 
 	# Размер shadow-атласа — настройка проекта, честно применяется после перезапуска.
 	ProjectSettings.set_setting(
@@ -181,6 +225,7 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 		viewport.scaling_3d_scale = float(cfg["scaling_3d"])
 
 	_apply_camera_distance(float(cfg["draw_distance"]))
+	apply_vegetation_density(float(cfg["grass_density"]))
 
 	# VSync по умолчанию привязан к пресету, пока игрок не выбрал его вручную.
 	if not _vsync_explicit and cfg.has("vsync"):
@@ -199,6 +244,36 @@ func _apply_camera_distance(draw_distance: float) -> void:
 	for node in tree.get_nodes_in_group("game_camera"):
 		if node is Camera3D:
 			(node as Camera3D).far = far_plane
+
+
+## Пресет текущего качества: GraphicsSettings.get_preset() + его таблица.
+func get_preset_config() -> Dictionary:
+	return PRESETS.get(current_preset, PRESETS["low"])
+
+
+## Доля нарисованных пучков травы (группа "grass_field"). visibility_range_end
+## для этого не годится: он считается по дистанции до origin узла, а у поля
+## травы origin в центре долины — при уходе игрока к лавке пропало бы всё поле
+## целиком. visible_instance_count режет хвост буфера, а он заполнен так, что
+## сначала идут густые площадки у двора и берегов, потом редкий диск по долине:
+## на «Низких» редеет именно дальняя трава, двор остаётся плотным.
+## Вызывается из apply_preset и из ValleyBuilder после сборки растительности.
+func apply_vegetation_density(ratio: float) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var clamped := clampf(ratio, 0.05, 1.0)
+	for node in tree.get_nodes_in_group(GRASS_FIELD_GROUP):
+		if node is not MultiMeshInstance3D:
+			continue
+		var multimesh: MultiMesh = (node as MultiMeshInstance3D).multimesh
+		if multimesh == null or multimesh.instance_count <= 0:
+			continue
+		if clamped >= 1.0:
+			multimesh.visible_instance_count = -1
+		else:
+			multimesh.visible_instance_count = maxi(
+				1, int(round(float(multimesh.instance_count) * clamped)))
 
 
 func save_preset(preset_name: String) -> void:

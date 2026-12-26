@@ -1,6 +1,6 @@
 # Empire of Kvass — Дерево автоматизации
 
-Кодовое имя проекта: «Горный Квас» (репо `mountain-kvass`).
+Название проекта: «Empire of Kvass» (репо `mountain-kvass`).
 
 ## Главный принцип
 

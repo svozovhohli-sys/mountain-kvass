@@ -1,6 +1,6 @@
 # Empire of Kvass — Техническая архитектура
 
-Кодовое имя: «Горный Квас» (репо `mountain-kvass`).
+Название проекта: «Empire of Kvass» (репо `mountain-kvass`).
 Движок: **Godot 4.3/4.4**, рендер **`gl_compatibility` (OpenGL 3.3)**.
 Целевое железо: AMD A8-5550M, Radeon HD 8670M (OpenGL 4.2, **без Vulkan**), 5.2 ГБ RAM.
 

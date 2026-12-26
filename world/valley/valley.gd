@@ -36,6 +36,13 @@ const BUDGET_MIN_FPS := 30.0
 const BUDGET_MAX_DRAW_CALLS := 250
 const BUDGET_MAX_PRIMITIVES := 30000
 
+## Периодичность пересчёта неба, тумана и света в окнах (сек). Цвета
+## ProceduralSkyMaterial менялись каждый кадр, а вместе с ними движок заново
+## перепекал radiance-карту неба (она же даёт ambient и отражения). На слабых
+## картах это была основная причина «лаг даже на низких». Сутки длятся 1080
+## секунд, поэтому 0.2 с не видно вообще.
+const SKY_UPDATE_INTERVAL := 0.2
+
 ## Скрипт интерактивного колодца грузим явным preload, а не по глобальному
 ## имени: так Valley не зависит от кэша class_name (в чистом клоне .godot/ пуст).
 const WellScript := preload("res://world/landmarks/well_interactable.gd")
@@ -60,6 +67,8 @@ const ValleyAudioScript := preload("res://world/valley/valley_audio.gd")
 ## Ночное небо: звёзды на куполе и луна напротив солнца. Скрипт грузим явным
 ## preload по той же причине: Valley не зависит от кэша class_name.
 const NightSkyScript := preload("res://world/valley/night_sky.gd")
+## Живность: куры, зайцы, насекомые и кот.
+const WildlifeScript := preload("res://world/valley/wildlife.gd")
 
 ## Физические пропы и переносной ящик у мастерской: скрипты грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
@@ -195,6 +204,8 @@ var _frames := 0
 var _measured_frames := 0
 var _frame_time_sum := 0.0
 var _last_day := 1
+## Таймер пересчёта неба/тумана/света окон (см. SKY_UPDATE_INTERVAL).
+var _sky_timer := 0.0
 var _water_material: StandardMaterial3D
 ## Водяное колесо: ссылку отдаёт ValleyBuilder (как и материал ручья).
 var _water_wheel: Node3D
@@ -226,6 +237,7 @@ func _ready() -> void:
 	_ensure_stream_life()
 	_ensure_valley_audio()
 	_ensure_night_sky()
+	_ensure_wildlife()
 	_ensure_carry_props()
 	_ensure_pickup_truck()
 	# Материал ручья живёт в ValleyBuilder: сдвигаем ему UV, а не геометрию.
@@ -430,6 +442,21 @@ func _ensure_night_sky() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Живность
+# ---------------------------------------------------------------------------
+
+## Куры, зайцы, бабочки, стрекозы и кот. Идемпотентно, как остальные узлы.
+func _ensure_wildlife() -> void:
+	if has_node("Wildlife"):
+		return
+	var wildlife := WildlifeScript.new()
+	wildlife.name = "Wildlife"
+	wildlife.builder = builder
+	wildlife.player = player
+	add_child(wildlife)
+
+
+# ---------------------------------------------------------------------------
 # Физические пропы и переносной ящик
 # ---------------------------------------------------------------------------
 
@@ -525,7 +552,7 @@ func _play_intro() -> void:
 			"from": Vector3(-46.0, 34.0, 58.0), "to": Vector3(44.0, 40.0, 46.0),
 			"look_from": Vector3(0.0, 3.0, 0.0), "look_to": Vector3(-4.0, 8.0, -34.0),
 			"duration": 3.8,
-			"caption": "Горный Квас\nДолина, где каждый глоток — история",
+			"caption": "Empire of Kvass\nДолина, где каждый глоток — история",
 		},
 		# 2. Ручей, мостик и водяное колесо.
 		{
@@ -560,7 +587,7 @@ func _tick_day(delta: float) -> void:
 		_last_day = WorldState.day
 		EventBus.day_changed.emit(WorldState.day, WorldState.time_of_day)
 	WorldState.time_of_day = time_of_day
-	_update_sun(time_of_day)
+	_update_sun(time_of_day, delta)
 	# Фонари, светлячки, облака и птицы живут в ValleyLife: он сам решает, что
 	# включать по текущему времени суток.
 	if _valley_life != null:
@@ -586,10 +613,16 @@ func _spin_water_wheel(delta: float) -> void:
 	_water_wheel.rotate_z(delta * WATER_WHEEL_SPEED)
 
 
-func _update_sun(time_of_day: float) -> void:
-	# Небо обновляем до выхода по sun: оно не должно зависеть от наличия света.
-	_apply_sky(time_of_day)
-	_update_window_glow(time_of_day)
+func _update_sun(time_of_day: float, delta := 0.0) -> void:
+	# Небо, туман и окна пересчитываем по таймеру, а не каждый кадр: правка
+	# ProceduralSkyMaterial вынуждает движок перепекать radiance-карту неба, и на
+	# слабой карте это лучший способ уронить FPS. Солнце и ночное небо двигаются
+	# каждый кадр — это дёшево, теневые карты всё равно перерисовываются.
+	_sky_timer -= delta
+	if _sky_timer <= 0.0:
+		_sky_timer = SKY_UPDATE_INTERVAL
+		_apply_sky(time_of_day)
+		_update_window_glow(time_of_day)
 
 	# 0.25 — восход на востоке, 0.5 — зенит, 0.75 — закат.
 	var solar := (time_of_day - 0.25) * TAU

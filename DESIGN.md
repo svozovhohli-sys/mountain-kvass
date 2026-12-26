@@ -1,4 +1,4 @@
-# Горный Квас (codename) — *Empire of Kvass*
+# Empire of Kvass
 
 **Game Design Document**
 

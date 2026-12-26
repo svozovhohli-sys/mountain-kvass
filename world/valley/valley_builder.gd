@@ -300,6 +300,9 @@ const PATH_SEGMENTS: Array = [
 
 # --- Растительность и камни (MultiMesh) ---
 const VEGETATION_SEED := 48271
+## Группа травяного поля: по ней пресет графики уменьшает visible_instance_count
+## (см. core/graphics_settings.gd, apply_vegetation_density). Имя повторено там.
+const GRASS_FIELD_GROUP := "grass_field"
 ## Трава растёт по всей долине, а не только пятачком у двора: диск радиусом
 ## 86 м достаёт до подножия хребта (92 м), поэтому луга больше не голые.
 ## GRASS_TARGET — общее число пучков (густые площадки GRASS_AREAS + диск),
@@ -474,7 +477,9 @@ const OAK_MODEL := "res://assets/models/nature/tree_detailed.glb"
 ## 0.21–0.56 м. Модели сводятся к одной поверхности с запечённым цветом
 ## (см. _glb_vertex_color_mesh), то есть кусты и камни — по 1 draw call.
 const BUSH_MODEL := "res://assets/models/nature/plant_bushDetailed.glb"
-## Речные и придорожные камни — «мшистый» валун (dirt + grass в одном меше).
+## Речные и придорожные камни — валун Kenney (в одном меше «dirt» и «grass»).
+## «Травяную» поверхность не красим в зелёный, а заменяем серым камнем
+## (см. STONE_ALBEDO): зелёных валунов в долине быть не должно.
 const ROCK_MODEL := "res://assets/models/nature/rock_largeA.glb"
 ## Валуны у подножия гор — тот же силуэт, но голый серый камень: у дороги и у
 ## ручья зелень уместна, а на склоне под хребтом — нет.
@@ -504,6 +509,14 @@ const FOLIAGE_GREEN_RATIO := 1.25
 const FOLIAGE_RED_LIFT := 0.38
 const FOLIAGE_GREEN_LIFT := 1.04
 const FOLIAGE_BLUE_CUT := 0.42
+
+## Серо-коричневый гранит вместо «мха» на валунах. У Kenney-камней
+## (rock_largeA/C, rock_smallA, rock_tallA) вторая поверхность — материал
+## «grass» того же бирюзового цвета, что и кроны: после _warm_forest_foliage он
+## становился зелёным, и по карте были разбросаны зелёные камни. Такую
+## поверхность красим в нейтральный тёплый серый — камень читается камнем.
+## Цвет задан в sRGB, как albedo_color моделей.
+const STONE_ALBEDO := Color(0.56, 0.53, 0.47)
 
 ## Радиус гребня хребта. Подножие меша — radius * (1 - 0.20) = 92 м,
 ## внешний склон — radius * 1.13 = 130 м, гребень от ~25 м, пики до ~62 м.
@@ -1205,6 +1218,10 @@ func _build_ground() -> void:
 	var instance := MeshInstance3D.new()
 	instance.name = "Ground"
 	instance.mesh = mesh
+	# Рельеф тень не отбрасывает и не должен: у огромной подразделенной сетки
+	# собственные грани ловят сами себя, и по всей карте идут полосы теневой
+	# «ряби» (shadow acne). Получать тени от домов и деревьев это не мешает.
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 
 
@@ -2510,8 +2527,15 @@ func _first_mesh_instance(node: Node) -> MeshInstance3D:
 ## Перед линеаризацией альбедо проходит _warm_forest_foliage: бирюзовую листву
 ## Kenney (#2ba6aa и родственные) уводим в тёплый лесной зелёный, а кора, камень
 ## и мох остаются нетронутыми. Градиент затемнения у пятки накладывается после.
-func _glb_vertex_color_mesh(path: String) -> Mesh:
-	var cached: Mesh = _glb_meshes.get(path)
+## foliage_as_stone — для камней: «травяные» поверхности Kenney-валунов
+## (rock_largeA, rock_smallA, rock_tallA несут второй материал «grass» с тем же
+## бирюзовым цветом листвы) красятся не в зелёный, а в серо-коричневый камень
+## (см. STONE_ALBEDO): на скриншотах карта была усыпана зелёными камнями.
+func _glb_vertex_color_mesh(path: String, foliage_as_stone := false) -> Mesh:
+	# Вариант меша с другим цветом — отдельная запись кэша: один и тот же .glb
+	# может понадобиться и как «мшистый» декор, и как голый камень.
+	var cache_key := path if not foliage_as_stone else path + "|stone"
+	var cached: Mesh = _glb_meshes.get(cache_key)
 	if cached != null:
 		return cached
 	var source := _glb_source_mesh(path)
@@ -2532,6 +2556,8 @@ func _glb_vertex_color_mesh(path: String) -> Mesh:
 		# Холодную бирюзовую листву Kenney уводим в тёплый лесной зелёный ещё до
 		# линеаризации: и условие, и множители заданы в sRGB, как albedo_color.
 		var albedo := material.albedo_color if material != null else Color.WHITE
+		if foliage_as_stone and _is_foliage_albedo(albedo):
+			albedo = STONE_ALBEDO
 		var color := _warm_forest_foliage(albedo).srgb_to_linear()
 		var count: int = indices.size() if indices != null else verts.size()
 		for k in count:
@@ -2551,8 +2577,18 @@ func _glb_vertex_color_mesh(path: String) -> Mesh:
 	if merged == null:
 		return null
 	merged.surface_set_material(0, _vertex_color_material())
-	_glb_meshes[path] = merged
+	_glb_meshes[cache_key] = merged
 	return merged
+
+
+## Холодная листва Kenney: тон явно зелёный (g заметно выше красного) и при
+## этом подсиненный (b выше красного). Кора (r > b), дерево и серый камень под
+## условие не попадают. Одна формулировка на двоих: на ней держатся и правка
+## оттенка листвы (_warm_forest_foliage), и замена «моховых» поверхностей
+## Kenney-валунов на серый камень (STONE_ALBEDO).
+func _is_foliage_albedo(albedo: Color) -> bool:
+	return albedo.g > albedo.r * FOLIAGE_GREEN_RATIO \
+		and albedo.b > albedo.r * FOLIAGE_COLD_RATIO
 
 
 ## Сдвиг холодной листвы в тёплый лесной зелёный (см. FOLIAGE_* выше).
@@ -2563,11 +2599,9 @@ func _glb_vertex_color_mesh(path: String) -> Mesh:
 ## синего над 1.3·r): тёмная хвоя, которая «чуть-чуть» холоднее, не щёлкает
 ## на ровном месте, а градиент оттенков кроны остаётся плавным.
 func _warm_forest_foliage(albedo: Color) -> Color:
-	if albedo.g <= albedo.r * FOLIAGE_GREEN_RATIO:
+	if not _is_foliage_albedo(albedo):
 		return albedo
 	var excess := albedo.b - albedo.r * FOLIAGE_COLD_RATIO
-	if excess <= 0.0:
-		return albedo
 	var strength := smoothstep(0.0, 0.18, excess)
 	var warm := Color(
 		minf(albedo.r + (albedo.g - albedo.r) * FOLIAGE_RED_LIFT, 1.0),
@@ -2922,8 +2956,8 @@ func _build_vegetation() -> void:
 	# (цвет материала запечён в вершины, см. _glb_vertex_color_mesh): 1 MultiMesh
 	# = 1 draw call на тип, как у леса.
 	var bush_mesh := _glb_vertex_color_mesh(BUSH_MODEL)
-	var rock_mesh := _glb_vertex_color_mesh(ROCK_MODEL)
-	var stone_mesh := _glb_vertex_color_mesh(STONE_MODEL)
+	var rock_mesh := _glb_vertex_color_mesh(ROCK_MODEL, true)
+	var stone_mesh := _glb_vertex_color_mesh(STONE_MODEL, true)
 	# Запасной путь: если .glb ещё не импортирован (чистый клон без .godot),
 	# остаются прежние процедурные меши KvassModels — долина без кустов и камней
 	# выглядела бы сломанной.
@@ -2946,8 +2980,10 @@ func _build_vegetation() -> void:
 
 	# Свой поток случайных чисел на тип: картины расселения не зависят от порядка
 	# вызовов и повторяются от запуска к запуску.
-	# Трава и цветы тени не отбрасывают: на HD 8670M это лишний проход геометрии
-	# ради пары пикселей. Кусты и валуны — крупные, им тень положена.
+	# Тени: мелочь (трава, цветы, кусты, валуны) их не отбрасывает. Это декор на
+	# MultiMesh — тень от кустика или валуна размером с кочку читается хуже, чем
+	# стоит целый лишний теневой проход по сотням инстансов. Тень остаётся у
+	# леса (по 3 MultiMesh на всю долину) и у статики: домов, сарая, заборов.
 	# Трава: у каждого пучка свой лёгкий сдвиг оттенка (use_colors), а общий
 	# ShaderMaterial качает верх травинок на ветру — поле перестаёт быть
 	# однотонным «ковром» из одинаковых кустиков.
@@ -2957,14 +2993,18 @@ func _build_vegetation() -> void:
 		"GrassTufts", holder, false, grass_colors)
 	if grass_tufts != null:
 		grass_tufts.material_override = _grass_shader_material()
+		grass_tufts.add_to_group(GRASS_FIELD_GROUP)
 	_add_multimesh(flower_mesh, _flower_transforms(_vegetation_rng(2)),
 		"WildFlowers", holder, false)
 	_add_multimesh(bush_mesh, _bush_transforms(_vegetation_rng(3)),
-		"Bushes", holder, true)
+		"Bushes", holder, false)
 	_add_multimesh(rock_mesh, _rock_transforms(_vegetation_rng(4)),
-		"RiverRocks", holder, true)
+		"RiverRocks", holder, false)
 	_add_multimesh(stone_mesh, _boulder_transforms(_vegetation_rng(5)),
-		"MountainBoulders", holder, true)
+		"MountainBoulders", holder, false)
+	# Плотность травы зависит от пресета: на «Низких» половина пучков не рисуется.
+	GraphicsSettings.apply_vegetation_density(
+		float(GraphicsSettings.get_preset_config().get("grass_density", 1.0)))
 
 
 func _vegetation_rng(salt: int) -> RandomNumberGenerator:
