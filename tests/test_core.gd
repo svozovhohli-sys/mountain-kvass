@@ -10,7 +10,8 @@ extends SceneTree
 
 const EXPECTED_COUNTS := {
 	# +2 предмета (bottle_kvass_berry/herbal) и +2 рецепта настоев (Фаза 2.3).
-	"items": 25,
+	# +1 предмет fertilizer (удобрение с маркетплейса, Снимок 27).
+	"items": 26,
 	"recipes": 7,
 	"blueprints": 5,
 	"machines": 5,

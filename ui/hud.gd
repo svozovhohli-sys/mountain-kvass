@@ -225,6 +225,8 @@ func _quest_text(step_id: String) -> String:
 			return "поговорить с Дедом Степаном"
 		"grow_rye":
 			return "посадить рожь и полить её из колодца или ручья"
+		"first_sale":
+			return "сварить квас из первой ржи и продать бутылку в лавке у дороги"
 		"stepan_reward":
 			return "вернуться к Деду Степану за наградой"
 		"first_machine":

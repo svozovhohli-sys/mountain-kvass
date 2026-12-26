@@ -20,13 +20,22 @@ const LOW_END_HINTS: Array[String] = [
 	"UHD",
 ]
 
+## Ключи пресета:
+##   soft_shadow_filter     — качество фильтра мягких теней солнца (RenderingServer.SHADOW_QUALITY_*);
+##   light_angular_distance — угловой диаметр солнца в градусах: чем больше, тем шире
+##                            полутень и «киношнее» тень у предметов (0 — резкая тень);
+##   screen_space_aa        — FXAA поверх геометрии: лечит «лесенки» на кромках,
+##                            которые не закрывает MSAA (травы, листья, провода).
 const PRESETS := {
 	"low": {
 		"environment": "res://world/lighting/env_low.tres",
 		"shadows": false,
 		"shadow_size": 512,
+		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_HARD,
+		"light_angular_distance": 0.0,
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"msaa_2d": Viewport.MSAA_DISABLED,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
 		"scaling_3d": 1.0,
 		"draw_distance": 60.0,
 		"glow": false,
@@ -36,8 +45,11 @@ const PRESETS := {
 		"environment": "res://world/lighting/env_medium.tres",
 		"shadows": true,
 		"shadow_size": 1024,
+		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		"light_angular_distance": 0.5,
 		"msaa_3d": Viewport.MSAA_2X,
 		"msaa_2d": Viewport.MSAA_DISABLED,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
 		"draw_distance": 120.0,
 		"glow": true,
@@ -47,8 +59,11 @@ const PRESETS := {
 		"environment": "res://world/lighting/env_high.tres",
 		"shadows": true,
 		"shadow_size": 4096,
+		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+		"light_angular_distance": 0.8,
 		"msaa_3d": Viewport.MSAA_4X,
 		"msaa_2d": Viewport.MSAA_2X,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
 		"draw_distance": 200.0,
 		"glow": true,
@@ -116,7 +131,8 @@ func is_low_end_adapter(adapter_name: String) -> bool:
 	return false
 
 
-## Применяет пресет к сцене: Environment, тени солнца, MSAA, масштаб 3D, дальность камер.
+## Применяет пресет к сцене: Environment, мягкие тени солнца, сглаживание
+## (MSAA + FXAA), масштаб 3D, дальность камер.
 func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: DirectionalLight3D = null) -> void:
 	var resolved := preset_name if PRESETS.has(preset_name) else "low"
 	current_preset = resolved
@@ -130,6 +146,9 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 	if sun != null:
 		sun.shadow_enabled = bool(cfg["shadows"])
 		sun.directional_shadow_max_distance = float(cfg["draw_distance"])
+		# Угловой диаметр солнца задаёт ширину полутени: мягкая, «киношная» тень
+		# вместо ножевой кромки. 0 — резкая тень (как на «Низких»).
+		sun.light_angular_distance = float(cfg["light_angular_distance"])
 		if bool(cfg["shadows"]):
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 			# Смешиваем границы каскадов: без этого между ними видны швы теней.
@@ -143,10 +162,22 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 		int(cfg["shadow_size"])
 	)
 
+	# Мягкость теней: ProjectSettings — для следующего запуска, а RenderingServer
+	# применяет качество фильтра сразу, без перезагрузки сцены из меню паузы.
+	var soft_shadow := int(cfg["soft_shadow_filter"])
+	ProjectSettings.set_setting(
+		"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality",
+		soft_shadow
+	)
+	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow)
+
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.msaa_3d = int(cfg["msaa_3d"])
 		viewport.msaa_2d = int(cfg["msaa_2d"])
+		# FXAA поверх MSAA: геометрия уже сглажена, а прозрачные кромки травы,
+		# листвы и дальних елей — нет. Стоит почти ничего и убирает «лесенки».
+		viewport.screen_space_aa = int(cfg["screen_space_aa"])
 		viewport.scaling_3d_scale = float(cfg["scaling_3d"])
 
 	_apply_camera_distance(float(cfg["draw_distance"]))

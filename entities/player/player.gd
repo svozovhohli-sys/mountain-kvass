@@ -36,29 +36,68 @@ var _bob_offset := 0.0
 const BOB_HEIGHT := 0.035
 const BOB_SPEED := 9.5
 
+## Полировка камеры: просадка на приземлении, FOV-кик на спринте, наклон (roll).
+## Всё мягко и с возвратом — это «вес тела», а не стиль.
+## Проседание: потолок в метрах и скорость падения, на которой он набирается.
+const LAND_DIP_MAX := 0.12
+const LAND_DIP_SPEED_REF := 8.0
+const LAND_DIP_RECOVER := 7.0
+## Спринт расширяет FOV на столько градусов относительно базового (72° в сцене).
+const SPRINT_FOV_KICK_DEG := 6.0
+const FOV_LERP := 5.0
+## Наклон: амплитуда по осям и общий потолок (±2.2° — деликатно).
+const STRAFE_ROLL_DEG := 1.8
+const TURN_ROLL_DEG := 1.6
+const ROLL_LIMIT_DEG := 2.2
+const ROLL_LERP := 5.0
+const TURN_ROLL_DECAY := 8.0
+## Импульс поворота мыши (пиксели) — ограничен, чтобы рывок не валил камеру.
+const TURN_IMPULSE_LIMIT := 40.0
+const TURN_IMPULSE_TO_ROLL := 0.04
+
+var _land_dip := 0.0
+var _base_fov := 72.0
+var _sprinting := false
+## Наклон от стрейфа/поворота; наклон от ноши живёт в CarryComponent и складывается.
+var _roll := 0.0
+var _turn_impulse := 0.0
+
 
 func _ready() -> void:
 	add_to_group("player")
 	if interact_ray != null:
 		interact_ray.target_position = Vector3(0.0, 0.0, -INTERACT_RANGE)
 		interact_ray.enabled = true
+	if camera != null:
+		_base_fov = camera.fov
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _physics_process(delta: float) -> void:
+	var was_on_floor := is_on_floor()
+	# Вертикальная скорость берём до move_and_slide(): он гасит её о пол.
+	var fall_speed := maxf(-velocity.y, 0.0)
+
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
 	var direction := Vector3.ZERO
+	var strafe := 0.0
 	if not input_locked:
 		var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		strafe = input_vector.x
 		direction = (transform.basis * Vector3(input_vector.x, 0.0, input_vector.y))
 		direction.y = 0.0
 		if direction.length_squared() > 0.0001:
 			direction = direction.normalized()
 
-	var target_speed := _target_speed(direction)
+	_sprinting = not input_locked \
+			and direction.length_squared() > 0.0001 \
+			and Input.is_action_pressed("sprint") \
+			and not carry.is_carrying_heavy()
+
+	var target_speed := _target_speed()
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
 	var planar := Vector3(velocity.x, 0.0, velocity.z)
 	planar = planar.move_toward(direction * target_speed, accel * delta)
@@ -70,16 +109,16 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_update_focus()
+	_update_landing(was_on_floor, fall_speed, delta)
 	_update_head_bob(delta, planar.length())
+	_update_camera_fov(delta)
+	_update_camera_roll(delta, strafe)
 
 
-func _target_speed(direction: Vector3) -> float:
-	var speed := WALK_SPEED
+func _target_speed() -> float:
 	# Бег с тяжёлой ношей недоступен — вес должен чувствоваться, а не прощаться.
-	if direction.length_squared() > 0.0001 \
-			and Input.is_action_pressed("sprint") \
-			and not carry.is_carrying_heavy():
-		speed = RUN_SPEED
+	# _sprinting уже учитывает направление, Shift и ношу (см. _physics_process).
+	var speed := RUN_SPEED if _sprinting else WALK_SPEED
 	return speed * carry.get_speed_multiplier()
 
 
@@ -89,6 +128,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
 		rotate_y(-motion.relative.x * MOUSE_SENSITIVITY)
+		# Импульс поворота копится между кадрами и затухает в _physics_process().
+		_turn_impulse = clampf(
+			_turn_impulse + motion.relative.x,
+			-TURN_IMPULSE_LIMIT,
+			TURN_IMPULSE_LIMIT
+		)
 		head.rotation.x = clampf(
 			head.rotation.x - motion.relative.y * MOUSE_SENSITIVITY,
 			deg_to_rad(-PITCH_LIMIT_DEG),
@@ -156,4 +201,38 @@ func _update_head_bob(delta: float, speed: float) -> void:
 		_bob_time = lerpf(_bob_time, 0.0, clampf(delta * 6.0, 0.0, 1.0))
 	var target := sin(_bob_time) * BOB_HEIGHT if is_on_floor() else 0.0
 	_bob_offset = lerpf(_bob_offset, target, clampf(delta * 12.0, 0.0, 1.0))
-	camera.position.y = _bob_offset
+	# Просадка при приземлении идёт в ту же ось, но со своим знаком и затуханием.
+	camera.position.y = _bob_offset - _land_dip
+
+
+## Мягкое проседание камеры в момент касания земли.
+## Глубина пропорциональна скорости падения (с потолком LAND_DIP_MAX), потом плавный возврат.
+func _update_landing(was_on_floor: bool, fall_speed: float, delta: float) -> void:
+	_land_dip = lerpf(_land_dip, 0.0, clampf(delta * LAND_DIP_RECOVER, 0.0, 1.0))
+	if was_on_floor or not is_on_floor():
+		return
+	var depth := clampf(fall_speed / LAND_DIP_SPEED_REF, 0.0, 1.0) * LAND_DIP_MAX
+	_land_dip = maxf(_land_dip, depth)
+
+
+## Лёгкий FOV-кик на спринте: расширяем и плавно возвращаем к базовому.
+func _update_camera_fov(delta: float) -> void:
+	if camera == null:
+		return
+	var target := (_base_fov + SPRINT_FOV_KICK_DEG) if _sprinting else _base_fov
+	camera.fov = lerpf(camera.fov, target, clampf(delta * FOV_LERP, 0.0, 1.0))
+
+
+## Наклон камеры от стрейфа и поворота мыши. Наклон от тяжёлой ноши
+## (CarryComponent) не затирается — складываем его с нашим и пишем один раз.
+func _update_camera_roll(delta: float, strafe: float) -> void:
+	if camera == null:
+		return
+	_turn_impulse = lerpf(_turn_impulse, 0.0, clampf(delta * TURN_ROLL_DECAY, 0.0, 1.0))
+	var strafe_roll := -strafe * deg_to_rad(STRAFE_ROLL_DEG)
+	var turn_roll := -clampf(_turn_impulse * TURN_IMPULSE_TO_ROLL, -1.0, 1.0) * deg_to_rad(TURN_ROLL_DEG)
+	var limit := deg_to_rad(ROLL_LIMIT_DEG)
+	var target := clampf(strafe_roll + turn_roll, -limit, limit)
+	_roll = lerp_angle(_roll, target, clampf(delta * ROLL_LERP, 0.0, 1.0))
+	var carry_roll := carry.get_camera_roll() if carry != null else 0.0
+	camera.rotation.z = carry_roll + _roll

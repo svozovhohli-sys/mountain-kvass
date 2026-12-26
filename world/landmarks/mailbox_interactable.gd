@@ -72,9 +72,15 @@ func _show_letter() -> void:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
+
+	# Письмо + короткая приписка о сданных заказах долины (если они были).
+	var lines: Array = Story.get_letter_lines()
+	var contracts_note := String(Story.get_contracts_note())
+	if not contracts_note.is_empty():
+		lines.append(contracts_note)
 	dialog.open({
 		"title": "Письмо кредитора",
-		"lines": Story.get_letter_lines(),
+		"lines": lines,
 	})
 
 

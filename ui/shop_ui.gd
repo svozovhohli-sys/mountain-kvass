@@ -3,8 +3,9 @@ extends MinigameBase
 ## Лавка у дороги: маркетплейс материалов, продажа бутылок, торг, выплата долга.
 ##
 ## Цена бутылки считается по batch_quality: база и вилка — из FlavorData сорта
-## (классика 100–140 ₽, окрошечный 150–200 ₽). Этикетка в расчёт
-## НЕ входит: косметика не должна влиять на экономику (DESIGN.md §4.7).
+## (классика 100–140 ₽, окрошечный 150–200 ₽). Обжарка и брожение дают
+## надбавки, а качество варки, розлива и зерна множит итог (×1.0 при идеале).
+## Этикетка в расчёт НЕ входит: косметика не должна влиять на экономику (DESIGN.md §4.7).
 ## Все покупки/продажи идут через WorldState.apply_intent.
 ##
 ## Две новые механики Фазы 2.2:
@@ -29,6 +30,7 @@ extends MinigameBase
 
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
+const ValleyContractsScript := preload("res://core/contracts.gd")
 
 const BOTTLE := "bottle_kvass_classic"
 const OKROSHKA_BOTTLE := "bottle_kvass_okroshka"
@@ -36,8 +38,8 @@ const BERRY_BOTTLE := "bottle_kvass_berry"
 const HERBAL_BOTTLE := "bottle_kvass_herbal"
 const VINEGAR := "vinegar_kvass"
 
-## Цены новых сортов. Фиксированные, как у торговой вилки: за них лавка берёт
-## бутылку в один клик (без кассы самообслуживания — только через торг).
+## База цены новых сортов. Качество партии множит её (quality_factor), как и
+## у сортов из FlavorData: брак дешевле, идеал — ровно 210 / 195 ₽.
 const BERRY_PRICE := 210
 const HERBAL_PRICE := 195
 
@@ -68,6 +70,15 @@ const VINEGAR_PRICE := 40
 const ROAST_BONUS := {"light": 0, "medium": 15, "dark": 10}
 const FERMENT_BONUS := 25
 
+## Качество остальных этапов партии — множитель вокруг цены, а не жёсткая
+## надбавка: идеальный процесс (ok / ok / grain 1.0) даёт ×1.0 и не меняет
+## прежние цены, а брак честно снижает выручку. Отсутствующий ключ (старый
+## сейв или партия без этапа) считается идеальным.
+const BOIL_FACTORS := {"spilled": 0.7, "weak": 0.88, "ok": 1.0}
+const BOTTLE_FACTORS := {"thin": 0.85, "ok": 1.0, "foam": 0.8}
+## Даже плохое зерно — это зерно: factor не падает до нуля.
+const GRAIN_MIN_FACTOR := 0.7
+
 const ICON_PX := 64
 const CARD_MIN_WIDTH := 392.0
 const CARD_BG := Color(0.125, 0.135, 0.155, 1.0)
@@ -82,6 +93,7 @@ static var _icon_cache: Dictionary = {}
 var _money_label: Label
 var _sell_flow: HFlowContainer
 var _sell_hint_label: Label
+var _contracts_flow: HFlowContainer
 var _forest_flow: HFlowContainer
 var _infusion_flow: HFlowContainer
 var _equipment_flow: HFlowContainer
@@ -117,8 +129,9 @@ static func price_for(quality: Dictionary) -> int:
 
 
 ## Цена бутылки сорта: база и вилка — из FlavorData (base_price_min/max),
-## надбавки за обжарку и удачное брожение — общие. Если .tres не найден,
-## работает старая вилка классики, чтобы лавка не падала.
+## надбавки за обжарку и удачное брожение — общие. Качество варки, розлива и
+## зерна двигает итог множителем quality_factor (×1.0 при идеале). Если .tres
+## не найден, работает старая вилка классики, чтобы лавка не падала.
 static func price_for_flavor(flavor_id: String, quality: Dictionary) -> int:
 	var low := BASE_PRICE
 	var high := MAX_PRICE
@@ -126,12 +139,30 @@ static func price_for_flavor(flavor_id: String, quality: Dictionary) -> int:
 	if flavor != null and flavor.base_price_max > 0:
 		low = maxi(flavor.base_price_min, 1)
 		high = maxi(flavor.base_price_max, low)
-	var price := low
+	var price := float(low)
 	var roast := String(quality.get("roast", "medium"))
-	price += int(ROAST_BONUS.get(roast, 0))
+	price += float(ROAST_BONUS.get(roast, 0))
 	if String(quality.get("ferment", "optimal")) == "optimal":
-		price += FERMENT_BONUS
-	return clampi(price, low, high)
+		price += float(FERMENT_BONUS)
+	return clampi(int(round(price * quality_factor(quality))), low, high)
+
+
+## Множитель цены от качества партии: варка, розлив и зерно. Идеальная
+## цепочка (boil="ok", bottle="ok", grain=1.0) — ровно ×1.0, поэтому цены
+## сортов из FlavorData остаются прежними.
+static func quality_factor(quality: Dictionary) -> float:
+	var factor := 1.0
+	factor *= float(BOIL_FACTORS.get(String(quality.get("boil", "ok")), 1.0))
+	factor *= float(BOTTLE_FACTORS.get(String(quality.get("bottle", "ok")), 1.0))
+	var grain := clampf(float(quality.get("grain", 1.0)), 0.0, 1.0)
+	factor *= lerpf(GRAIN_MIN_FACTOR, 1.0, grain)
+	return clampf(factor, 0.1, 2.0)
+
+
+## Цена «фиксированных» сортов (ягодный, травяной): база постоянная, но
+## качество партии всё равно двигает её множителем — это не жёсткий фикс.
+static func price_with_quality_multiplier(base: int, quality: Dictionary) -> int:
+	return maxi(1, int(round(float(base) * quality_factor(quality))))
 
 
 func bottle_price() -> int:
@@ -142,12 +173,14 @@ func okroshka_price() -> int:
 	return price_for_flavor(SORT_OKROSHKA, WorldState.batch_quality)
 
 
+## Ягодный и травяной сорта: база 210 / 195 ₽ из INFUSIONS-каталога, но цена
+## умножается на качество партии — плохая варка/розлив/зерно дешевле.
 func berry_price() -> int:
-	return BERRY_PRICE
+	return price_with_quality_multiplier(BERRY_PRICE, WorldState.batch_quality)
 
 
 func herbal_price() -> int:
-	return HERBAL_PRICE
+	return price_with_quality_multiplier(HERBAL_PRICE, WorldState.batch_quality)
 
 
 ## Публичная: куплена ли касса самообслуживания (флаг в WorldState.quest_flags).
@@ -205,30 +238,33 @@ func sell_okroshka_pressed() -> void:
 	sell_okroshka_haggled()
 
 
-## Ягодный сорт: цена фиксированная (BERRY_PRICE), путь — как у остальных сортов.
-## Публичная, как и sell_bottle(): мгновенный путь для тестов и кассы.
+## Ягодный сорт: база BERRY_PRICE, умноженная на качество партии; путь — как
+## у остальных сортов. Публичная, как и sell_bottle(): мгновенный путь для
+## тестов и купленной кассы.
 func sell_berry() -> void:
 	if _haggle != null:
 		return
 	if not _consume(BERRY_BOTTLE, 1):
 		_set_status("Нет бутылок ягодного")
 		return
-	WorldState.apply_intent({"action": "add_money", "amount": BERRY_PRICE})
+	var price := berry_price()
+	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Ягодный продан за %d ₽" % BERRY_PRICE)
+	_set_status("Ягодный продан за %d ₽" % price)
 	_rebuild()
 
 
-## Травяной сорт: цена фиксированная (HERBAL_PRICE).
+## Травяной сорт: база HERBAL_PRICE, умноженная на качество партии.
 func sell_herbal() -> void:
 	if _haggle != null:
 		return
 	if not _consume(HERBAL_BOTTLE, 1):
 		_set_status("Нет бутылок травяного")
 		return
-	WorldState.apply_intent({"action": "add_money", "amount": HERBAL_PRICE})
+	var price := herbal_price()
+	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Травяной продан за %d ₽" % HERBAL_PRICE)
+	_set_status("Травяной продан за %d ₽" % price)
 	_rebuild()
 
 
@@ -364,6 +400,26 @@ func pay_debt(amount: int) -> void:
 	else:
 		_set_status("Платить пока нечем")
 	_rebuild()
+
+
+## Публичная: сдать заказ долины (деньги, списание товара и флаги — в ValleyContracts).
+func deliver_contract(contract_id: String) -> bool:
+	if _haggle != null:
+		return false
+	var result: Dictionary = ValleyContractsScript.deliver(contract_id)
+	if not bool(result.get("ok", false)):
+		match String(result.get("error", "")):
+			"not_enough":
+				_set_status("Не хватает товара для заказа")
+			"not_active":
+				_set_status("Заказ уже закрыт или просрочен")
+			_:
+				_set_status("Такого заказа уже нет")
+		_rebuild()
+		return false
+	_set_status("Заказ сдан: +%d ₽" % int(result.get("reward", 0)))
+	_rebuild()
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -534,6 +590,17 @@ func _build_ui() -> void:
 
 	_add_section(
 		content,
+		"Заказы долины",
+		"Соседи просят квас и лесные дары к сроку: за срочность платят на 35–50% больше."
+	)
+
+	_contracts_flow = HFlowContainer.new()
+	_contracts_flow.add_theme_constant_override("h_separation", 8)
+	_contracts_flow.add_theme_constant_override("v_separation", 8)
+	content.add_child(_contracts_flow)
+
+	_add_section(
+		content,
 		"Скупка лесных даров",
 		"Ягоды, грибы и травы лавка берёт поштучно: поход в лес окупается."
 	)
@@ -573,7 +640,7 @@ func _build_ui() -> void:
 	_equipment_flow.add_theme_constant_override("v_separation", 8)
 	content.add_child(_equipment_flow)
 
-	_add_section(content, "Долг Игнату", "Платить можно частями.")
+	_add_section(content, "Долг кредитору", "Платить можно частями.")
 
 	var debt_row := HBoxContainer.new()
 	debt_row.add_theme_constant_override("separation", 8)
@@ -624,6 +691,7 @@ func _rebuild() -> void:
 	if _sell_flow == null:
 		return
 	_clear_children(_sell_flow)
+	_clear_children(_contracts_flow)
 	_clear_children(_forest_flow)
 	_clear_children(_market_grid)
 	_clear_children(_infusion_flow)
@@ -685,6 +753,8 @@ func _rebuild() -> void:
 		sell_vinegar,
 		Callable()
 	)
+
+	_render_contracts()
 
 	for good in ShopCatalogScript.SELL_GOODS:
 		_add_forest_card(good)
@@ -749,6 +819,74 @@ func _add_sell_card(
 		buttons.add_child(haggle)
 
 	_sell_flow.add_child(card)
+
+
+## Секция «Заказы долины»: добрать заказы на сегодня и нарисовать карточки.
+func _render_contracts() -> void:
+	if _contracts_flow == null:
+		return
+	ValleyContractsScript.ensure_daily(WorldState.day)
+	var contracts: Array = ValleyContractsScript.active()
+	if contracts.is_empty():
+		_contracts_flow.add_child(_make_label(
+			"На сегодня заказов нет — соседи принесут новые завтра.",
+			12,
+			Color(0.7, 0.73, 0.67),
+			true
+		))
+		return
+	for contract in contracts:
+		_add_contract_card(contract)
+
+
+## Карточка заказа: кто просит, что нужно, сколько платит и до какого дня.
+func _add_contract_card(contract: Dictionary) -> void:
+	var item_id := String(contract.get("item_id", ""))
+	var qty := int(contract.get("qty", 1))
+	var have := WorldState.get_item_count(item_id)
+	var reward := int(contract.get("reward", 0))
+	var bonus := int(contract.get("bonus_pct", 0))
+	var deadline := int(contract.get("deadline_day", WorldState.day))
+	var ready := have >= qty
+
+	var card := _make_card(SELL_ACCENT if ready else MARKET_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(contract.get("icon", "jar"))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(
+		"%s — %s" % [String(contract.get("title", "Заказ")), String(contract.get("customer", "сосед"))],
+		14,
+		Color(0.96, 0.93, 0.85)
+	))
+	info.add_child(_make_label(String(contract.get("note", "")), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(
+		"Нужно: %s ×%d · у вас: %d" % [_item_name(item_id), qty, have],
+		12,
+		Color(0.88, 0.92, 0.66)
+	))
+	info.add_child(_make_label(
+		"Награда: %d ₽ (+%d%%) · срок: день %d" % [reward, bonus, deadline],
+		11,
+		Color(0.86, 0.8, 0.52)
+	))
+
+	var deliver := Button.new()
+	deliver.text = "Сдать заказ"
+	deliver.custom_minimum_size = Vector2(120, 30)
+	deliver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	deliver.disabled = not ready
+	deliver.pressed.connect(deliver_contract.bind(String(contract.get("id", ""))))
+	row.add_child(deliver)
+
+	_contracts_flow.add_child(card)
 
 
 ## Карточка скупки лесного дара: две кнопки — поштучно и «всё, что есть».
@@ -1008,6 +1146,8 @@ static func item_icon(kind: String) -> Texture2D:
 			_paint_metal(image)
 		"seeds":
 			_paint_seeds(image)
+		"fertilizer":
+			_paint_fertilizer(image)
 		"berries":
 			_paint_berries(image)
 		"mushrooms":
@@ -1173,6 +1313,35 @@ static func _paint_seeds(image: Image) -> void:
 	_disc(image, 41, 52, 2, grain)
 	_box(image, 31, 8, 2, 8, leaf)
 	_disc(image, 35, 9, 3, leaf)
+
+
+## Удобрение: холщовый мешок с тёмной землёй и парой зелёных всходов.
+static func _paint_fertilizer(image: Image) -> void:
+	var sack := Color(0.55, 0.45, 0.3)
+	var sack_light := Color(0.68, 0.57, 0.4)
+	var sack_dark := Color(0.4, 0.32, 0.21)
+	var soil := Color(0.28, 0.2, 0.13)
+	var grain := Color(0.85, 0.74, 0.45)
+	var sprout := Color(0.45, 0.72, 0.36)
+	# Мешок: горловина сверху, бока и дно в тени.
+	_box(image, 16, 24, 32, 30, sack)
+	_box(image, 16, 24, 5, 30, sack_light)
+	_box(image, 43, 24, 5, 30, sack_dark)
+	_box(image, 16, 48, 32, 6, sack_dark)
+	# Стянутая горловина.
+	_box(image, 22, 18, 20, 8, sack_light.lightened(0.08))
+	_box(image, 21, 24, 22, 4, sack_dark)
+	_box(image, 19, 17, 5, 3, sack_dark)
+	_box(image, 40, 17, 5, 3, sack_dark)
+	# Просыпанные крупинки у дна.
+	for spot in [[20, 54], [25, 57], [31, 55], [37, 58], [43, 54]]:
+		_disc(image, int(spot[0]), int(spot[1]), 2, soil)
+	_disc(image, 29, 42, 2, grain)
+	_disc(image, 35, 38, 2, grain)
+	# Росток, торчащий из горловины: удобрение — про рост.
+	_box(image, 32, 8, 2, 11, sprout.darkened(0.25))
+	_disc(image, 28, 9, 3, sprout)
+	_disc(image, 37, 7, 3, sprout.lightened(0.08))
 
 
 ## Лесные ягоды: горсть тёмно-красных ягод на зелёном листе.

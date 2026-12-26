@@ -2,8 +2,9 @@ class_name OvenStation
 extends StationInteractable
 ## Печь и сухари (этап 2). 2 rye_grain -> мини-игра обжарки -> 2 rye_rusks.
 ##
-## Мини-игра «Выпечка» (ui/minigames/baking_minigame.gd): три режима обжарки —
-## зоны на шкале жара: светлая / средняя (золото) / тёмная.
+## Мини-игра «Выпечка» (ui/minigames/baking_minigame.gd): подкидывай поленья,
+## следи за шкалой обжарки и доставай сухари в золоте (45–75%). Три режима —
+## сырые (under) / золотистые (ok) / подгоревшие (over).
 ## Режим уходит в WorldState.batch_quality["roast"] и потом влияет на цену
 ## бутылки в лавке (светлая дешевле, средняя — база).
 ##
@@ -27,6 +28,13 @@ const ROAST_NAMES := {
 	"light": "светлая",
 	"medium": "средняя",
 	"dark": "тёмная",
+}
+
+## value мини-игры -> режим обжарки. Старые light/medium/dark проходят как есть.
+const RESULT_ROAST := {
+	"under": "light",
+	"ok": "medium",
+	"over": "dark",
 }
 
 
@@ -83,12 +91,13 @@ func _build_minigame(_player: Node) -> MinigameBase:
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Выпечка сухарей"
-	ctx["hint"] = "Держи жар в золотой зоне 3 секунды. Чуть ниже — светлые, выше — тёмные сухари."
+	ctx["hint"] = "Подкидывай поленья (Пробел), чтобы разжечь жар. Достань сухари, когда шкала в золоте 45–75%."
 	return ctx
 
 
 func _apply_minigame_result(result: Dictionary) -> void:
-	roast(String(result.get("value", "medium")))
+	var value := String(result.get("value", "medium"))
+	roast(String(RESULT_ROAST.get(value, value)))
 
 
 ## Публичная логика (её же дёргает test_step3, минуя UI).

@@ -13,12 +13,30 @@ extends StationInteractable
 ## Партию задаёт ИНВЕНТАРЬ, а не превью: штампуется min(BOTTLE_COUNT, реально
 ## готовых бутылок кваса). Нет бутылок — нет штамповки (иначе стол клеил
 ## этикетки на воздух).
+##
+## После штампа готовые бутылки физично «вылетают» из-под штампа и падают вокруг
+## стола (PhysProp, радиус ~1 м, лёгкий импульс). Это визуал: инвентарь остаётся
+## источником правды, в headless пропы не спавнятся.
 
 const BOTTLE_COUNT := 3
 const BOTTLE_IDS: Array[String] = ["bottle_kvass_classic", "bottle_kvass_okroshka"]
 
+## Физичный выброс готовых бутылок после штампа: бутылки «вылетают» из-под
+## штампа и падают вокруг стола в радиусе ~1 м (PhysProp, RigidBody3D).
+## Инвентарь остаётся источником правды (контракт лавки и тестов не меняется),
+## поэтому пропы — только визуал: рейкаст игрока их не видит и [E] они не
+## предлагают. В headless (тесты, сервер) ничего не спавним.
+const SCATTER_RADIUS := 1.0
+const SCATTER_MIN_RADIUS := 0.45
+const SCATTER_HEIGHT := 0.95
+const SCATTER_IMPULSE := 0.9
+## Сколько декоративных бутылок держим у стола: старые убираем, чтобы не копить.
+const MAX_SCATTERED := 12
+const SCATTER_HOLDER := "StampedBottles"
+
 var _label_materials: Array[StandardMaterial3D] = []
 var _bottles_root: Node3D
+var _scattered_serial := 0
 
 
 func _ready() -> void:
@@ -73,6 +91,7 @@ func alt_interact(_player: Node) -> void:
 		"station_id": station_id,
 		"data": {"state": "stamped", "payload": {"label_id": label_id, "count": count}},
 	})
+	_scatter_bottles(count)
 	EventBus.notification.emit("Штамп: этикетка размножена на %d шт." % count)
 
 
@@ -82,6 +101,73 @@ func ready_bottle_count() -> int:
 	for item_id in BOTTLE_IDS:
 		total += WorldState.get_item_count(item_id)
 	return total
+
+
+# ---------------------------------------------------------------------------
+# Физичный выброс готовых бутылок (визуал штампа)
+# ---------------------------------------------------------------------------
+
+## Разбросать `count` бутылок вокруг стола. Инвентарь не трогаем: пропы только
+## показывают, что партия ушла со стола, и сами убираются при переполнении.
+func _scatter_bottles(count: int) -> void:
+	if count <= 0 or MinigameBase.is_headless():
+		return
+	var holder := _scatter_holder()
+	if holder == null:
+		return
+	var ids := _ready_bottle_ids(count)
+	for index in range(count):
+		_trim_scattered(holder)
+		var prop := PhysProp.new()
+		prop.item_id = ids[index] if index < ids.size() else BOTTLE_IDS[0]
+		_scattered_serial += 1
+		prop.name = "StampedBottle%d" % _scattered_serial
+		holder.add_child(prop)
+		# Только визуал: рейкаст игрока (mask 1) проп не увидит и [E] не предложит.
+		prop.remove_from_group(PhysProp.GROUP)
+		prop.collision_layer = 0
+		var angle := TAU * (float(index) + randf() * 0.5) / float(count)
+		var radius := randf_range(SCATTER_MIN_RADIUS, SCATTER_RADIUS)
+		prop.global_position = to_global(
+			Vector3(cos(angle) * radius, SCATTER_HEIGHT, sin(angle) * radius)
+		)
+		# Лёгкий толчок от стола: бутылки разлетаются и падают на пол.
+		prop.apply_central_impulse(
+			Vector3(cos(angle), 0.6, sin(angle)) * SCATTER_IMPULSE * prop.mass
+		)
+		prop.apply_torque_impulse(
+			Vector3(randf_range(-0.02, 0.02), randf_range(-0.02, 0.02), randf_range(-0.02, 0.02))
+		)
+
+
+## Какие бутылки разлетаются: сначала классика, потом окрошечный — как в лавке.
+func _ready_bottle_ids(count: int) -> Array[String]:
+	var out: Array[String] = []
+	for item_id in BOTTLE_IDS:
+		var left := WorldState.get_item_count(item_id)
+		for _i in range(left):
+			if out.size() >= count:
+				return out
+			out.append(item_id)
+	return out
+
+
+func _scatter_holder() -> Node3D:
+	var existing := get_node_or_null(SCATTER_HOLDER) as Node3D
+	if existing != null:
+		return existing
+	var holder := Node3D.new()
+	holder.name = SCATTER_HOLDER
+	add_child(holder)
+	return holder
+
+
+## Держим у стола не больше MAX_SCATTERED пропов: старые убираем.
+func _trim_scattered(holder: Node3D) -> void:
+	while holder.get_child_count() >= MAX_SCATTERED:
+		var oldest := holder.get_child(0)
+		holder.remove_child(oldest)
+		oldest.queue_free()
 
 
 # ---------------------------------------------------------------------------

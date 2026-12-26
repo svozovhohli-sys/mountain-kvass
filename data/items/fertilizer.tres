@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_f3rt1"]
+
+[resource]
+script = ExtResource("1_f3rt1")
+id = "fertilizer"
+display_name = "Удобрение"
+description = "Мешок золы с навозом. Растущая рожь после него идёт вверх вдвое веселее."
+tags = Array[String](["farming", "consumable"])
+stack_max = 20
+base_price = 35
+label_slot = false

@@ -11,6 +11,6 @@ inputs = {
 "yeast": 1
 }
 output_id = "fermented_kvass_okroshka"
-output_qty = 1
+output_qty = 6
 station_type = "barrel"
 craft_time = 855.0

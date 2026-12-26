@@ -75,7 +75,7 @@ func _test_scene(valley: Node) -> void:
 	var sun := valley.get_node_or_null("Sun") as DirectionalLight3D
 	_check(sun != null and sun.light_energy > 0.2, "солнце светит днём (energy > 0.2)")
 
-	# Геометрия собрана батчами: несколько MergedGeometry-мешей + 4 MultiMesh.
+	# Геометрия собрана батчами: несколько MergedGeometry-мешей + 5 MultiMesh.
 	var merged := valley.get_node_or_null("ValleyBuilder/MergedGeometry")
 	_check(merged != null, "ValleyBuilder собрал MergedGeometry")
 	if merged != null:
@@ -93,18 +93,27 @@ func _test_scene(valley: Node) -> void:
 
 	var multimesh_count := 0
 	var forest_meshes := 0
+	var forest_counts := {}
 	for child in valley.get_node("ValleyBuilder").get_children():
 		if child is MultiMeshInstance3D:
 			multimesh_count += 1
-	_check(multimesh_count == 2, "лес — 2 MultiMeshInstance3D (ель и берёза)")
+	_check(multimesh_count == 3, "лес — 3 MultiMeshInstance3D (ель, дуб и берёза)")
 	# У эталонных мешей ровно одна поверхность: 1 MultiMesh = 1 draw call.
 	for child in valley.get_node("ValleyBuilder").get_children():
 		if child is MultiMeshInstance3D and (child as MultiMeshInstance3D).multimesh != null:
 			forest_meshes += 1
 			var mesh: Mesh = (child as MultiMeshInstance3D).multimesh.mesh
+			forest_counts[String(child.name)] = (child as MultiMeshInstance3D).multimesh.instance_count
 			_check(mesh != null and mesh.get_surface_count() == 1,
 				"меш леса %s — одна поверхность" % child.name)
-	_check(forest_meshes == 2, "оба лесных MultiMesh заполнены")
+	_check(forest_meshes == 3, "все лесные MultiMesh заполнены")
+	# Берёзы обязаны быть: без них лес остаётся из елей и дубов, а тёплой
+	# жёлто-зелёной листвы в нём нет (см. BIRCH_COUNT).
+	for kind in ["Pines", "Oaks", "Birches"]:
+		_check(int(forest_counts.get(kind, 0)) > 0, "лес: %s не пуст" % kind)
+	print("  // лес: ели %d, дубы %d, берёзы %d" % [
+		int(forest_counts.get("Pines", 0)), int(forest_counts.get("Oaks", 0)),
+		int(forest_counts.get("Birches", 0))])
 	_check(valley.get_node_or_null("ValleyBuilder/MountainRing") is MeshInstance3D,
 		"горный хребет — цельный меш MountainRing")
 

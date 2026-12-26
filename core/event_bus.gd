@@ -15,6 +15,10 @@ signal machine_crafted(machine_id: String)
 signal quest_updated(step_id: String, text: String)
 signal label_saved(label_id: String)
 signal notification(text: String)
+## Заказы долины обновились: сгенерированы, сданы или истекли.
+signal contracts_changed()
+## Заказ сдан: id и выплаченная награда. Сюжет благодарит за первый заказ.
+signal contract_completed(contract_id: String, reward: int)
 ## Долг закрыт и ждёт финального выбора (HUD открывает экран концовок).
 signal ending_ready()
 ## Игрок выбрал концовку и остался в долине (freeplay) или начал заново.

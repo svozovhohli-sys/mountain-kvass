@@ -43,6 +43,9 @@ const MARKER_SPIN_SPEED := 1.1
 ## сарая, иначе снаружи его не видно.
 const STEPAN_POSITION := Vector3(19.4, 0.0, 14.4)
 const STEPAN_HEIGHT := 2.3
+## Печь-котёл-бочка под навесом Степана: сюда ведёт веха «сварить и продать».
+const BREW_POSITION := Vector3(18.5, 0.0, 18.5)
+const BREW_HEIGHT := 2.0
 const PLOT_POSITION := Vector3(-7.0, 0.0, -2.4)
 const PLOT_HEIGHT := 1.6
 const WORKBENCH_POSITION := Vector3(10.4, 0.0, -13.9)
@@ -207,6 +210,8 @@ func _resolve_target() -> Dictionary:
 		return {"position": STEPAN_POSITION, "height": STEPAN_HEIGHT}
 	if step == Story.STEP_GROW_RYE:
 		return {"position": PLOT_POSITION, "height": PLOT_HEIGHT}
+	if step == Story.STEP_FIRST_SALE:
+		return {"position": BREW_POSITION, "height": BREW_HEIGHT}
 	if step == Story.STEP_FIRST_MACHINE or step == Story.STEP_AUTOMATE:
 		return {"position": WORKBENCH_POSITION, "height": WORKBENCH_HEIGHT}
 	if step == Story.STEP_PAY_DEBT:

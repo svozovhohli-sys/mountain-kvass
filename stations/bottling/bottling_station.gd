@@ -19,9 +19,9 @@ const BOTTLE := "empty_bottle"
 const PRODUCT := "bottle_kvass_classic"
 const PRODUCT_OKROSHKA := "bottle_kvass_okroshka"
 
-## Совпадают с Ids.FLAVOR_CLASSIC_RYE / Ids.FLAVOR_OKROSHKA.
-const SORT_CLASSIC := "classic_rye"
-const SORT_OKROSHKA := "okroshka"
+## Сорта берём из Ids (core/ids.gd): строки не расползаются по коду.
+const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
+const SORT_OKROSHKA := Ids.FLAVOR_OKROSHKA
 
 ## Фаза 2.2: автоматизация розлива. Станок собирается на верстаке.
 const AUTO_BOTTLER := "auto_bottler"

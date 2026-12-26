@@ -5,12 +5,19 @@ extends StationInteractable
 ##
 ## Состояние живёт только в WorldState.plots[plot_id]:
 ##   crop=""            — пустая грядка, [E] сажает 1 rye_seeds;
-##   crop="rye"         — растёт (growth 0.2 → 1.0), [E] поливает из ведра;
+##   crop="rye"         — растёт (growth 0.2 → 1.0), [E] поливает из ведра,
+##                        [R] сыплет удобрение (fertilizer) и разом двигает рост;
 ##   growth >= 1.0      — созрела, [E] даёт +3 rye_grain и снова пустеет.
+##
+## Качество грядки (plot.quality, 0..1) при сборе уходит в
+## WorldState.batch_quality["grain"] и потом влияет на цену кваса: хорошая
+## прополка держит 1.0, плохая снижает, удобрение возвращает часть.
 ##
 ## Рост: по времени, пока грядка полита (GROWTH_PER_SECOND), плюс крупный
 ## скачок на новый день (advance_day / сон) — чтобы ждать не приходилось
 ## реальные полчаса. Полив на новый день сбрасывается в WorldState.
+## Сбор первой ржи двигает сюжет (Story.on_rye_harvested): веха grow_rye
+## закрывается, и маркер QuestGuide уезжает с грядки.
 ##
 ## Визуал — один SurfaceTool-меш из 6 колосков на грядку: 6 draw calls на все
 ## грядки, а не 36. Масштаб меша = growth, поэтому рост виден без пересборки.
@@ -28,9 +35,22 @@ const HARVEST_ITEM := "rye_grain"
 const HARVEST_QTY := 3
 const SEED_ITEM := "rye_seeds"
 const WATER_ITEM := "water_bucket"
+## Удобрение с маркетплейса: 1 шт. на грядку, сразу +50% роста.
+const FERTILIZER_ITEM := "fertilizer"
+const FERTILIZER_BOOST := 0.5
+
+## Качество грядки (plot.quality, 0..1) при сборе уезжает в
+## WorldState.batch_quality["grain"] и влияет на цену партии. Хорошая прополка
+## держит его на 1.0, плохая — снижает, удобрение частично возвращает.
+const PLOT_QUALITY_MAX := 1.0
+const WEED_FAIL_PENALTY := 0.2
+const FERTILIZER_QUALITY_BONUS := 0.15
 
 const GROWTH_START := 0.2
-const GROWTH_PER_SECOND := 0.02
+## Полный рост политой ржи — 100 с реального времени (в 2.5 раза дольше
+## прежних 40 с): урожай не «выскакивает» на глазах, а удобрение и сон
+## реально экономят игроку время.
+const GROWTH_PER_SECOND := 0.008
 const GROWTH_PER_DAY_WATERED := 0.5
 const GROWTH_PER_DAY_DRY := 0.4
 const GROWTH_TICK := 0.5
@@ -105,6 +125,25 @@ func get_prompt(player: Node) -> String:
 	return "Рожь растёт: %d%%" % int(round(float(plot.get("growth", 0.0)) * 100.0))
 
 
+## [R] на растущей грядке: удобрение из инвентаря ускоряет рост.
+func get_alt_prompt(player: Node) -> String:
+	if not can_fertilize(player):
+		return ""
+	return "[R] Удобрить рожь (+%d%% роста)" % int(round(FERTILIZER_BOOST * 100.0))
+
+
+func alt_interact(player: Node) -> void:
+	if not can_fertilize(player):
+		return
+	if not WorldState.try_claim(station_id, 0):
+		EventBus.notification.emit("Грядка занята")
+		return
+	var acted := fertilize(player)
+	WorldState.release(station_id, 0)
+	if acted:
+		_refresh_visual()
+
+
 func interact(player: Node) -> void:
 	if _needs_weeding(player):
 		# Полив идёт через прополку: мини-игра открывается в базовом конвейере станции.
@@ -152,11 +191,33 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	var player := _weed_player
 	_weed_player = null
 	if String(result.get("value", "")) != "ok":
-		EventBus.notification.emit("Сорняки не выполоты — полив отложен")
+		# Сорняки остались: грядка хуже, и полив отложен до следующей попытки.
+		_apply_quality_penalty(WEED_FAIL_PENALTY)
+		EventBus.notification.emit("Сорняки не выполоты — полив отложен, грядка заросла")
 		return
+	# Чистая прополка держит качество грядки на максимуме.
+	_set_plot_quality(PLOT_QUALITY_MAX)
 	EventBus.notification.emit("Грядка прополота")
 	if water(player):
 		_refresh_visual()
+
+
+## Текущее качество грядки (0..1). Нет ключа — грядка здорова.
+func _plot_quality() -> float:
+	var plot := WorldState.get_plot(plot_id)
+	return clampf(float(plot.get("quality", PLOT_QUALITY_MAX)), 0.0, PLOT_QUALITY_MAX)
+
+
+func _set_plot_quality(value: float) -> void:
+	WorldState.apply_intent({
+		"action": "set_plot",
+		"plot_id": plot_id,
+		"data": {"quality": clampf(value, 0.0, PLOT_QUALITY_MAX)},
+	})
+
+
+func _apply_quality_penalty(amount: float) -> void:
+	_set_plot_quality(_plot_quality() - maxf(amount, 0.0))
 
 
 func plant() -> bool:
@@ -170,7 +231,10 @@ func plant() -> bool:
 	WorldState.apply_intent({
 		"action": "set_plot",
 		"plot_id": plot_id,
-		"data": {"crop": CROP_ID, "growth": GROWTH_START, "watered": false},
+		"data": {
+			"crop": CROP_ID, "growth": GROWTH_START, "watered": false,
+			"quality": PLOT_QUALITY_MAX,
+		},
 	})
 	_grace_trample()
 	EventBus.notification.emit("Рожь посеяна")
@@ -202,15 +266,55 @@ func water(player: Node) -> bool:
 func harvest(player: Node) -> bool:
 	if not is_ripe():
 		return false
+	# Качество грядки уходит в партию: именно из этого зерна потом варят квас.
+	var grain_quality := _plot_quality()
 	var result: Dictionary = WorldState.apply_intent({
 		"action": "set_plot",
 		"plot_id": plot_id,
-		"data": {"crop": "", "growth": 0.0, "watered": false},
+		"data": {
+			"crop": "", "growth": 0.0, "watered": false,
+			"quality": PLOT_QUALITY_MAX,
+		},
 	})
 	if not bool(result.get("ok", false)):
 		return false
+	WorldState.batch_quality["grain"] = grain_quality
 	WorldState.apply_intent({"action": "add_item", "item_id": HARVEST_ITEM, "qty": HARVEST_QTY})
-	EventBus.notification.emit("Собрано зерно: +%d" % HARVEST_QTY)
+	EventBus.notification.emit(
+		"Собрано зерно: +%d (качество %d%%)" % [HARVEST_QTY, int(round(grain_quality * 100.0))]
+	)
+	# Зерно уже в инвентаре — закрываем веху grow_rye. Story сам не даст
+	# откатить чужую веху и сам разошлёт EventBus.quest_updated (маркер уедет).
+	Story.on_rye_harvested()
+	return true
+
+
+## Растущую рожь можно удобрить: 1 fertilizer из рук/инвентаря — +50% роста.
+func can_fertilize(player: Node) -> bool:
+	var plot := WorldState.get_plot(plot_id)
+	return not String(plot.get("crop", "")).is_empty() \
+		and not is_ripe() \
+		and has_input(player, FERTILIZER_ITEM)
+
+
+func fertilize(player: Node) -> bool:
+	var plot := WorldState.get_plot(plot_id)
+	if String(plot.get("crop", "")).is_empty() or is_ripe():
+		return false
+	if not take_input(player, FERTILIZER_ITEM):
+		EventBus.notification.emit("Нет удобрения — купите в лавке у дороги")
+		return false
+
+	WorldState.apply_intent({
+		"action": "set_plot",
+		"plot_id": plot_id,
+		"data": {
+			"growth": minf(float(plot.get("growth", 0.0)) + FERTILIZER_BOOST, 1.0),
+			"quality": minf(_plot_quality() + FERTILIZER_QUALITY_BONUS, PLOT_QUALITY_MAX),
+		},
+	})
+	_grace_trample()
+	EventBus.notification.emit("Грядка удобрена: рожь подросла")
 	return true
 
 
@@ -245,7 +349,10 @@ func break_crop() -> bool:
 	var result: Dictionary = WorldState.apply_intent({
 		"action": "set_plot",
 		"plot_id": plot_id,
-		"data": {"crop": "", "growth": 0.0, "watered": false},
+		"data": {
+			"crop": "", "growth": 0.0, "watered": false,
+			"quality": PLOT_QUALITY_MAX,
+		},
 	})
 	if not bool(result.get("ok", false)):
 		return false

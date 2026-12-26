@@ -29,6 +29,10 @@ const ITEM_WILD_HERBS := &"wild_herbs"
 const ITEM_BOTTLE_KVASS_BERRY := &"bottle_kvass_berry"
 const ITEM_BOTTLE_KVASS_HERBAL := &"bottle_kvass_herbal"
 
+## Расходник с маркетплейса: удобрение для грядок (`data/items/fertilizer.tres`).
+## Грядка (PlotInteractable) списывает 1 шт. по [R] и сразу двигает рост ржи.
+const ITEM_FERTILIZER := &"fertilizer"
+
 var _regex: RegEx = RegEx.create_from_string(ID_PATTERN)
 
 

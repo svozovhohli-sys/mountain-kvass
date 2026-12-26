@@ -20,6 +20,8 @@ const GOODS: Array = [
 	{"item_id": "empty_bottle", "price": 15, "icon": "bottle_empty"},
 	{"item_id": "yeast", "price": 60, "icon": "jar"},
 	{"item_id": "rye_seeds", "price": 50, "icon": "seeds"},
+	# Расходник для грядок: 1 шт. по [R] на растущей ржи — сразу +50% роста.
+	{"item_id": "fertilizer", "price": 35, "icon": "fertilizer"},
 ]
 
 ## Скупка лесных даров: излишки сбора лавка принимает поштучно. Цены ниже

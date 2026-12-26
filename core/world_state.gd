@@ -51,8 +51,9 @@ var stations: Dictionary = {}
 var inventory: Dictionary = {}
 ## container_id -> {item_id: qty}
 var containers: Dictionary = {}
-## contract_id -> {status, deadline, ...}
-var contracts: Dictionary = {}
+## Заказы долины (ValleyContracts): массив словарей, у каждого есть `id`.
+## Массив, а не словарь, — ровно та форма, в которой заказы уезжают в JSON-сейв.
+var contracts: Array = []
 var blueprints_known: Array[String] = []
 var machines_built: Array[String] = []
 var radio: Dictionary = {"on": false, "track_index": 0}
@@ -132,6 +133,8 @@ func apply_intent(intent: Dictionary) -> Dictionary:
 			result = _intent_craft_machine(intent)
 		"advance_day":
 			result = _intent_advance_day(intent)
+		"spend_time":
+			result = _intent_spend_time(intent)
 		"set_quest_step":
 			result = _intent_set_quest_step(intent)
 		"set_ending":
@@ -294,6 +297,22 @@ func _intent_advance_day(intent: Dictionary) -> Dictionary:
 			EventBus.plot_changed.emit(plot_id)
 	EventBus.day_changed.emit(day, time_of_day)
 	return {"ok": true, "day": day, "time_of_day": time_of_day}
+
+
+## Сдвинуть часы вперёд на минуты, не перескакивая через день целиком. Так
+## время тратят дела в мире (рейс пикапа): сутки идут дальше, а полночь сама
+## перелистывает календарь. Отрицательное/нулевое время — отказ.
+func _intent_spend_time(intent: Dictionary) -> Dictionary:
+	var minutes := float(intent.get("minutes", 0.0))
+	if minutes <= 0.0:
+		return _fail("invalid_time")
+	var total := time_of_day + minutes / 1440.0
+	var days := floori(total)
+	time_of_day = total - float(days)
+	if days > 0:
+		day += days
+		EventBus.day_changed.emit(day, time_of_day)
+	return {"ok": true, "minutes": minutes, "day": day, "time_of_day": time_of_day}
 
 
 func _intent_set_quest_step(intent: Dictionary) -> Dictionary:
@@ -476,11 +495,7 @@ func to_dict() -> Dictionary:
 		station_entry["id"] = station_id
 		station_list.append(station_entry)
 
-	var contract_list: Array = []
-	for contract_id in contracts:
-		var contract_entry: Dictionary = contracts[contract_id].duplicate(true)
-		contract_entry["id"] = contract_id
-		contract_list.append(contract_entry)
+	var contract_list: Array = contracts.duplicate(true)
 
 	var label_list: Array = []
 	for label_id in labels:
@@ -542,17 +557,19 @@ func from_dict(data: Dictionary) -> bool:
 			if data["containers"][container_id] is Dictionary:
 				containers[String(container_id)] = _sanitize_qty_dict(data["containers"][container_id])
 
-	contracts = {}
+	contracts = []
 	var contracts_data: Variant = data.get("contracts", null)
 	if contracts_data is Array:
 		for entry in contracts_data:
 			if entry is Dictionary and entry.has("id"):
-				var contract_id := String(entry["id"])
-				var payload: Dictionary = entry.duplicate(true)
-				payload.erase("id")
-				contracts[contract_id] = payload
+				contracts.append((entry as Dictionary).duplicate(true))
 	elif contracts_data is Dictionary:
-		contracts = contracts_data.duplicate(true)
+		# Старые сейвы: словарь contract_id -> payload. Приводим к массиву с id.
+		for contract_id in contracts_data:
+			if contracts_data[contract_id] is Dictionary:
+				var payload: Dictionary = (contracts_data[contract_id] as Dictionary).duplicate(true)
+				payload["id"] = String(contract_id)
+				contracts.append(payload)
 
 	blueprints_known = _to_string_array(data.get("blueprints_known", []))
 	machines_built = _to_string_array(data.get("machines_built", []))

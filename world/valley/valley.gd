@@ -46,11 +46,29 @@ const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
 ## Визуальная навигация обучения: ромб над целью и пунктир по полу. Грузим
 ## скрипт явным preload, как и остальные узлы, создаваемые здесь.
 const QuestGuideScript := preload("res://world/valley/quest_guide.gd")
+## Жизнь ручья: прозрачная вода, игра света на ряби и редкие рыбки. Грузим
+## скрипт явным preload, как и остальные узлы, создаваемые здесь.
+const StreamLifeScript := preload("res://world/valley/stream_life.gd")
+## Звуковой ландшафт долины: ручей, ветер и редкие птицы. Скрипт тоже грузим
+## явным preload: Valley не зависит от кэша class_name (в чистом клоне .godot/
+## пуст), а внешних аудио-ассетов у узла нет.
+const ValleyAudioScript := preload("res://world/valley/valley_audio.gd")
+## Ночное небо: звёзды на куполе и луна напротив солнца. Скрипт грузим явным
+## preload по той же причине: Valley не зависит от кэша class_name.
+const NightSkyScript := preload("res://world/valley/night_sky.gd")
 
 ## Физические пропы и переносной ящик у мастерской: скрипты грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 const CarryCrateScript := preload("res://entities/physics/carry_crate.gd")
+## Пикап во дворе: грузовой «склад на колёсах» между мастерской и лавкой. Скрипт
+## грузим явным preload, как и остальные узлы, создаваемые здесь: Valley не
+## зависит от кэша class_name (в чистом клоне .godot/ пуст).
+const PickupTruckScript := preload("res://entities/vehicle/pickup_truck.gd")
+## Стоянка пикапа: свободный двор между домом, мастерской и тропой на дорогу.
+## Задний борт смотрит на запад, к крыльцу, — счётчик груза виден от игрока.
+const PICKUP_TRUCK_POSITION := Vector3(7.6, 0.0, 10.4)
+const PICKUP_TRUCK_YAW_DEG := -92.0
 ## Ящик стоит перед навесом-мастерской (STEPAN_WORKSHOP = 18.5, 0, 18.5),
 ## на открытом дворе — не на каменной площадке и не на тропинке.
 const CARRY_CRATE_POSITION := Vector3(18.5, 0.0, 22.6)
@@ -66,10 +84,16 @@ const CARRY_PROP_LIFT := 0.3
 const INTRO_FLAG := "intro_cutscene_done"
 const CutscenePlayerScript := preload("res://ui/cutscene_player.gd")
 
-const SUN_WARM := Color(1.0, 0.68, 0.42)
-const SUN_NOON := Color(1.0, 0.96, 0.88)
+## Солнце: утро и закат — тёплое золото (мягче и менее «оранжевое», чем раньше),
+## полдень — тёплый белый. Голубоватое заполнение в тенях даёт не солнце, а небо
+## (ambient берётся из Sky), поэтому днём «холодные тени + тёплый свет» — как в кино.
+const SUN_WARM := Color(1.0, 0.71, 0.47)
+const SUN_NOON := Color(1.0, 0.94, 0.85)
 const SUN_NIGHT := Color(0.42, 0.52, 0.78)
 const SUN_NIGHT_ENERGY := 0.05
+## Потолок энергии солнца. 1.15 у старых пресетов пересвечивал белую штукатурку
+## и полуденный горизонт: 1.05 держит свет ярким, но не «выжигает» кадр.
+const SUN_MAX_ENERGY := 1.05
 
 ## Свет в окнах: с 0.76 суток (закат) до 0.84 эмиссия плавно разгорается,
 ## утром гаснет между 0.22 и 0.14. Днём стекло снова просто прозрачное.
@@ -87,39 +111,54 @@ const WINDOW_GLOW_COLOR := Color(1.0, 0.78, 0.45)
 ## 0.25 — утро, 0.50 — полдень, 0.75 — закат, 0.0 / 0.95+ — ночь.
 ## Ночь намеренно глубоко-синяя, а не чёрная: долина остаётся читаемой.
 const SKY_STOPS := [0.00, 0.15, 0.25, 0.50, 0.75, 0.85, 0.95]
-## Верх неба.
+## Верх неба: днём — мягкий голубой (чуть теплее и менее «химично-синий»),
+## он же красит ambient, поэтому тени получают приятный прохладный оттенок.
 const SKY_TOP_COLORS := [
 	Color(0.055, 0.085, 0.190), # ночь: глубокий тёмно-синий
 	Color(0.100, 0.140, 0.280), # предрассветные сумерки
-	Color(0.400, 0.600, 0.850), # утро: светло-голубой верх
-	Color(0.280, 0.480, 0.720), # полдень: тёплое голубое небо
+	Color(0.430, 0.615, 0.830), # утро: тёплый светло-голубой верх
+	Color(0.330, 0.505, 0.730), # полдень: мягкое голубое небо
 	Color(0.420, 0.380, 0.640), # закат: сиренево-синий верх
 	Color(0.150, 0.150, 0.320), # сумерки после заката
 	Color(0.055, 0.085, 0.190), # ночь (цикл замкнут)
 ]
-## Горизонт неба.
+## Горизонт неба: утро/закат — тёплое золото и персик, полдень — тёплая
+## кремовая дымка вместо серого (белый горизонт в полдень выглядел мёртвым).
 const SKY_HORIZON_COLORS := [
 	Color(0.140, 0.180, 0.320), # ночь: синий, но не чёрный
 	Color(0.330, 0.280, 0.360), # предрассветная полоса
-	Color(0.960, 0.730, 0.620), # утро: мягкий розово-золотистый
-	Color(0.860, 0.880, 0.880), # полдень: светлый горизонт
-	Color(0.980, 0.620, 0.420), # закат: оранжево-персиковый
-	Color(0.520, 0.360, 0.400), # сумерки: тлеющий пепел заката
+	Color(0.970, 0.760, 0.640), # утро: мягкий розово-золотистый
+	Color(0.905, 0.885, 0.835), # полдень: тёплый кремовый горизонт
+	Color(0.980, 0.640, 0.450), # закат: оранжево-персиковый
+	Color(0.520, 0.370, 0.410), # сумерки: тлеющий пепел заката
 	Color(0.140, 0.180, 0.320), # ночь
 ]
 ## Горизонт «земли»: нижняя половина небесной сферы под линией горизонта.
+## Днём держим её прохладной (голубовато-серой): свет снизу подмешивает в тени
+## холодный оттенок, и долина не «желтеет» целиком.
 const SKY_GROUND_HORIZON_COLORS := [
 	Color(0.085, 0.110, 0.185),
 	Color(0.150, 0.140, 0.180),
-	Color(0.420, 0.380, 0.330),
-	Color(0.520, 0.500, 0.440),
-	Color(0.430, 0.330, 0.290),
+	Color(0.395, 0.405, 0.435), # утро: холодная дымка под ногами
+	Color(0.470, 0.505, 0.550), # полдень: голубовато-серый отражённый свет
+	Color(0.415, 0.345, 0.315), # закат: тёплый, но уже подсиненный
 	Color(0.180, 0.160, 0.190),
 	Color(0.085, 0.110, 0.185),
 ]
 ## Множитель базового ambient_light_energy пресета: днём ярче, вечером и
 ## ночью мягче — сумерки ощущаются как вечер, а не как «просто тусклый день».
 const SKY_AMBIENT_FACTORS := [0.50, 0.62, 0.85, 1.10, 0.90, 0.65, 0.50]
+
+## Воздушная дымка. Цвет тумана — цвет горизонта, подмешанный к холодному
+## оттенку: дальний лес и горные склоны тонут в голубоватой дымке, а не в серой
+## пелене. Доля подмешивания масштабируется «голубизной» верха неба, поэтому
+## ночью и на закате туман остаётся тёплым/тёмным и не светится молоком.
+const FOG_HAZE_COLOR := Color(0.580, 0.700, 0.880)
+const FOG_HAZE_BLEND := 0.8
+## Плотность тумана по времени суток (выровнено по SKY_STOPS): на рассвете
+## дымка чуть гуще и «держит» глубину, в полдень прозрачнее, вечером снова
+## поднимается. Значения — множители к fog_density пресета.
+const FOG_DENSITY_FACTORS := [1.00, 1.10, 1.15, 0.90, 1.05, 1.00, 1.00]
 
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
 @onready var sun: DirectionalLight3D = $Sun
@@ -134,6 +173,18 @@ var _valley_life: ValleyLife
 ## Узел создаётся здесь, если его нет в сцене, — valley.tscn остаётся без
 ## лишних зависимостей.
 var _quest_guide: Node3D
+
+## Ручей: прозрачная вода и редкие рыбки. Тоже необязательный узел — если воды
+## в сцене нет, StreamLife просто ничего не настроит.
+var _stream_life: Node3D
+
+## Звук долины: процедурный фон без внешних ассетов. Необязательный узел —
+## в headless он молчит, поэтому тесты и smoke-тест его не слышат.
+var _valley_audio: Node
+
+## Ночное небо: звёзды и луна. Узел сам знает кривую сумерек, здесь мы только
+## отдаём ему время суток и положение солнца.
+var _night_sky: Node3D
 
 var _smoke_test := false
 var _frames := 0
@@ -154,6 +205,10 @@ var _glass_material: StandardMaterial3D
 ## возврате к тому же пресету в нём уже лежит наше «ночное» значение.
 var _ambient_base := 0.85
 var _ambient_bases := {}
+## База плотности тумана пресета (x — depth fog, y — volumetric fog) по env_id.
+## Кэш нужен по той же причине, что и _ambient_bases: без него множитель каждый
+## кадр применялся бы к уже изменённому значению, и туман «съел» бы долину.
+var _fog_bases := {}
 
 
 func _ready() -> void:
@@ -163,7 +218,11 @@ func _ready() -> void:
 	_ensure_well()
 	_ensure_mailbox()
 	_ensure_quest_guide()
+	_ensure_stream_life()
+	_ensure_valley_audio()
+	_ensure_night_sky()
 	_ensure_carry_props()
+	_ensure_pickup_truck()
 	# Материал ручья живёт в ValleyBuilder: сдвигаем ему UV, а не геометрию.
 	_water_material = builder.get("water_material") as StandardMaterial3D
 	# Колесо тоже строит ValleyBuilder: здесь мы его только крутим.
@@ -299,6 +358,60 @@ func _ensure_quest_guide() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Жизнь ручья
+# ---------------------------------------------------------------------------
+
+## StreamLife — самостоятельный узел: сам находит меш воды в долине, делает её
+## прозрачной, анимирует UV и ведёт редких рыбок. Здесь только создаём его,
+## если в сцене его ещё нет (как ValleyLife, колодец и QuestGuide), поэтому
+## valley.tscn не обрастает зависимостями, а headless-тесты видят ту же сцену.
+## Вызов идемпотентен: повторный _ready не плодит второй узел.
+func _ensure_stream_life() -> void:
+	_stream_life = get_node_or_null("StreamLife") as Node3D
+	if _stream_life != null:
+		return
+	_stream_life = StreamLifeScript.new()
+	_stream_life.name = "StreamLife"
+	add_child(_stream_life)
+
+
+# ---------------------------------------------------------------------------
+# Звуковой ландшафт долины
+# ---------------------------------------------------------------------------
+
+## ValleyAudio — самостоятельный узел: сам читает время суток из WorldState и
+## синтезирует ручей, ветер и редкие птичьи трели (внешних ассетов нет). Здесь
+## только создаём его, если в сцене его ещё нет (как StreamLife и QuestGuide),
+## поэтому valley.tscn не обрастает зависимостями. В headless узел сам решает
+## молчать, так что тесты и smoke-тест работают как раньше.
+## Вызов идемпотентен: повторный _ready не плодит второй узел.
+func _ensure_valley_audio() -> void:
+	_valley_audio = get_node_or_null("ValleyAudio")
+	if _valley_audio != null:
+		return
+	_valley_audio = ValleyAudioScript.new()
+	_valley_audio.name = "ValleyAudio"
+	add_child(_valley_audio)
+
+
+# ---------------------------------------------------------------------------
+# Ночное небо
+# ---------------------------------------------------------------------------
+
+## NightSky — самостоятельный узел: звёзды на куполе и луна напротив солнца.
+## Как ValleyLife, StreamLife и ValleyAudio, создаётся здесь, если его нет в
+## сцене, поэтому valley.tscn остаётся без лишних зависимостей, а headless-тесты
+## видят ту же долину. Вызов идемпотентен: повторный _ready не плодит дубль.
+func _ensure_night_sky() -> void:
+	_night_sky = get_node_or_null("NightSky") as Node3D
+	if _night_sky != null:
+		return
+	_night_sky = NightSkyScript.new()
+	_night_sky.name = "NightSky"
+	add_child(_night_sky)
+
+
+# ---------------------------------------------------------------------------
 # Физические пропы и переносной ящик
 # ---------------------------------------------------------------------------
 
@@ -333,11 +446,36 @@ func _ensure_carry_props() -> void:
 ## Точка спавна: высота рельефа в этой точке плюс запас, чтобы тело не
 ## застряло в террейне. terrain_height живёт в ValleyBuilder, поэтому зовём
 ## через call — Valley не зависит от его типа.
-func _carry_ground_point(point: Vector3) -> Vector3:
+func _carry_ground_point(point: Vector3, lift: float = CARRY_PROP_LIFT) -> Vector3:
 	var height := 0.0
 	if builder != null and builder.has_method("terrain_height"):
 		height = float(builder.call("terrain_height", point.x, point.z))
-	return Vector3(point.x, height + CARRY_PROP_LIFT, point.z)
+	return Vector3(point.x, height + lift, point.z)
+
+
+# ---------------------------------------------------------------------------
+# Пикап во дворе
+# ---------------------------------------------------------------------------
+
+## Грузовой пикап: погрузка кваса/даров в кузов и рейс в лавку оптом. Узел
+## создаётся здесь, как колодец и почтовый ящик: valley.tscn остаётся без
+## лишних зависимостей, а headless-тесты видят ту же машину. Идемпотентно — по
+## группе PickupTruck.TRUCK_GROUP, поэтому второй пикап не появится.
+func _ensure_pickup_truck() -> void:
+	if get_tree().get_first_node_in_group(PickupTruckScript.TRUCK_GROUP) != null:
+		return
+	var truck: Node3D = PickupTruckScript.new()
+	if truck == null:
+		return
+	truck.name = "PickupTruck"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(truck)
+	# Колёса стоят на земле, поэтому подъём почти нулевой (только против
+	# z-fighting с травой), а не CARRY_PROP_LIFT пропов.
+	truck.global_position = _carry_ground_point(PICKUP_TRUCK_POSITION, 0.02)
+	truck.rotation_degrees.y = PICKUP_TRUCK_YAW_DEG
 
 
 # ---------------------------------------------------------------------------
@@ -435,9 +573,6 @@ func _update_sun(time_of_day: float) -> void:
 	_apply_sky(time_of_day)
 	_update_window_glow(time_of_day)
 
-	if sun == null:
-		return
-
 	# 0.25 — восход на востоке, 0.5 — зенит, 0.75 — закат.
 	var solar := (time_of_day - 0.25) * TAU
 	var elevation := sin(solar)
@@ -446,10 +581,18 @@ func _update_sun(time_of_day: float) -> void:
 	var direction := Vector3(azimuth * 60.0, elevation * 60.0, 26.0)
 	if direction.length_squared() < 1.0:
 		direction = Vector3(0.0, 60.0, 26.0)
+
+	# Луна висит ровно напротив солнца, поэтому ей нужно то же направление.
+	# Считаем его до выхода по sun: ночное небо не зависит от самого света.
+	_update_night_sky(time_of_day, direction)
+
+	if sun == null:
+		return
+
 	sun.look_at_from_position(direction, Vector3.ZERO, Vector3.UP)
 
 	var daylight := clampf(elevation * 2.2 + 0.15, 0.0, 1.0)
-	sun.light_energy = lerpf(SUN_NIGHT_ENERGY, 1.15, daylight)
+	sun.light_energy = lerpf(SUN_NIGHT_ENERGY, SUN_MAX_ENERGY, daylight)
 
 	if elevation > 0.25:
 		sun.light_color = SUN_WARM.lerp(SUN_NOON, clampf((elevation - 0.25) / 0.5, 0.0, 1.0))
@@ -459,6 +602,16 @@ func _update_sun(time_of_day: float) -> void:
 		sun.light_color = SUN_WARM.lerp(SUN_NIGHT, clampf(-elevation * 3.0, 0.0, 1.0))
 
 	sun.visible = elevation > -0.25
+
+
+## Ночное небо: узел сам решает, насколько проявиться по времени суток, а
+## положение луны берёт от солнца — она всегда на противоположной стороне.
+## Направление то же, что у DirectionalLight3D, поэтому луна и солнце не
+## разъезжаются, если кто-то поправит траекторию светила.
+func _update_night_sky(time_of_day: float, sun_position: Vector3) -> void:
+	if _night_sky == null:
+		return
+	_night_sky.call("set_day_time", time_of_day, sun_position)
 
 
 ## Окна домов: днём эмиссия нулевая (стекло просто прозрачное), вечером и
@@ -505,21 +658,29 @@ func _apply_sky(time_of_day: float) -> void:
 		blend = clampf((time_of_day - t0) / (t1 - t0), 0.0, 1.0)
 	blend = smoothstep(0.0, 1.0, blend)
 
+	var top := _blend_stop(SKY_TOP_COLORS, index, next, blend)
 	var horizon := _blend_stop(SKY_HORIZON_COLORS, index, next, blend)
 	var sky := env.sky
 	if sky != null:
 		var material := sky.sky_material
 		if material is ProceduralSkyMaterial:
 			var procedural := material as ProceduralSkyMaterial
-			procedural.sky_top_color = _blend_stop(SKY_TOP_COLORS, index, next, blend)
+			procedural.sky_top_color = top
 			procedural.sky_horizon_color = horizon
 			procedural.ground_horizon_color = _blend_stop(SKY_GROUND_HORIZON_COLORS, index, next, blend)
 
 	# Туман красим в цвет горизонта: сам горизонт уже меняется плавно кадр за
 	# кадром, поэтому fog_light_color едет за ним без ступенек — дальний туман на
 	# рассвете, днём и на закате сливается с небом. Цвет берём из палитры, даже
-	# если в пресете кастомный скайбокс, а не ProceduralSkyMaterial.
-	env.fog_light_color = horizon
+	# если в пресете кастомный скайбокс, а не ProceduralSkyMaterial. К горизонту
+	# подмешиваем холодный оттенок: «голубизна» верха неба задаёт долю, поэтому
+	# днём дымка голубоватая, а ночью и на закате остаётся тёмной и тёплой.
+	var coolness := clampf(top.b - top.r, 0.0, 1.0)
+	env.fog_light_color = horizon.lerp(FOG_HAZE_COLOR, FOG_HAZE_BLEND * coolness)
+	_apply_fog_density(
+		env,
+		lerpf(float(FOG_DENSITY_FACTORS[index]), float(FOG_DENSITY_FACTORS[next]), blend)
+	)
 
 	# Базу берём из пресета по одному разу на каждый Environment: динамика только
 	# масштабирует её, чтобы «Низкие» оставались темнее «Высоких».
@@ -531,6 +692,22 @@ func _apply_sky(time_of_day: float) -> void:
 		float(SKY_AMBIENT_FACTORS[index]), float(SKY_AMBIENT_FACTORS[next]), blend
 	)
 	env.ambient_light_energy = _ambient_base * ambient_factor
+
+
+## Плотность тумана: база пресета * суточный множитель. Кэш по instance_id, как
+## у ambient: ресурс пресета в ResourceLoader общий, и без кэша значение «поедет»
+## от кадра к кадру. Volumetric fog включён только на «Высоких», поэтому его
+## плотность трогаем, лишь когда он реально работает.
+func _apply_fog_density(env: Environment, factor: float) -> void:
+	if not env.fog_enabled:
+		return
+	var env_id := env.get_instance_id()
+	if not _fog_bases.has(env_id):
+		_fog_bases[env_id] = Vector2(env.fog_density, env.volumetric_fog_density)
+	var bases: Vector2 = _fog_bases[env_id]
+	env.fog_density = bases.x * factor
+	if env.volumetric_fog_enabled:
+		env.volumetric_fog_density = bases.y * factor
 
 
 func _blend_stop(stops: Array, from: int, to: int, blend: float) -> Color:

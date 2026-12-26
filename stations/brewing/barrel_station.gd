@@ -1,6 +1,7 @@
 class_name BarrelStation
 extends StationInteractable
-## Дубовая бочка — брожение (этап 4). 1 wort_bucket + 1 yeast -> 2 кваса.
+## Дубовая бочка — брожение (этап 4). 1 wort_bucket + 1 yeast -> 6 кваса
+## (полный ящик: на розливе из партии выходит 6 бутылок).
 ##
 ## Недоброд — квас есть, но «молодой»; оптимум — как надо; перекисший —
 ## уксус (vinegar_kvass, продаётся «на переработку» за 40 ₽).
@@ -21,15 +22,16 @@ const YEAST := "yeast"
 const FERMENTED := "fermented_kvass"
 const FERMENTED_OKROSHKA := "fermented_kvass_okroshka"
 const VINEGAR := "vinegar_kvass"
-const OUTPUT_QTY := 2
+## Одна партия — полный ящик: 6 порций кваса на розлив (6 бутылок).
+const OUTPUT_QTY := 6
 
 ## Выше этой температуры дрожжи «варятся» — та же граница, что у котла.
 const PITCH_MAX_TEMP := 28.0
 const AMBIENT_TEMP := 18.0
 
-## Сорта партии. Совпадают с Ids.FLAVOR_CLASSIC_RYE / Ids.FLAVOR_OKROSHKA.
-const SORT_CLASSIC := "classic_rye"
-const SORT_OKROSHKA := "okroshka"
+## Сорта партии: id берём из Ids (core/ids.gd), чтобы строки не расползались.
+const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
+const SORT_OKROSHKA := Ids.FLAVOR_OKROSHKA
 const SORT_NAMES := {
 	SORT_CLASSIC: "классический ржаной",
 	SORT_OKROSHKA: "окрошечный (без сахара, 19 ч)",
@@ -55,7 +57,7 @@ func get_prompt(player: Node) -> String:
 		return "[E] Нужно ведро сусла"
 	if WorldState.get_item_count(YEAST) < 1:
 		return "[E] Нужна закваска (дрожжи)"
-	return super.get_prompt(player)
+	return "[E] Заложить партию: %d порций кваса" % OUTPUT_QTY
 
 
 ## [R] — выбрать сорт следующей партии (показываем тот, на который переключимся).
@@ -92,7 +94,7 @@ func _build_minigame(player: Node) -> MinigameBase:
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Брожение в бочке"
-	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%. Перелив — квас перекиснет."
+	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%%. Перелив — квас перекиснет. Партия — %d порций (полный ящик)." % OUTPUT_QTY
 	return ctx
 
 

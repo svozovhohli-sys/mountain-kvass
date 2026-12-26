@@ -252,8 +252,8 @@ func _test_cycle() -> void:
 	_check(bool(boiler.call("is_ready_for_pitching")), "сусло готово к закваске")
 
 	# --- Бочка: сусло + дрожжи -> квас ------------------------------------
-	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 2 fermented_kvass")
-	_check_eq(int(_world.get_item_count("fermented_kvass")), 2, "кваса 2")
+	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 6 fermented_kvass (ящик)")
+	_check_eq(int(_world.get_item_count("fermented_kvass")), 6, "кваса 6")
 	_check_eq(int(_world.get_item_count("yeast")), 1, "дрожжи израсходованы (осталось 1)")
 	_check_eq(String(_world.batch_quality.get("ferment", "")), "optimal", "качество брожения = optimal")
 	_check(not _world.batch_quality.has("wort_temp"), "после брожения температура сброшена")
@@ -325,8 +325,8 @@ func _test_cycle() -> void:
 	_check(bool(boiler.call("is_ready_for_pitching")), "вторая партия остыла до 22–28 °C")
 
 	_check(bool(barrel.call("ferment", "optimal")), "окрошечное брожение")
-	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 2, "окрошечного кваса 2")
-	_check_eq(int(_world.get_item_count("fermented_kvass")), 1, "остаток классики не тронут")
+	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 6, "окрошечного кваса 6")
+	_check_eq(int(_world.get_item_count("fermented_kvass")), 5, "остаток классики не тронут")
 	_check_eq(int(_world.get_item_count("yeast")), 0, "дрожжи кончились")
 	_check_eq(String(_world.batch_quality.get("sort", "")), "classic_rye",
 		"выбор сорта сброшен на классический после партии")
@@ -335,7 +335,7 @@ func _test_cycle() -> void:
 
 	_check(bool(bottling.call("bottle", "ok")), "розлив окрошечного")
 	_check_eq(int(_world.get_item_count("bottle_kvass_okroshka")), 1, "бутылка окрошечного")
-	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 1, "остался 1 окрошечный квас")
+	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 5, "осталось 5 окрошечного кваса")
 
 	shop.call("interact", _player)
 	await process_frame
@@ -496,6 +496,11 @@ func _test_cycle() -> void:
 		var bottle_band := _node("Stations/LabelStation/BottlePreview/Bottle%d/Label" % index) as MeshInstance3D
 		_check(bottle_band != null and bottle_band.visible,
 			"штамп наклеил этикетку на бутылку %d" % index)
+	# В headless физичные бутылки не спавнятся: инвентарь остаётся источником правды.
+	_check(label_station.get_node_or_null("StampedBottles") == null,
+		"в headless штамп не спавнит физичные бутылки")
+	_check_eq(int(label_station.call("ready_bottle_count")), 3,
+		"штамп не тратит бутылки из инвентаря")
 
 	# --- Лавка: уксус, покупка, долг --------------------------------------
 	_world.apply_intent({"action": "add_item", "item_id": "vinegar_kvass", "qty": 1})

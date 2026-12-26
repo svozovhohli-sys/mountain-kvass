@@ -4,13 +4,13 @@ extends Node
 ##
 ## Почему не RigidBody3D: на HD 8670M десяток rigid body — уже слайд-шоу
 ## (см. DEVLOG #001). Предмет — обычный MeshInstance3D, который плавно догоняет
-## Marker3D перед камерой. Ронять его «в мир» не нужно: drop_carry() убирает
-## предмет в инвентарь или «выливает» его.
+## HeldItemAnchor перед камерой. Ронять его «в мир» не нужно: drop_carry()
+## убирает предмет в инвентарь или «выливает» его.
 ##
 ## Скорость и наклон камеры живут здесь же: это свойства экипировки, а не игрока,
 ## и станкам/мини-играм нужен один вызов get_speed_multiplier().
 
-## Насколько быстро меш догоняет маркер (м/с) — «инерция» предмета в руках.
+## Насколько быстро меш догоняет точку крепления (м/с) — «инерция» предмета в руках.
 const FOLLOW_SPEED := 9.0
 const ROTATION_FOLLOW := 10.0
 ## Тяжёлый предмет в руках замедляет ходьбу до 75%.
@@ -19,15 +19,24 @@ const CARRY_SPEED_MULTIPLIER := 0.75
 const HEAVY_CAMERA_ROLL_DEG := 2.5
 const CAMERA_ROLL_LERP := 5.0
 
+## Модели viewmodel. preload, а не глобальный class_name: так скрипт работает и
+## в headless-прогонах, где кэш глобальных классов не пересобран.
+const HeldItemModelsScript := preload("res://entities/player/held_item_models.gd")
+
 ## Куда предмет «встаёт» перед камерой. Задаётся в player.tscn.
-@export var carry_marker: Node3D
-## Камера первого лица — ей добавляем наклон при тяжёлой ноше.
+## HeldItemAnchor сам покачивается на ходу и мягко отстаёт при повороте головы.
+@export var held_anchor: Node3D
+## Камера первого лица. Сейчас наклон от ноши применяет Player
+## (складывает с стрейфом/поворотом), но связь оставляем: на неё смотрит player.tscn.
 @export var camera: Camera3D
 
 var carried_item_id: String = ""
 var carried_meta: Dictionary = {}
 
 var _visual: Node3D
+## Текущий наклон камеры от ноши (радианы). Player складывает его со своим
+## наклоном и пишет в camera.rotation.z один раз — так источники не затирают друг друга.
+var _camera_roll := 0.0
 
 
 func _ready() -> void:
@@ -39,7 +48,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_follow_marker(delta)
+	_follow_anchor(delta)
 	_update_camera_roll(delta)
 
 
@@ -153,17 +162,17 @@ func _item_is_heavy(item_id: String) -> bool:
 
 
 func _snap_visual() -> void:
-	if carry_marker == null or not is_carrying():
+	if held_anchor == null or not is_carrying():
 		return
-	_visual.global_transform = carry_marker.global_transform
+	_visual.global_transform = held_anchor.global_transform
 	_visual.visible = true
 
 
-func _follow_marker(delta: float) -> void:
-	if not is_carrying() or carry_marker == null:
+func _follow_anchor(delta: float) -> void:
+	if not is_carrying() or held_anchor == null:
 		return
 	_visual.visible = true
-	var target := carry_marker.global_transform
+	var target := held_anchor.global_transform
 	_visual.global_position = _visual.global_position.move_toward(target.origin, FOLLOW_SPEED * delta)
 	var target_euler := target.basis.get_euler()
 	var weight := clampf(delta * ROTATION_FOLLOW, 0.0, 1.0)
@@ -176,83 +185,27 @@ func _follow_marker(delta: float) -> void:
 
 
 func _update_camera_roll(delta: float) -> void:
-	if camera == null:
-		return
 	var target := deg_to_rad(-HEAVY_CAMERA_ROLL_DEG) if is_carrying_heavy() else 0.0
-	camera.rotation.z = lerp_angle(camera.rotation.z, target, clampf(delta * CAMERA_ROLL_LERP, 0.0, 1.0))
+	_camera_roll = lerp_angle(_camera_roll, target, clampf(delta * CAMERA_ROLL_LERP, 0.0, 1.0))
+
+
+## Наклон камеры от ноши (радианы). Не пишет в камеру: единственный автор
+## camera.rotation.z — Player, он складывает этот наклон со стрейфом/поворотом.
+func get_camera_roll() -> float:
+	return _camera_roll
 
 
 # ---------------------------------------------------------------------------
 # Визуал предмета в руках (не RigidBody3D!)
 # ---------------------------------------------------------------------------
 
+## Модель выбирается по item_id и живёт в HeldItemModels: тот же код для руки,
+## мира и ящика, чтобы предмет не менял облик при подборе. Смена мгновенная.
 func _build_visual(item_id: String) -> void:
 	for child in _visual.get_children():
+		_visual.remove_child(child)
 		child.queue_free()
 
-	match item_id:
-		"water_bucket", "wort_bucket":
-			_visual_bucket(item_id == "wort_bucket")
-		"kvass_crate":
-			_visual_crate()
-		"bottle_kvass_classic", "empty_bottle":
-			_visual_bottle(item_id == "bottle_kvass_classic")
-		_:
-			_visual_generic()
+	var model := HeldItemModelsScript.build(item_id)
+	_visual.add_child(model)
 
-
-func _visual_bucket(is_wort: bool) -> void:
-	var body := Color(0.70, 0.69, 0.65)
-	var fill := Color(0.78, 0.55, 0.22) if is_wort else Color(0.36, 0.55, 0.66)
-	_add_cylinder(0.13, 0.26, body, 0.0, 0.4, 0.55)
-	_add_cylinder(0.112, 0.03, fill, 0.115, 0.25, 0.2)
-	_add_box(Vector3(0.27, 0.022, 0.022), Vector3(0.0, 0.145, 0.0), Color(0.5, 0.52, 0.52), 0.35, 0.7)
-
-
-func _visual_crate() -> void:
-	_add_box(Vector3(0.36, 0.28, 0.34), Vector3.ZERO, Color(0.58, 0.42, 0.26), 0.95, 0.0)
-	_add_box(Vector3(0.38, 0.05, 0.36), Vector3(0.0, 0.11, 0.0), Color(0.44, 0.31, 0.19), 0.95, 0.0)
-
-
-func _visual_bottle(is_kvass: bool) -> void:
-	var color := Color(0.2, 0.32, 0.18) if is_kvass else Color(0.55, 0.62, 0.5)
-	_add_cylinder(0.045, 0.24, color, 0.0, 0.15, 0.3)
-	_add_cylinder(0.022, 0.09, color, 0.16, 0.15, 0.3)
-
-
-func _visual_generic() -> void:
-	_add_box(Vector3(0.2, 0.2, 0.2), Vector3.ZERO, Color(0.62, 0.55, 0.42), 0.9, 0.0)
-
-
-func _add_cylinder(radius: float, height: float, color: Color, y: float, roughness: float, metallic: float) -> void:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius * 0.94
-	mesh.height = height
-	mesh.radial_segments = 10
-	mesh.rings = 1
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = Vector3(0.0, y, 0.0)
-	instance.material_override = _simple_material(color, roughness, metallic)
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_visual.add_child(instance)
-
-
-func _add_box(size: Vector3, position: Vector3, color: Color, roughness: float, metallic: float) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = position
-	instance.material_override = _simple_material(color, roughness, metallic)
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_visual.add_child(instance)
-
-
-func _simple_material(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	material.metallic = metallic
-	return material

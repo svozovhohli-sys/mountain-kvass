@@ -8,14 +8,25 @@ extends Node3D
 ##     в SurfaceTool-батчи: 1 материал = 1 draw call (~15 батчей на всю долину);
 ##   * крупные готовые модели (мостик, трубы, киоск) ставятся узлами KvassModels:
 ##     они уже слиты по материалам, то есть 3–4 draw calls на модель;
-##   * лес — 2 MultiMeshInstance3D из эталонных мешей KvassModels
-##     (make_pine_tree_mesh / make_birch_tree_mesh, по одной поверхности),
-##     то есть 2 draw calls на ~236 деревьев;
+##   * лес — 3 MultiMeshInstance3D: ель и дуб из CC0-моделей Kenney Nature Kit
+##     (tree_pineTallA_detailed.glb / tree_detailed.glb) и берёза из
+##     KvassModels.make_birch_tree_mesh(); поверхности модели сводятся в одну
+##     с запечённым цветом материала (см. _glb_vertex_color_mesh), а холодную
+##     бирюзовую листву Kenney тот же проход уводит в тёплый лесной зелёный
+##     (см. _warm_forest_foliage). То есть 3 draw calls на ~281 дерево;
 ##   * горный хребет — один готовый меш make_mountain_ring_mesh(115) вместо
 ##     десятков отдельных пирамид: 1 draw call, 2160 треугольников.
-##   * мелочь (трава, цветы, кусты, валуны) — 4 MultiMeshInstance3D из
-##     KvassModels.make_*_mesh(): фабрика меша вызывается по одному разу на тип
-##     и переиспользуется всеми инстансами, поэтому 1 тип = 1 draw call.
+##   * мелочь (трава, цветы, кусты, валуны) — 5 MultiMeshInstance3D: трава и
+##     цветы из KvassModels.make_*_mesh(), а кусты и камни — CC0-модели Kenney
+##     Nature Kit (plant_bushDetailed / rock_largeA / stone_largeA), сведённые к
+##     одной поверхности тем же _glb_vertex_color_mesh, что и деревья. Меш
+##     строится по одному разу на тип и переиспользуется всеми инстансами,
+##     поэтому 1 тип = 1 draw call. У травы свой per-instance оттенок
+##     (MultiMesh.use_colors) и ShaderMaterial с лёгким ветром (GRASS_SHADER).
+##     Модели деревьев/кустов/камней, сведённые в один меш, получают градиент
+##     затемнения у пятки (см. _ground_shade) — «прирастают» к земле.
+##   * декор двора (пара бочек и ящик Kenney Survival Kit) — один ArrayMesh
+##     с общим атласом Kenney, то есть 1 draw call на весь декор.
 ##
 ## Коллизии отдельным StaticBody3D с набором BoxShape3D: один физический объект
 ## на всю статику. Всё, что выше 0.7 м и должно мешать (стены, заборы, перила,
@@ -132,6 +143,18 @@ const STEPAN_NPC_YAW := -100.0
 ## Шаг площадок мастерской: печь 2.25 м (поленница справа) + зазоры.
 const STATION_PAD_STEP := 2.7
 const SHED_CENTER := Vector3(11.0, 0.0, -12.0)
+## Декор двора у сарая: пара бочек и ящик из Kenney Survival Kit (CC0).
+## Формат записи: [.glb, позиция (x, z), поворот, масштаб]. Пропсы крошечные
+## (бочка 0.34 м), поэтому масштаб поднимает их до настоящих ~0.9 м. Все модели
+## используют один атлас village/Textures/colormap.png с белым albedo, поэтому
+## сливаются в один ArrayMesh с одним материалом: 1 draw call на весь декор.
+## Позиции — перед открытым фронтом сарая (x 8.1…14.0, фронт z = -9.5), в стороне
+## от тропы сарай→двор (её ось (2.0, 8.2) — (11.4, -9.7), полотно 1.4 м).
+const YARD_DECOR: Array = [
+	["res://assets/models/nature/village/barrel.glb", Vector3(8.55, 0.0, -9.05), 18.0, 2.55],
+	["res://assets/models/nature/village/barrel.glb", Vector3(9.25, 0.0, -9.15), -35.0, 2.30],
+	["res://assets/models/nature/village/box.glb", Vector3(8.95, 0.0, -8.35), 24.0, 2.40],
+]
 const SHOP_CENTER := Vector3(6.0, 0.0, 55.0)
 ## Портал тоннеля на концах дороги: подножие хребта (R = 92) пересекает полотно
 ## (z = 59) на x ≈ ±70.5, поэтому проём ставим на x = ±70, а каменную обделку
@@ -276,11 +299,61 @@ const GRASS_TARGET := 3000
 const GRASS_RADIUS_POWER := 0.68
 const GRASS_SCALE := Vector2(0.75, 1.35)
 const FLOWER_SCALE := Vector2(0.85, 1.25)
-const BUSH_SCALE := Vector2(0.70, 1.20)
-const ROCK_SCALE := Vector2(0.60, 1.60)
 ## Обочина тропинки, на которую не заходят кусты и валуны (крона куста шире
 ## его центра, поэтому одной полуширины полотна мало).
 const PATH_CLEARANCE := 0.8
+
+## Ветер травы: vertex-sway в ShaderMaterial. Шейдер держится только на общих
+## для forward_plus и gl_compatibility built-in'ах (TIME, MODEL_MATRIX, COLOR,
+## VERTEX, OUTPUT_IS_SRGB), без карт нормалей и без мобильных render_mode.
+## COLOR = цвет вершины травинки (градиент root→tip) × цвет инстанса
+## (MultiMesh.use_colors); оба запечены в sRGB (см. _finish_colored в
+## KvassModels), поэтому в vertex() они линеаризуются вручную. Compatibility
+## ждёт ALBEDO в sRGB (движок сам линеаризует, см. scene.glsl), Forward+ — в
+## линейном: ветку выбирает OUTPUT_IS_SRGB. Качание считается по мировым
+## координатам, поэтому соседние пучки не синхронны, а вес по высоте вершины
+## оставляет пятку на месте.
+const GRASS_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform vec4 albedo_tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float roughness_value = 0.96;
+uniform float sway_speed = 1.7;
+uniform float sway_freq = 0.9;
+uniform float sway_amount = 0.045;
+uniform float tuft_height = 0.32;
+
+varying vec3 tuft_albedo;
+
+vec3 kv_srgb_to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + vec3(0.055)) / 1.055, vec3(2.4)),
+		step(vec3(0.04045), c));
+}
+
+vec3 kv_linear_to_srgb(vec3 c) {
+	vec3 lo = c * 12.92;
+	vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - vec3(0.055);
+	return mix(lo, hi, step(vec3(0.0031308), c));
+}
+
+void vertex() {
+	tuft_albedo = kv_srgb_to_linear(COLOR.rgb) * albedo_tint.rgb;
+	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float height = clamp(VERTEX.y / tuft_height, 0.0, 1.0);
+	float bend = height * height;
+	float phase = TIME * sway_speed + world.x * sway_freq + world.z * sway_freq;
+	VERTEX.x += sin(phase) * sway_amount * bend;
+	VERTEX.z += sin(phase * 0.73 + 1.7) * sway_amount * 0.6 * bend;
+}
+
+void fragment() {
+	ALBEDO = OUTPUT_IS_SRGB ? kv_linear_to_srgb(tuft_albedo) : tuft_albedo;
+	ROUGHNESS = roughness_value;
+	SPECULAR = 0.15;
+	METALLIC = 0.0;
+}
+"""
 
 ## Где мелочи не место: (x_min, z_min, x_max, z_max) — дом с верандой, дом
 ## Степана, сарай, каменная площадка мастерской, киоск лавки, дорожка в огороде,
@@ -289,6 +362,7 @@ const VEGETATION_BLOCK_RECTS: Array = [
 	Vector4(-4.6, -4.1, 4.6, 6.9),
 	Vector4(20.0, 8.5, 28.1, 15.6),
 	Vector4(7.5, -15.1, 14.5, -8.9),
+	Vector4(8.1, -9.9, 9.7, -7.9),    # бочки и ящик у открытого фронта сарая
 	Vector4(11.7, 15.2, 25.3, 21.8),
 	Vector4(2.8, 53.6, 9.4, 58.6),
 	Vector4(-13.3, -0.6, -5.9, 0.6),
@@ -350,12 +424,17 @@ const ROCK_AREAS: Array = [
 ]
 
 # --- Лес / горы ---
-## Лес густой: 236 деревьев вместо прежних 138 (1.71×) — за двором и за ручьём
-## больше не остаётся голых зелёных полей. Меши по ~300 треугольников, то есть
-## весь лес — ~70k tris в двух draw calls; на бюджете high это незаметно
-## (52–66 FPS при 174k).
+## Лес густой: 281 дерево вместо прежних 138 (2.04×) — за двором и за ручьём
+## больше не остаётся голых зелёных полей. Ель и дуб — модели Kenney, берёза —
+## KvassModels (белый ствол и тёплая жёлто-зелёная крона): Kenney-берёзы в этом
+## наборе нет, а её бирюзовая листва спорила с тёплым лугом. Меши по ~300–340
+## треугольников, то есть весь лес — ~85k tris в трёх draw calls; на бюджете high
+## это незаметно (52–66 FPS при 174k).
 const PINE_COUNT := 152
-const BIRCH_COUNT := 84
+## Дуб (лиственное дерево Kenney) — основная листва леса после ели.
+const OAK_COUNT := 84
+## Берёзы — тёплые акценты внутри ельника и дубравы, поэтому их меньше.
+const BIRCH_COUNT := 45
 ## Доля посадок, принудительно уведённых в северную половину кольца (z < 0):
 ## именно за ручьём (z < -22) лес должен читаться стеной, когда игрок выходит с
 ## мостика. Остальные деревья сажаются равномерно по всему кольцу.
@@ -365,10 +444,55 @@ const TREE_MIN_RADIUS := 22.0
 ## Внешняя кромка леса ближе к подножию хребта (92 м): между лесом и горами
 ## остаётся только узкая полоса луга, а не пустая зелёная равнина.
 const TREE_MAX_RADIUS := 58.0
-## Эталонные меши KvassModels высокие сами по себе (ель 7.6 м, берёза 6.7 м),
-## поэтому масштаб держим около единицы: разброс даёт 5.2–8.2 м, то есть тот же
-## рост, что был у составных примитивов.
-const TREE_SCALE := Vector2(0.78, 1.08)
+## Модели Kenney Nature Kit (CC0) крошечные: ель tree_pineTallA_detailed —
+## 1.53 м, лиственное tree_detailed — 1.33 м. Поэтому масштаб не константа, а
+## считается по AABB меша (высота / целевая высота), чтобы дерево получилось
+## 5.9–8.2 м — тот же рост, что был у прежних составных елей и берёз.
+const TREE_HEIGHT := Vector2(5.9, 8.2)
+## Хвойное и лиственное дерево Kenney: по одному .glb на MultiMesh.
+const PINE_MODEL := "res://assets/models/nature/tree_pineTallA_detailed.glb"
+const OAK_MODEL := "res://assets/models/nature/tree_detailed.glb"
+## Берёза — свой меш KvassModels (в этом наборе Kenney её нет): белый ствол с
+## отметинами и тёплая жёлто-зелёная крона, ~6.7 м. Меш уже сведён к одной
+## поверхности с цветом в вершинах, поэтому берёзы — тоже 1 draw call; мягкий
+## rim-ободок вешается копией материала (см. _rimmed_birch_mesh).
+## Куст и камни — тоже CC0-модели Kenney Nature Kit. Они крошечные (куст
+## plant_bushDetailed — 0.60 × 0.36 м, валун rock_largeA — 0.79 × 0.26 м),
+## поэтому, как и у деревьев, масштаб считается от AABB меша под целевую высоту
+## BUSH_HEIGHT / ROCK_HEIGHT: прежние процедурные кусты были ~0.66 м, валуны —
+## 0.21–0.56 м. Модели сводятся к одной поверхности с запечённым цветом
+## (см. _glb_vertex_color_mesh), то есть кусты и камни — по 1 draw call.
+const BUSH_MODEL := "res://assets/models/nature/plant_bushDetailed.glb"
+## Речные и придорожные камни — «мшистый» валун (dirt + grass в одном меше).
+const ROCK_MODEL := "res://assets/models/nature/rock_largeA.glb"
+## Валуны у подножия гор — тот же силуэт, но голый серый камень: у дороги и у
+## ручья зелень уместна, а на склоне под хребтом — нет.
+const STONE_MODEL := "res://assets/models/nature/stone_largeA.glb"
+## Целевая высота инстанса (м): куст прежний ~0.66 м, валун — 0.21–0.56 м.
+const BUSH_HEIGHT := Vector2(0.46, 0.79)
+const ROCK_HEIGHT := Vector2(0.22, 0.56)
+## «Прирастание» к земле: у мешей, сведённых в одну поверхность
+## (_glb_vertex_color_mesh), нижние 14% высоты AABB мягко затемняются от 0.68
+## у пятки до 1.0 — ствол, куст и камень читаются вросшими в грунт, а не
+## поставленными на него.
+const GROUND_SHADE_HEIGHT := 0.14
+const GROUND_SHADE_DARK := 0.68
+
+## Тёплая листва вместо бирюзовой. Kenney Nature Kit красит кроны ели, дуба и
+## куста в холодный бирюзово-голубой (#2ba6aa и родственные оттенки): на лугу,
+## где трава уходит в жёлто-зелёный, такой циан читается «пластиковым» и режет
+## глаз. Оттенок правим только у холодной зелени: синий заметно выше красного
+## (> FOLIAGE_COLD_RATIO · r) при явно зелёном тоне (g > FOLIAGE_GREEN_RATIO · r).
+## Кора (r > b), серый камень (низкая насыщенность) и мох (b <= r) под условие
+## не попадают, поэтому стволы и валуны остаются как есть.
+const FOLIAGE_COLD_RATIO := 1.3
+const FOLIAGE_GREEN_RATIO := 1.25
+## Куда сдвигаем: красный тянем к зелёному (тёплый жёлтый подтон), зелёный чуть
+## поднимаем, синий срезаем почти вдвое — #2ba6aa (0.17, 0.65, 0.67) становится
+## тёплым лесным зелёным (0.35, 0.68, 0.28).
+const FOLIAGE_RED_LIFT := 0.38
+const FOLIAGE_GREEN_LIFT := 1.04
+const FOLIAGE_BLUE_CUT := 0.42
 
 ## Радиус гребня хребта. Подножие меша — radius * (1 - 0.20) = 92 м,
 ## внешний склон — radius * 1.13 = 130 м, гребень от ~25 м, пики до ~62 м.
@@ -433,6 +557,14 @@ var _forest_trunks: Array[Vector2] = []
 ## считается, кому какую высоту дать, чтобы не было копланарных граней.
 var _path_rects: Array[Dictionary] = []
 var _materials: Dictionary = {}
+## Кэш мешей из .glb: один файл — один Mesh на всю долину
+## (см. _glb_vertex_color_mesh / _decor_mesh).
+var _glb_meshes: Dictionary = {}
+## Меши кустов и камней, выбранные в _build_vegetation (Kenney .glb или
+## процедурный fallback): по ним считается масштаб от AABB в _instance_transform.
+var _bush_mesh: Mesh
+var _rock_mesh: Mesh
+var _stone_mesh: Mesh
 ## Материал ручья: valley.gd двигает у него uv1_offset — вода «течёт» без
 ## пересборки меша и без шейдеров.
 var water_material: StandardMaterial3D
@@ -456,6 +588,7 @@ func _ready() -> void:
 	_build_garden()
 	_build_well()
 	_build_shed()
+	_build_yard_decor()
 	_build_stream()
 	# Поляна за ручьём ставится в батчи статики, поэтому до _commit_batches.
 	_build_campfire_clearing()
@@ -492,9 +625,10 @@ func _setup_units() -> void:
 
 
 func _setup_materials() -> void:
-	# Бесшовные 256×256 из assets/textures. albedo_color работает как множитель,
-	# поэтому цвет берём «tex → старый цвет»: палитра долины не меняется, но
-	# появляется лёгкая фактура вместо пластиковых плоскостей.
+	# Бесшовные 256×256 из assets/textures — прежние тайлы. Они остаются у воды,
+	# кровли и как запасной вариант, если PBR-набор ещё не импортирован.
+	# albedo_color работает как множитель, поэтому цвет берём «tex → старый
+	# цвет»: палитра долины не меняется, но появляется фактура вместо пластика.
 	var grass_tex := _load_texture("grass_tile.png")
 	var dirt_tex := _load_texture("dirt_tile.png")
 	var wood_tex := _load_texture("wood_tile.png")
@@ -508,19 +642,52 @@ func _setup_materials() -> void:
 	var stone_normal := _load_texture("stone_tile_normal.png")
 	var water_normal := _load_texture("water_tile_normal.png")
 
-	_materials["grass"] = _material(Color(1.0, 1.0, 1.0), 0.95, 0.0, grass_tex)
-	_materials["dirt"] = _material(Color(1.0, 1.0, 1.0), 0.90, 0.0, dirt_tex, dirt_normal, 1.3)
+	# CC0 PBR-наборы (ambientCG, 1K JPG) из assets/pbr: [Color, NormalGL,
+	# Roughness]. Первые два слота подменяют старый тайл, третий даёт карту
+	# шероховатости: блик гаснет по-разному на травинках, комьях грунта и камне.
+	# Старый тайл передан запасным albedo/normal — без импорта материал не
+	# исчезнет, а просто останется прежним.
+	var grass_pbr := _load_pbr("grass", "Grass005_1K-JPG", grass_tex)
+	var ground_pbr := _load_pbr("ground", "Ground111_1K-JPG", dirt_tex, dirt_normal)
+	var wood_pbr := _load_pbr("wood", "Planks037A_1K-JPG", wood_tex, wood_normal)
+	var stone_pbr := _load_pbr("stone", "Rock030_1K-JPG", stone_tex, stone_normal)
+
+	# Единый арт-стиль: 1K-фотонаборы ambientCG дают рельеф и блик, которые
+	# спорят с лоу-поли силуэтами Kenney. Поэтому normal_scale приглушён до
+	# 0.5 — фактура остаётся намёком, а не «фотообоями»; roughness 0.95–0.97
+	# и metallic_specular 0.08 дают мягкий матовый отклик; albedo_color тонирует
+	# карту в тёплую уютную палитру долины (трава теплее, дерево — охра, камень
+	# без холодного серо-синего фото-шума).
+	_materials["grass"] = _material(
+		Color(1.04, 1.00, 0.93), 0.97, 0.0,
+		grass_pbr[0], grass_pbr[1], 0.5, grass_pbr[2]
+	)
+	_materials["dirt"] = _material(
+		Color(1.04, 0.99, 0.94), 0.96, 0.0,
+		ground_pbr[0], ground_pbr[1], 0.5, ground_pbr[2]
+	)
 	# Тропа светлее дороги: тот же грунт с «выгоревшим» множителем.
 	_materials["path"] = _material(
-		Color(1.22, 1.16, 1.02), 0.90, 0.0, dirt_tex, dirt_normal, 1.3
+		Color(1.22, 1.15, 0.99), 0.96, 0.0,
+		ground_pbr[0], ground_pbr[1], 0.5, ground_pbr[2]
 	)
-	_materials["soil"] = _material(Color(0.62, 0.55, 0.45), 0.95, 0.0, dirt_tex, dirt_normal, 1.3)
-	_materials["wood"] = _material(Color(1.0, 1.0, 1.0), 0.90, 0.0, wood_tex, wood_normal, 1.3)
+	_materials["soil"] = _material(
+		Color(0.68, 0.57, 0.44), 0.96, 0.0,
+		ground_pbr[0], ground_pbr[1], 0.5, ground_pbr[2]
+	)
+	# Доски: швы плашек приглушены до 0.5, оттенок уходит в тёплую охру —
+	# сруб и заборы читаются «своими», а не фототекстурой сосновой доски.
+	_materials["wood"] = _material(
+		Color(1.05, 0.96, 0.84), 0.96, 0.0,
+		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
+	)
 	_materials["wood_light"] = _material(
-		Color(1.22, 1.35, 1.42), 0.90, 0.0, wood_tex, wood_normal, 1.3
+		Color(1.26, 1.18, 0.98), 0.96, 0.0,
+		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
 	)
 	_materials["wood_dark"] = _material(
-		Color(0.63, 0.65, 0.74), 0.90, 0.0, wood_tex, wood_normal, 1.3
+		Color(0.68, 0.60, 0.51), 0.96, 0.0,
+		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
 	)
 	# Белой штукатурки в долине больше нет: обе избы — бревенчатые срубы, стена-
 	# основа под брёвнами красится в wood_dark, поэтому «щели» читаются пазом.
@@ -529,23 +696,28 @@ func _setup_materials() -> void:
 	_materials["roof_green"] = _material(
 		Color(0.54, 1.08, 1.30), 0.90, 0.0, wood_tex, wood_normal
 	)
+	# Камень: рельеф сколов приглушён до 0.5, оттенок чуть тёплый — валуны и
+	# обделка тоннеля читаются лоу-поли массой, а не фотоскалой.
 	_materials["stone"] = _material(
-		Color(0.95, 0.95, 0.95), 0.92, 0.0, stone_tex, stone_normal, 1.3
+		Color(0.99, 0.96, 0.91), 0.97, 0.0,
+		stone_pbr[0], stone_pbr[1], 0.5, stone_pbr[2]
 	)
-	# Тёмный камень: тот же тайл, но с тёмным множителем — обделка тоннеля
+	# Тёмный камень: тот же набор, но с тёмным множителем — обделка тоннеля
 	# уходит в тень, а снаружи портал остаётся светлым камнем.
 	_materials["stone_dark"] = _material(
-		Color(0.46, 0.47, 0.51), 0.95, 0.0, stone_tex, stone_normal, 1.3
+		Color(0.50, 0.46, 0.42), 0.97, 0.0,
+		stone_pbr[0], stone_pbr[1], 0.5, stone_pbr[2]
 	)
-	# Природные поверхности не должны блестеть пластиком (ресерч RV There Yet:
-	# у травы, земли и дорог там матовый блик, зеркалит только вода). Roughness
-	# 0.94 почти гасит зеркальную составляющую, а metallic_specular 0.10 убирает
-	# остаточный блик даже на мокром грунте у ручья — плоскость читается
-	# «рыхлой», а не лакированной.
-	for key in ["grass", "dirt", "path", "soil"]:
+	# Природные поверхности и дерево не должны блестеть пластиком: у травы,
+	# земли, брёвен и камня мягкий матовый отклик (ресерч RV There Yet), а
+	# зеркалит в долине только вода. Roughness 0.95–0.97 почти гасит зеркальную
+	# составляющую, а metallic_specular 0.08 убирает остаточный блик даже на
+	# мокром грунте у ручья — плоскость читается «рыхлой», а не лакированной.
+	for key in ["grass", "dirt", "path", "soil", "wood", "wood_light", "wood_dark",
+			"stone", "stone_dark"]:
 		var matte: StandardMaterial3D = _materials[key]
-		matte.roughness = 0.94
-		matte.metallic_specular = 0.10
+		matte.roughness = maxf(matte.roughness, 0.95)
+		matte.metallic_specular = 0.08
 	# Трипланар по позиции вершины: у склонов холмов и берегов ручья грань
 	# смотрит вверх-вбок, и запечённые мировые UV тянули бы рисунок вдоль
 	# обрыва. Трипланар проецирует тайл по трём осям, поэтому плотность
@@ -553,7 +725,7 @@ func _setup_materials() -> void:
 	# TEX_PER_METRE: по умолчанию трипланар берёт 1 тайл на 1 м, а запечённые
 	# UV — 1 тайл на 2 м, без этого рисунок стал бы вдвое мельче.
 	# Батчи лежат в начале координат, поэтому локальные оси = мировые.
-	for key in ["grass", "dirt", "path", "stone", "stone_dark"]:
+	for key in ["grass", "dirt", "path", "soil", "stone", "stone_dark"]:
 		var triplanar: StandardMaterial3D = _materials[key]
 		triplanar.uv1_triplanar = true
 		triplanar.uv1_triplanar_sharpness = 2.0
@@ -611,9 +783,37 @@ func _load_texture(file_name: String) -> Texture2D:
 	return load(path) as Texture2D
 
 
+## PBR-триада из assets/pbr/<folder>: [Color, NormalGL, Roughness].
+## Старый тайл (fallback_albedo/fallback_normal) подставляется, если набор ещё
+## не импортирован: материал не пропадёт, а останется прежним. Roughness-карта
+## без Color не нужна, поэтому при отсутствии albedo она тоже возвращается null.
+func _load_pbr(folder: String, base_name: String,
+		fallback_albedo: Texture2D = null,
+		fallback_normal: Texture2D = null) -> Array[Texture2D]:
+	var albedo := _load_pbr_texture(folder, base_name + "_Color.jpg")
+	var normal := _load_pbr_texture(folder, base_name + "_NormalGL.jpg")
+	var roughness := _load_pbr_texture(folder, base_name + "_Roughness.jpg")
+	if albedo == null:
+		# Без albedo набор не подключён — roughness-карта к чужому тайлу не
+		# подходит, материал остаётся на прежних параметрах.
+		albedo = fallback_albedo
+		roughness = null
+	if normal == null:
+		normal = fallback_normal
+	var triad: Array[Texture2D] = [albedo, normal, roughness]
+	return triad
+
+
+func _load_pbr_texture(folder: String, file_name: String) -> Texture2D:
+	var path := "res://assets/pbr/%s/%s" % [folder, file_name]
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
 func _material(color: Color, roughness: float, metallic: float,
 		texture: Texture2D = null, normal: Texture2D = null,
-		normal_scale: float = 1.0) -> StandardMaterial3D:
+		normal_scale: float = 1.0, roughness_texture: Texture2D = null) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = roughness
@@ -626,6 +826,10 @@ func _material(color: Color, roughness: float, metallic: float,
 		material.normal_enabled = true
 		material.normal_texture = normal
 		material.normal_scale = normal_scale
+	# Roughness-карта умножается на material.roughness: рисунок гасит блик
+	# локально, а общий «матовый» уровень остаётся за числом в аргументе.
+	if roughness_texture != null:
+		material.roughness_texture = roughness_texture
 	return material
 
 
@@ -1540,6 +1744,20 @@ func _build_shed() -> void:
 	_block("wood_light", center + Vector3(-0.9, 0.25, 1.6), Vector3(0.6, 0.5, 0.6), -12.0)
 
 
+## Декор двора у сарая: пара бочек и ящик из Kenney Survival Kit (CC0).
+## Все модели делят атлас, поэтому узел один и стоит 1 draw call (см. _decor_mesh).
+## Коллайдеров нет: это мелочь у стены, как и ящики внутри сарая, — игрок
+## проходит мимо, а не спотыкается о пропс на тропе.
+func _build_yard_decor() -> void:
+	var mesh := _decor_mesh(YARD_DECOR)
+	if mesh == null:
+		return
+	var instance := MeshInstance3D.new()
+	instance.name = "YardDecor"
+	instance.mesh = mesh
+	add_child(instance)
+
+
 # ---------------------------------------------------------------------------
 # Ручей и мостик
 # ---------------------------------------------------------------------------
@@ -2243,20 +2461,243 @@ func _mountain_foot_collision() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Лес (MultiMesh: 2 draw calls на все деревья)
+# Готовые CC0-модели Kenney (.glb)
+# ---------------------------------------------------------------------------
+
+## Первый валидный MeshInstance3D из сцены .glb (у Kenney это
+## Node3D -> Node3D -> MeshInstance3D). Сцену инстанцируем, забираем меш и сразу
+## освобождаем: в долине нужен только ресурс меша, а не дерево узлов.
+func _glb_source_mesh(path: String) -> Mesh:
+	var packed := load(path) as PackedScene
+	if packed == null:
+		push_warning("Не загрузилась модель %s" % path)
+		return null
+	var instance := packed.instantiate()
+	var found := _first_mesh_instance(instance)
+	var mesh := found.mesh if found != null else null
+	instance.free()
+	return mesh
+
+
+func _first_mesh_instance(node: Node) -> MeshInstance3D:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		return node
+	for child in node.get_children():
+		var found := _first_mesh_instance(child)
+		if found != null:
+			return found
+	return null
+
+
+## Сводит все поверхности модели в одну, запекая цвет материала в вершины.
+## Зачем: у Kenney ствол и крона — разные материалы (2–3 поверхности), и
+## MultiMesh на такую модель стоил бы 2–3 draw calls вместо одного.
+## Цвет берём из albedo_color и переводим в линейное пространство: albedo_color
+## в Godot хранится в sRGB, а ARRAY_COLOR шейдер трактует как линейный (при
+## vertex_color_use_as_albedo). Без srgb_to_linear крона вышла бы бледной.
+## UV и нормали сохраняются — модель освещается так же, как в редакторе.
+## Перед линеаризацией альбедо проходит _warm_forest_foliage: бирюзовую листву
+## Kenney (#2ba6aa и родственные) уводим в тёплый лесной зелёный, а кора, камень
+## и мох остаются нетронутыми. Градиент затемнения у пятки накладывается после.
+func _glb_vertex_color_mesh(path: String) -> Mesh:
+	var cached: Mesh = _glb_meshes.get(path)
+	if cached != null:
+		return cached
+	var source := _glb_source_mesh(path)
+	if source == null:
+		return null
+	# «Прирастание» к земле: градиент затемнения считается по AABB модели —
+	# пятка ствола, куста и камня уходит в мягкую тень (см. _ground_shade).
+	var box := source.get_aabb()
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for surface in range(source.get_surface_count()):
+		var arrays := source.surface_get_arrays(surface)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals = arrays[Mesh.ARRAY_NORMAL]
+		var uvs = arrays[Mesh.ARRAY_TEX_UV]
+		var indices = arrays[Mesh.ARRAY_INDEX]
+		var material := source.surface_get_material(surface) as StandardMaterial3D
+		# Холодную бирюзовую листву Kenney уводим в тёплый лесной зелёный ещё до
+		# линеаризации: и условие, и множители заданы в sRGB, как albedo_color.
+		var albedo := material.albedo_color if material != null else Color.WHITE
+		var color := _warm_forest_foliage(albedo).srgb_to_linear()
+		var count: int = indices.size() if indices != null else verts.size()
+		for k in count:
+			var index: int = indices[k] if indices != null else k
+			if index < 0 or index >= verts.size():
+				continue
+			if normals != null and normals.size() == verts.size():
+				tool.set_normal(normals[index])
+			if uvs != null and uvs.size() == verts.size():
+				tool.set_uv(uvs[index])
+			# Цвет уже линейный (srgb_to_linear выше), поэтому затемнение —
+			# простое умножение каналов: оттенок не «уплывает» в серый.
+			var shade := _ground_shade(verts[index].y, box)
+			tool.set_color(Color(color.r * shade, color.g * shade, color.b * shade, color.a))
+			tool.add_vertex(verts[index])
+	var merged := tool.commit()
+	if merged == null:
+		return null
+	merged.surface_set_material(0, _vertex_color_material())
+	_glb_meshes[path] = merged
+	return merged
+
+
+## Сдвиг холодной листвы в тёплый лесной зелёный (см. FOLIAGE_* выше).
+## Работает в sRGB — там же, где задан albedo_color модели. Ствол, кора и камень
+## проходят условие насквозь и возвращаются без изменений, поэтому перекрасить
+## их в зелёный нельзя: у коры красный выше синего, у камня тон серый.
+## Сила правки нарастает от самой границы условия (smoothstep по превышению
+## синего над 1.3·r): тёмная хвоя, которая «чуть-чуть» холоднее, не щёлкает
+## на ровном месте, а градиент оттенков кроны остаётся плавным.
+func _warm_forest_foliage(albedo: Color) -> Color:
+	if albedo.g <= albedo.r * FOLIAGE_GREEN_RATIO:
+		return albedo
+	var excess := albedo.b - albedo.r * FOLIAGE_COLD_RATIO
+	if excess <= 0.0:
+		return albedo
+	var strength := smoothstep(0.0, 0.18, excess)
+	var warm := Color(
+		minf(albedo.r + (albedo.g - albedo.r) * FOLIAGE_RED_LIFT, 1.0),
+		minf(albedo.g * FOLIAGE_GREEN_LIFT, 1.0),
+		albedo.b * FOLIAGE_BLUE_CUT,
+		albedo.a)
+	return albedo.lerp(warm, strength)
+
+
+## Берёза из KvassModels: белый ствол с отметинами и тёплая жёлто-зелёная крона.
+## Меш уже сведён к одной поверхности, а материал с цветом вершин KvassModels
+## лежит в статическом кэше и делится с травой и цветами — поэтому rim-ободок
+## вешаем на копию, а общий ресурс не трогаем.
+func _rimmed_birch_mesh() -> Mesh:
+	var mesh := KvassModels.make_birch_tree_mesh()
+	if mesh == null:
+		return null
+	var material := mesh.surface_get_material(0) as StandardMaterial3D
+	if material != null:
+		mesh.surface_set_material(0, _with_rim(material.duplicate() as StandardMaterial3D))
+	return mesh
+
+
+## Множитель цвета по высоте вершины: нижние GROUND_SHADE_HEIGHT (14%) высоты
+## AABB затемнены до GROUND_SHADE_DARK (0.68), дальше smoothstep мягко выводит
+## на 1.0. Без этого ствол дерева, куст и валун «стоят» на лугу наклейкой —
+## с затемнением пятка читается ушедшей в грунт и в собственную тень.
+func _ground_shade(y: float, box: AABB) -> float:
+	var band := maxf(box.size.y * GROUND_SHADE_HEIGHT, 0.0001)
+	var t := clampf((y - box.position.y) / band, 0.0, 1.0)
+	return lerpf(GROUND_SHADE_DARK, 1.0, smoothstep(0.0, 1.0, t))
+
+
+## Мягкий rim-ободок единый для всей стилизованной природы (деревья, кусты,
+## камни, декор двора): силуэт отделяется от земли и неба без дополнительных
+## источников света, rim_tint 0.55 подмешивает в ободок цвет альбедо, а не
+## чистый белый. Меняем копию материала — .glb-ресурс делят другие модели.
+func _with_rim(material: StandardMaterial3D) -> StandardMaterial3D:
+	material.rim_enabled = true
+	material.rim = 0.25
+	material.rim_tint = 0.55
+	return material
+
+
+## Материал меша с запечённым цветом: рисунка нет, цвет читается из ARRAY_COLOR,
+## блик гасим как у остальной природы — крона не должна блестеть пластиком.
+func _vertex_color_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.9
+	material.metallic = 0.0
+	return _with_rim(material)
+
+
+## Декор двора одним мешем: у пропсов Kenney один атлас
+## (village/Textures/colormap.png) и одинаковый материал, поэтому бочки и ящик
+## сливаются в один ArrayMesh — 1 draw call на весь декор. Позиции считаются от
+## центра основания, поэтому каждый пропс садится ровно на terrain_height(x, z).
+func _decor_mesh(entries: Array) -> Mesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var material: Material = null
+	for entry in entries:
+		var source := _glb_source_mesh(String(entry[0]))
+		if source == null:
+			continue
+		if material == null:
+			material = source.surface_get_material(0)
+		var position: Vector3 = entry[1]
+		var basis := Basis(Vector3.UP, deg_to_rad(float(entry[2]))) \
+			.scaled(Vector3.ONE * float(entry[3]))
+		var xform := Transform3D(
+			basis, Vector3(position.x, terrain_height(position.x, position.z), position.z))
+		for surface in range(source.get_surface_count()):
+			tool.append_from(source, surface, xform)
+	if material != null:
+		# Копия с rim-ободком: бочки и ящик читаются объёмно на фоне стены
+		# сарая, а исходный материал атласа .glb остаётся нетронутым.
+		var rimmed: Material = material
+		var standard := material as StandardMaterial3D
+		if standard != null:
+			rimmed = _with_rim(standard.duplicate() as StandardMaterial3D)
+		tool.set_material(rimmed)
+	return tool.commit()
+
+
+# ---------------------------------------------------------------------------
+# Лес (MultiMesh: 3 draw calls на все деревья — ель, дуб, берёза)
 # ---------------------------------------------------------------------------
 
 func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = FOREST_SEED
 
+	# Меши — CC0-модели Kenney Nature Kit, сведённые к одной поверхности
+	# (цвет материала запечён в вершины, см. _glb_vertex_color_mesh): у Kenney
+	# ствол и крона лежат в разных материалах, и «как есть» MultiMesh стоил бы
+	# 2–3 draw calls на тип. Берёза — меш KvassModels: в наборе Kenney берёзы
+	# нет, а её белый ствол и тёплая жёлто-зелёная крона держат палитру долины.
+	var pine_mesh := _glb_vertex_color_mesh(PINE_MODEL)
+	var oak_mesh := _glb_vertex_color_mesh(OAK_MODEL)
+	var birch_mesh := _rimmed_birch_mesh()
+	# Запасной путь: если .glb ещё не импортирован (чистый клон без .godot),
+	# лес остаётся на прежних эталонных мешах KvassModels — долина без деревьев
+	# выглядела бы сломанной. Масштаб от AABB и там даёт прежние 6–8 м.
+	if pine_mesh == null:
+		pine_mesh = KvassModels.make_pine_tree_mesh()
+	if oak_mesh == null:
+		# Дуб без импорта .glb — хвойный эталон KvassModels: порода не та, но
+		# пустая треть леса хуже, чем лишний хвойный силуэт.
+		oak_mesh = KvassModels.make_pine_tree_mesh()
+	if birch_mesh == null:
+		birch_mesh = KvassModels.make_birch_tree_mesh()
+
+	var meshes: Array[Mesh] = [pine_mesh, oak_mesh, birch_mesh]
 	var pines: Array[Transform3D] = []
+	var oaks: Array[Transform3D] = []
 	var birches: Array[Transform3D] = []
 	_forest_trunks.clear()
 
-	var total := PINE_COUNT + BIRCH_COUNT
+	# Породы раздаём не броском «65% ель», а планом ровно на PINE_COUNT /
+	# OAK_COUNT / BIRCH_COUNT посадок: иначе на новом зерне лес легко уходил бы
+	# целиком в ельник, а берёзы пропадали бы с картинки. План перемешиваем тем
+	# же потоком rng (Array.shuffle() берёт глобальный RNG и ломал бы повторяемость),
+	# поэтому на глаз ели, дубы и берёзы стоят вперемешку, а не полосами.
+	var plan: Array[int] = []
+	for i in PINE_COUNT:
+		plan.append(0)
+	for i in OAK_COUNT:
+		plan.append(1)
+	for i in BIRCH_COUNT:
+		plan.append(2)
+	for i in range(plan.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: int = plan[i]
+		plan[i] = plan[j]
+		plan[j] = swap
+
+	var next := 0
 	var attempts := 0
-	while pines.size() + birches.size() < total and attempts < 12000:
+	while next < plan.size() and attempts < 20000:
 		attempts += 1
 		var angle := rng.randf() * TAU
 		var radius := lerpf(TREE_MIN_RADIUS, TREE_MAX_RADIUS, sqrt(rng.randf()))
@@ -2269,24 +2710,36 @@ func _build_forest() -> void:
 		if _tree_blocked(position):
 			continue
 
-		# Меши эталонные и уже «в масштабе»: высота ели 7.6 м, берёзы 6.7 м,
-		# основание на y = 0. Поэтому нужны yaw, общий масштаб и посадка ствола
-		# на рельеф: на склоне пятка чуть утоплена (5 см), чтобы не парить.
-		var factor := rng.randf_range(TREE_SCALE.x, TREE_SCALE.y)
-		var ground := terrain_height(position.x, position.z) - 0.05
+		# Масштаб считаем от AABB модели: у Kenney ель 1.53 м, лиственное 1.33 м,
+		# поэтому фиксированный множитель дал бы карликовый лес. Целевая высота
+		# TREE_HEIGHT — как у прежних составных деревьев.
+		var species: int = plan[next]
+		next += 1
+		var mesh: Mesh = meshes[species]
+		if mesh == null:
+			continue
+		var box := mesh.get_aabb()
+		var factor := rng.randf_range(TREE_HEIGHT.x, TREE_HEIGHT.y) / maxf(box.size.y, 0.001)
+		# Основание ствола — ровно на terrain_height: у мешей AABB начинается с
+		# y = 0, но offset вычитаем на случай, если модель «утоплена» в начале
+		# координат: тогда пятка всё равно сядет на рельеф.
+		var ground := terrain_height(position.x, position.z) - box.position.y * factor
 		var transform := Transform3D(
 			Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * factor),
 			Vector3(position.x, ground, position.z))
 		_forest_trunks.append(Vector2(position.x, position.z))
-		if rng.randf() < 0.65:
+		if species == 0:
 			pines.append(transform)
+		elif species == 1:
+			oaks.append(transform)
 		else:
 			birches.append(transform)
 
 	# Тень включена: у каждой модели одна поверхность, то есть теневой проход
 	# стоит ровно +1 draw call на тип (раньше на это уходило четыре).
-	_add_multimesh(KvassModels.make_pine_tree_mesh(), pines, "Pines")
-	_add_multimesh(KvassModels.make_birch_tree_mesh(), birches, "Birches")
+	_add_multimesh(pine_mesh, pines, "Pines")
+	_add_multimesh(oak_mesh, oaks, "Oaks")
+	_add_multimesh(birch_mesh, birches, "Birches")
 
 
 func _tree_blocked(position: Vector3) -> bool:
@@ -2308,16 +2761,25 @@ func _tree_blocked(position: Vector3) -> bool:
 ## Собирает один MultiMeshInstance3D: все инстансы делят один меш и один материал,
 ## то есть это ровно 1 draw call на тип. parent — куда крепить (по умолчанию сюда),
 ## cast_shadow=false — для травы/цветов, чтобы не платить за их теневой проход.
+## colors — необязательный per-instance цвет (use_colors): без него буфер
+## инстансов остаётся прежним, а с ним каждая травинка получает свой оттенок.
 func _add_multimesh(mesh: Mesh, transforms: Array[Transform3D], node_name: String,
-		parent: Node = null, cast_shadow := true) -> MultiMeshInstance3D:
+		parent: Node = null, cast_shadow := true,
+		colors: PackedColorArray = PackedColorArray()) -> MultiMeshInstance3D:
 	if transforms.is_empty():
 		return null
+	var use_colors := not colors.is_empty()
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	# use_colors обязан стоять до instance_count: иначе буфер инстансов
+	# выделится без канала цвета и set_instance_color некуда писать.
+	multimesh.use_colors = use_colors
 	multimesh.mesh = mesh
 	multimesh.instance_count = transforms.size()
 	for i in range(transforms.size()):
 		multimesh.set_instance_transform(i, transforms[i])
+		if use_colors:
+			multimesh.set_instance_color(i, colors[i % colors.size()])
 	var instance := MultiMeshInstance3D.new()
 	instance.name = node_name
 	instance.multimesh = multimesh
@@ -2445,8 +2907,25 @@ func _build_vegetation() -> void:
 	# MultiMesh (1 поверхность = 1 draw call), а не копия на каждый пучок.
 	var grass_mesh := KvassModels.make_grass_tuft_mesh()
 	var flower_mesh := KvassModels.make_flower_tuft_mesh()
-	var bush_mesh := KvassModels.make_bush_mesh()
-	var rock_mesh := KvassModels.make_rock_mesh()
+	# Кусты и камни — CC0-модели Kenney Nature Kit, сведённые к одной поверхности
+	# (цвет материала запечён в вершины, см. _glb_vertex_color_mesh): 1 MultiMesh
+	# = 1 draw call на тип, как у леса.
+	var bush_mesh := _glb_vertex_color_mesh(BUSH_MODEL)
+	var rock_mesh := _glb_vertex_color_mesh(ROCK_MODEL)
+	var stone_mesh := _glb_vertex_color_mesh(STONE_MODEL)
+	# Запасной путь: если .glb ещё не импортирован (чистый клон без .godot),
+	# остаются прежние процедурные меши KvassModels — долина без кустов и камней
+	# выглядела бы сломанной.
+	if bush_mesh == null:
+		bush_mesh = KvassModels.make_bush_mesh()
+	if rock_mesh == null:
+		rock_mesh = KvassModels.make_rock_mesh()
+	if stone_mesh == null:
+		stone_mesh = rock_mesh
+	# Ссылки для _instance_transform: масштаб кустов и камней считается от AABB.
+	_bush_mesh = bush_mesh
+	_rock_mesh = rock_mesh
+	_stone_mesh = stone_mesh
 
 	# Отдельная ветка внутри ValleyBuilder: лесные MultiMesh остаются прямыми
 	# детьми строителя (на них смотрят тесты Шага 2), а мелочь живёт своей группой.
@@ -2458,14 +2937,23 @@ func _build_vegetation() -> void:
 	# вызовов и повторяются от запуска к запуску.
 	# Трава и цветы тени не отбрасывают: на HD 8670M это лишний проход геометрии
 	# ради пары пикселей. Кусты и валуны — крупные, им тень положена.
-	_add_multimesh(grass_mesh, _grass_transforms(_vegetation_rng(1)),
-		"GrassTufts", holder, false)
+	# Трава: у каждого пучка свой лёгкий сдвиг оттенка (use_colors), а общий
+	# ShaderMaterial качает верх травинок на ветру — поле перестаёт быть
+	# однотонным «ковром» из одинаковых кустиков.
+	var grass_transforms := _grass_transforms(_vegetation_rng(1))
+	var grass_colors := _grass_instance_colors(_vegetation_rng(6), grass_transforms.size())
+	var grass_tufts := _add_multimesh(grass_mesh, grass_transforms,
+		"GrassTufts", holder, false, grass_colors)
+	if grass_tufts != null:
+		grass_tufts.material_override = _grass_shader_material()
 	_add_multimesh(flower_mesh, _flower_transforms(_vegetation_rng(2)),
 		"WildFlowers", holder, false)
 	_add_multimesh(bush_mesh, _bush_transforms(_vegetation_rng(3)),
 		"Bushes", holder, true)
 	_add_multimesh(rock_mesh, _rock_transforms(_vegetation_rng(4)),
 		"RiverRocks", holder, true)
+	_add_multimesh(stone_mesh, _boulder_transforms(_vegetation_rng(5)),
+		"MountainBoulders", holder, true)
 
 
 func _vegetation_rng(salt: int) -> RandomNumberGenerator:
@@ -2489,6 +2977,34 @@ func _grass_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
 	return transforms
 
 
+## Per-instance оттенок травы (MultiMesh.use_colors): общая яркость 0.86–1.14,
+## а красный/синий каналы слегка расходятся — один пучок теплее, соседний
+## холоднее. Множитель умножается на цвет вершин травинки в GRASS_SHADER,
+## поэтому градиент root→tip сохраняется.
+func _grass_instance_colors(rng: RandomNumberGenerator, count: int) -> PackedColorArray:
+	var colors := PackedColorArray()
+	colors.resize(count)
+	for i in count:
+		var value := rng.randf_range(0.86, 1.14)
+		var warm := rng.randf_range(-0.06, 0.06)
+		colors[i] = Color(
+			clampf(value + warm, 0.80, 1.20),
+			clampf(value, 0.80, 1.20),
+			clampf(value - warm, 0.80, 1.20))
+	return colors
+
+
+## Материал травы: тот же матовый отклик, что у остальной природы, плюс
+## лёгкое качание на ветру (см. GRASS_SHADER). Один ShaderMaterial на все
+## 3000 пучков — это по-прежнему 1 draw call.
+func _grass_shader_material() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = GRASS_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
+
+
 ## Цветы — группками по 4–7 вокруг якоря, чтобы читались как куртинки, а не как
 ## равномерный «ковёр».
 func _flower_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
@@ -2506,15 +3022,22 @@ func _flower_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
 
 func _bush_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
 	# spacing 1.0 м — кустики стоят «плечом к плечу», но не растут друг из друга.
-	return _scatter(rng, BUSH_AREAS, BUSH_SCALE,
-		Callable(self, "_bush_blocked"), 1.0)
+	# Меш передаём, чтобы масштаб считался от AABB модели под высоту BUSH_HEIGHT.
+	return _scatter(rng, BUSH_AREAS, BUSH_HEIGHT,
+		Callable(self, "_bush_blocked"), 1.0, 0.0, _bush_mesh)
 
 
 func _rock_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
-	var transforms := _scatter(rng, ROCK_AREAS, ROCK_SCALE,
-		Callable(self, "_rock_blocked"), 0.0, 0.16)
-	# Валуны у подножия гор: кольцом 26–46 м от центра долины (раньше там стояли
-	# отдельные блоки-камни — теперь вся мелочь идёт одним MultiMesh).
+	# sink 0.04 м: валун на склоне не должен висеть на одном ребре — пятка
+	# слегка уходит в грунт, как у настоящего камня, вросшего в землю.
+	return _scatter(rng, ROCK_AREAS, ROCK_HEIGHT,
+		Callable(self, "_rock_blocked"), 0.0, 0.16, _rock_mesh, 0.04)
+
+
+## Валуны у подножия гор: кольцом 26–46 м от центра долины (раньше там стояли
+## отдельные блоки-камни — теперь вся мелочь идёт своими MultiMesh).
+func _boulder_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
+	var transforms: Array[Transform3D] = []
 	var made := 0
 	var attempts := 0
 	while made < 8 and attempts < 240:
@@ -2524,7 +3047,8 @@ func _rock_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
 		var point := Vector2(cos(angle) * radius, sin(angle) * radius)
 		if _rock_blocked(point):
 			continue
-		transforms.append(_instance_transform(rng, point, ROCK_SCALE, 0.16))
+		transforms.append(_instance_transform(
+			rng, point, ROCK_HEIGHT, 0.16, _stone_mesh, 0.06))
 		made += 1
 	return transforms
 
@@ -2532,8 +3056,11 @@ func _rock_transforms(rng: RandomNumberGenerator) -> Array[Transform3D]:
 ## Раскидывает инстансы по площадкам вида [центр, размер, сколько] (GRASS_AREAS).
 ## blocked — отбраковка точки; spacing > 0 держит минимальную дистанцию между
 ## соседями; tilt_max — лёгкий случайный наклон (камни лежат, а не стоят).
+## mesh != null — масштаб считается от AABB модели (scale_range = целевая высота),
+## sink — насколько заглубить основание в грунт.
 func _scatter(rng: RandomNumberGenerator, areas: Array, scale_range: Vector2,
-		blocked: Callable, spacing := 0.0, tilt_max := 0.0) -> Array[Transform3D]:
+		blocked: Callable, spacing := 0.0, tilt_max := 0.0,
+		mesh: Mesh = null, sink := 0.0) -> Array[Transform3D]:
 	var transforms: Array[Transform3D] = []
 	var placed: Array[Vector2] = []
 	for area in areas:
@@ -2553,7 +3080,8 @@ func _scatter(rng: RandomNumberGenerator, areas: Array, scale_range: Vector2,
 			if spacing > 0.0 and _too_close(placed, point, spacing):
 				continue
 			placed.append(point)
-			transforms.append(_instance_transform(rng, point, scale_range, tilt_max))
+			transforms.append(_instance_transform(
+				rng, point, scale_range, tilt_max, mesh, sink))
 			made += 1
 	return transforms
 
@@ -2584,16 +3112,30 @@ func _scatter_disk(rng: RandomNumberGenerator, count: int, radius: float,
 
 ## Случайный yaw + масштаб (и лёгкий наклон), основание — на рельефе: трава,
 ## цветы, кусты и валуны стоят на terrain_height, а не на плоскости y = 0.
+## Если передан mesh, scale_range трактуется как целевая ВЫСОТА инстанса, а
+## множитель считается от AABB модели (у Kenney куст 0.36 м, валун 0.26 м —
+## фиксированный множитель дал бы карликов). Заодно вычитается box.position.y,
+## чтобы пятка модели легла ровно на грунт, и sink — небольшое заглубление,
+## чтобы валун на склоне не висел на одном ребре.
 func _instance_transform(rng: RandomNumberGenerator, point: Vector2,
-		scale_range: Vector2, tilt_max := 0.0) -> Transform3D:
+		scale_range: Vector2, tilt_max := 0.0, mesh: Mesh = null,
+		sink := 0.0) -> Transform3D:
 	var factor := rng.randf_range(scale_range.x, scale_range.y)
-	var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(
-		factor, factor * rng.randf_range(0.85, 1.15), factor))
+	var basis := Basis(Vector3.UP, rng.randf() * TAU)
+	var base_y := 0.0
+	if mesh != null:
+		var box := mesh.get_aabb()
+		factor /= maxf(box.size.y, 0.001)
+		base_y = box.position.y * factor
+		basis = basis.scaled(Vector3.ONE * factor)
+	else:
+		basis = basis.scaled(Vector3(
+			factor, factor * rng.randf_range(0.85, 1.15), factor))
 	if tilt_max > 0.0:
 		basis = basis * Basis.from_euler(Vector3(
 			rng.randf_range(-tilt_max, tilt_max), 0.0,
 			rng.randf_range(-tilt_max, tilt_max)))
-	var ground := terrain_height(point.x, point.y)
+	var ground := terrain_height(point.x, point.y) - base_y - sink
 	return Transform3D(basis, Vector3(point.x, ground, point.y))
 
 

@@ -1,0 +1,212 @@
+extends SceneTree
+## Headless-тесты пикапа: погрузка в кузов, счётчик, выгрузка и оптовый рейс
+## в лавку. Запуск:
+##   godot --headless --path <project> --script res://tests/test_pickup.gd
+## Код возврата 0 — все проверки прошли, 1 — есть падения.
+##
+## Как и остальные тесты, автолоады ищем через /root: в режиме `--script`
+## глобальные имена компилируются позже этого файла.
+
+const VALLEY_PATH := "res://world/valley/valley.tscn"
+
+var _world: Node
+var _bus: Node
+var _valley: Node
+var _player: Node
+var _carry: Node
+var _truck: Node
+
+var _failures := 0
+var _checks := 0
+
+
+func _init() -> void:
+	await process_frame
+
+	print("=== Empire of Kvass :: pickup truck tests ===")
+	_world = root.get_node_or_null("WorldState")
+	_bus = root.get_node_or_null("EventBus")
+	if _world == null or _bus == null:
+		printerr("RESULT: FAIL (автолоады WorldState/EventBus не найдены)")
+		quit(1)
+		return
+
+	var packed: PackedScene = load(VALLEY_PATH)
+	if packed == null:
+		printerr("RESULT: FAIL (не загрузилась %s)" % VALLEY_PATH)
+		quit(1)
+		return
+	_valley = packed.instantiate()
+	if _valley == null:
+		printerr("RESULT: FAIL (valley.tscn не инстанцируется)")
+		quit(1)
+		return
+	root.add_child(_valley)
+	await process_frame
+	await process_frame
+
+	_player = _valley.get_node_or_null("Player")
+	_carry = _player.get_node_or_null("CarryComponent") if _player != null else null
+	_truck = _valley.get_node_or_null("Stations/PickupTruck")
+
+	_test_present()
+	_test_loading()
+	_test_unloading()
+	_test_wholesale()
+	_test_shop_counter()
+
+	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
+	if _failures == 0:
+		print("RESULT: PASS")
+		quit(0)
+	else:
+		printerr("RESULT: FAIL")
+		quit(1)
+
+
+func _test_present() -> void:
+	print("\n[Пикап на месте]")
+	_check(_truck != null, "в долине появился Stations/PickupTruck")
+	if _truck == null:
+		return
+	_check(_truck is StaticBody3D, "пикап — StaticBody3D (ловится лучом игрока)")
+	_check(_truck.is_in_group("interactable"), "пикап в группе interactable")
+	_check(_truck.get_node_or_null("Collision") is CollisionShape3D, "у пикапа есть коллайдер")
+	_check(_truck.get_node_or_null("Body") is MultiMeshInstance3D, "кузов собран одним MultiMesh")
+	_check(_truck.get_node_or_null("CargoCounter") is Label3D, "на борту есть Label3D-счётчик")
+	_check_eq(int(_truck.call("cargo_total")), 0, "кузов пуст на старте")
+	_check(String(_truck.call("get_alt_prompt", _player)).is_empty(),
+		"у пустого пикапа нет [R]-подсказки")
+	_check(String(_truck.call("get_prompt", _player)).contains("[E]"),
+		"пикап даёт [E]-подсказку")
+
+
+func _test_loading() -> void:
+	print("\n[Погрузка в кузов]")
+	_world.reset_new_game()
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 6})
+	_world.apply_intent({"action": "add_item", "item_id": "forest_berries", "qty": 2})
+
+	_check(String(_truck.call("get_prompt", _player)).contains("Погрузить"),
+		"подсказка предлагает погрузить товар из инвентаря")
+
+	var loads := 0
+	while loads < 6 and bool(_truck.call("load_from_player", _player)):
+		loads += 1
+	_check_eq(loads, 6, "погружено 6 бутылок (по одной за [E])")
+	_check_eq(int(_truck.call("cargo_total")), 6, "в кузове 6 единиц")
+	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 0,
+		"бутылки ушли из инвентаря в кузов")
+	_check(String(_truck.call("get_prompt", _player)).contains("6/24"),
+		"подсказка показывает счётчик кузова 6/24")
+	_check(String(_truck.get_node("CargoCounter").text).contains("6/24"),
+		"Label3D на борту показывает 6/24")
+
+	# Лесные дары тоже грузятся: [Shift+E] заберёт все ягоды разом.
+	var moved := int(_truck.call("load_all_from_player", _player))
+	_check_eq(moved, 2, "Shift+E погрузил все ягоды разом")
+	_check_eq(int(_truck.call("cargo_total")), 8, "в кузове 8 единиц")
+	_check_eq(int(_world.get_item_count("forest_berries")), 0,
+		"ягоды ушли из инвентаря в кузов")
+
+
+func _test_unloading() -> void:
+	print("\n[Выгрузка обратно]")
+	var before := int(_truck.call("cargo_total"))
+	var unloaded := int(_truck.call("unload_all", _player))
+	_check_eq(unloaded, before, "выгружено столько же, сколько лежало")
+	_check_eq(int(_truck.call("cargo_total")), 0, "после выгрузки кузов пуст")
+	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 6,
+		"бутылки вернулись в инвентарь")
+	_check_eq(int(_world.get_item_count("forest_berries")), 2,
+		"ягоды вернулись в инвентарь")
+
+
+func _test_wholesale() -> void:
+	print("\n[Рейс в лавку: опт]")
+	_world.reset_new_game()
+	# Пять бутылок — ещё не опт: надбавки быть не должно.
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 5})
+	_truck.call("load_all_from_player", _player)
+	var money_before := int(_world.money)
+	var report: Dictionary = _truck.call("deliver_to_shop")
+	_check(bool(report.get("ok", false)), "рейс с 5 бутылками состоялся")
+	_check_eq(int(report.get("bonus", -1)), 0, "5 бутылок — без оптовой надбавки")
+	_check_eq(int(_world.money) - money_before, int(report.get("total", 0)),
+		"деньги пришли ровно на сумму рейса")
+	_check_eq(int(_truck.call("cargo_total")), 0, "кузов опустел после рейса")
+
+	# Шесть бутылок — порог опта: +10% ко всей сумме.
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 6})
+	_truck.call("load_all_from_player", _player)
+	money_before = int(_world.money)
+	report = _truck.call("deliver_to_shop")
+	_check(bool(report.get("ok", false)), "рейс с 6 бутылками состоялся")
+	_check(int(report.get("bonus", 0)) > 0, "6 бутылок дают оптовую надбавку")
+	_check_eq(int(report.get("total", 0)),
+		int(report.get("base_total", 0)) + int(report.get("bonus", 0)),
+		"итог рейса = база + оптовая надбавка")
+	_check_eq(int(_world.money) - money_before, int(report.get("total", 0)),
+		"деньги пришли ровно на сумму опта")
+	_check(int(report.get("bottles", 0)) >= 6, "рейс помнит, что бутылок было ≥ 6")
+
+	# Рейс тратит игровое время, а не происходит «бесплатно».
+	_world.time_of_day = 0.5
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 6})
+	_truck.call("load_all_from_player", _player)
+	_truck.call("deliver_to_shop")
+	_check(float(_world.time_of_day) > 0.5, "рейс сдвинул часы вперёд")
+
+	# Пустой кузов везти некуда.
+	var empty_report: Dictionary = _truck.call("deliver_to_shop")
+	_check(not bool(empty_report.get("ok", true)), "пустой кузов не отправляется в рейс")
+
+
+func _test_shop_counter() -> void:
+	print("\n[[R] у прилавка лавки]")
+	var shop := _valley.get_node_or_null("Stations/Shop")
+	_check(shop != null, "лавка на месте")
+	if shop == null:
+		return
+
+	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
+		"у пустого пикапа лавка не предлагает принять груз")
+
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 3})
+	_truck.call("load_all_from_player", _player)
+	var prompt := String(shop.call("get_alt_prompt", _player))
+	_check(prompt.contains("[R]") and prompt.contains("пикап"),
+		"[R] у прилавка предлагает принять груз с пикапа: '%s'" % prompt)
+
+	var money_before := int(_world.money)
+	shop.call("alt_interact", _player)
+	_check(int(_world.money) > money_before, "сдача груза у лавки принесла деньги")
+	_check_eq(int(_truck.call("cargo_total")), 0, "после сдачи кузов пуст")
+	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
+		"пустой кузов больше не предлагается у прилавка")
+
+	_world.reset_new_game()
+
+
+# ---------------------------------------------------------------------------
+# Хелперы
+# ---------------------------------------------------------------------------
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if condition:
+		print("  [PASS] %s" % message)
+	else:
+		_failures += 1
+		printerr("  [FAIL] %s" % message)
+
+
+func _check_eq(actual: Variant, expected: Variant, message: String) -> void:
+	_checks += 1
+	if actual == expected:
+		print("  [PASS] %s" % message)
+	else:
+		_failures += 1
+		printerr("  [FAIL] %s (ожидалось: %s, получено: %s)" % [
+			message, str(expected), str(actual),
+		])
