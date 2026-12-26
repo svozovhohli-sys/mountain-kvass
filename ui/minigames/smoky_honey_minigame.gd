@@ -41,6 +41,11 @@ func auto_result() -> Dictionary:
 	return {"value": "ok", "quality": 0.8}
 
 
+## Тайминговая игра: в headless не открывается, сразу берётся auto_result().
+func skip_in_headless() -> bool:
+	return true
+
+
 func _build_content(content: VBoxContainer) -> void:
 	_canvas = _make_canvas(CANVAS_SIZE)
 	_canvas.draw.connect(_on_hive_draw)

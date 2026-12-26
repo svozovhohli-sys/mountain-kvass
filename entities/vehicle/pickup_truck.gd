@@ -55,6 +55,10 @@ const CARGO_SCALE := Vector3(0.30, 0.30, 0.30)
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 const ShopUiScript := preload("res://ui/shop_ui.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
+const PackingDozenScript := preload("res://ui/minigames/packing_dozen_minigame.gd")
+const MINIGAME_LAYER_GROUP := "minigame_layer"
+## Качество «Дюжины» в headless (как auto_result мини-игры).
+const PACKING_AUTO_QUALITY := 0.8
 
 ## Единицы груза в порядке погрузки. Дубликаты — это и есть «стопка».
 var items: Array[String] = []
@@ -62,6 +66,7 @@ var items: Array[String] = []
 var _cargo_multimesh: MultiMesh
 var _cargo_instance: MultiMeshInstance3D
 var _counter: Label3D
+var _packing: MinigameBase = null
 
 
 func _ready() -> void:
@@ -316,7 +321,7 @@ func get_prompt(player: Node) -> String:
 			_item_name(inventory_item), count,
 		]
 	if not items.is_empty():
-		return "[E] В кузове: %s (%s)" % [cargo_summary(), count]
+		return "[E] В кузове: %s (%s)   [Ctrl+E] сборка «Дюжина»" % [cargo_summary(), count]
 	return "[E] Кузов пуст — принесите квас или лесные дары"
 
 
@@ -333,10 +338,57 @@ func get_alt_prompt(_player: Node) -> String:
 
 
 func interact(player: Node) -> void:
+	# Ctrl+E — сборка ящика «Дюжина» (мини-игра, без расхода товара из кузова).
+	if Input.is_key_pressed(KEY_CTRL):
+		_open_packing()
+		return
 	if Input.is_key_pressed(KEY_SHIFT):
 		load_all_from_player(player)
 		return
 	load_from_player(player)
+
+
+## Мини-игра «Дюжина»: тост по качеству. Открывается по [Ctrl+E], пока кузов не
+## занят другой сборкой. В headless — сразу результат по умолчанию.
+func _open_packing() -> void:
+	if _packing != null:
+		return
+	if MinigameBase.is_headless():
+		_on_packing_finished({"quality": PACKING_AUTO_QUALITY})
+		return
+	var game := PackingDozenScript.new() as MinigameBase
+	if game == null:
+		return
+	game.name = "PickupPackingDozen"
+	game.finished.connect(_on_packing_finished)
+	game.cancelled.connect(_on_packing_cancelled)
+	_packing = game
+
+	var layer := get_tree().get_first_node_in_group(MINIGAME_LAYER_GROUP)
+	if layer != null:
+		layer.add_child(game)
+	else:
+		get_tree().root.add_child(game)
+	game.open({"title": "Сборка ящика «Дюжина»"})
+
+
+func _on_packing_finished(result: Dictionary = {}) -> void:
+	var quality := float(result.get("quality", PACKING_AUTO_QUALITY))
+	EventBus.notification.emit(
+		"Ящик «Дюжина» собран: аккуратность %d%%" % int(round(quality * 100.0))
+	)
+	_release_packing()
+
+
+func _on_packing_cancelled(_result: Variant = {}) -> void:
+	_release_packing()
+
+
+func _release_packing() -> void:
+	if _packing != null:
+		if is_instance_valid(_packing):
+			_packing.queue_free()
+		_packing = null
 
 
 func alt_interact(player: Node) -> void:

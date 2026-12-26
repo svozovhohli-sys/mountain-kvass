@@ -16,6 +16,7 @@ extends StationInteractable
 ## Горячее сусло в бочку не льётся: закваска сварится (см. BoilerStation).
 
 const FermentingScript := preload("res://ui/minigames/fermenting_minigame.gd")
+const SmokyHoneyScript := preload("res://ui/minigames/smoky_honey_minigame.gd")
 
 const WORT := "wort_bucket"
 const YEAST := "yeast"
@@ -43,6 +44,12 @@ const FERMENT_NAMES := {
 	"over": "перекисший",
 }
 
+## Дымок для сот (пасека): [Shift+E] вместо брожения. Мягкий бонус — только
+## WorldState.batch_quality["smoke"]; партию и цену он не меняет.
+const SMOKE_KEY := "smoke"
+
+var _smoky_session := false
+
 
 func _ready() -> void:
 	super._ready()
@@ -57,7 +64,13 @@ func get_prompt(player: Node) -> String:
 		return "[E] Нужно ведро сусла"
 	if WorldState.get_item_count(YEAST) < 1:
 		return "[E] Нужна закваска (дрожжи)"
-	return "[E] Заложить партию: %d порций кваса" % OUTPUT_QTY
+	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % OUTPUT_QTY
+
+
+## [Shift+E] — дымок для сот, [E] — обычная закладка партии.
+func interact(player: Node) -> void:
+	_smoky_session = Input.is_key_pressed(KEY_SHIFT)
+	super.interact(player)
 
 
 ## [R] — выбрать сорт следующей партии (показываем тот, на который переключимся).
@@ -77,6 +90,8 @@ func alt_interact(_player: Node) -> void:
 
 
 func _build_minigame(player: Node) -> MinigameBase:
+	if _smoky_session:
+		return SmokyHoneyScript.new()
 	if is_wort_hot():
 		EventBus.notification.emit(
 			"Сусло %.0f °C: дрожжи сварятся — остудите до 22–28 °C в котле" % wort_temp()
@@ -93,13 +108,27 @@ func _build_minigame(player: Node) -> MinigameBase:
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
+	if _smoky_session:
+		return ctx
 	ctx["title"] = "Брожение в бочке"
 	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%%. Перелив — квас перекиснет. Партия — %d порций (полный ящик)." % OUTPUT_QTY
 	return ctx
 
 
 func _apply_minigame_result(result: Dictionary) -> void:
+	if _smoky_session:
+		_apply_smoke(float(result.get("quality", 1.0)))
+		return
 	ferment(String(result.get("value", "optimal")))
+
+
+## Дымок: качество 0.5..1.0 сохраняем в партии и показываем тост. Штраф за
+## промахи уже учтён в самой мини-игре; на цену партии пока не влияет.
+func _apply_smoke(quality: float) -> void:
+	WorldState.batch_quality[SMOKE_KEY] = quality
+	EventBus.notification.emit(
+		"Дымок: соты спокойны, аккуратность %d%%" % int(round(quality * 100.0))
+	)
 
 
 func ferment(quality: String) -> bool:

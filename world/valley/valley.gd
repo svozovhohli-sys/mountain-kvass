@@ -43,6 +43,10 @@ const WellScript := preload("res://world/landmarks/well_interactable.gd")
 const MailboxScript := preload("res://world/landmarks/mailbox_interactable.gd")
 ## Координаты совпадают с моделью ящика в ValleyBuilder (x=8.9, z=ROAD_Z-3.5).
 const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
+## Завал на лесопилке (Акт II): узел без модели, поэтому позиция — своя, на
+## опушке за ручьём.
+const SawmillRubbleScript := preload("res://world/landmarks/sawmill_rubble_interactable.gd")
+const SAWMILL_RUBBLE_POSITION := Vector3(-14.0, 0.0, 30.0)
 ## Визуальная навигация обучения: ромб над целью и пунктир по полу. Грузим
 ## скрипт явным preload, как и остальные узлы, создаваемые здесь.
 const QuestGuideScript := preload("res://world/valley/quest_guide.gd")
@@ -217,6 +221,7 @@ func _ready() -> void:
 	_ensure_valley_life()
 	_ensure_well()
 	_ensure_mailbox()
+	_ensure_sawmill_rubble()
 	_ensure_quest_guide()
 	_ensure_stream_life()
 	_ensure_valley_audio()
@@ -338,6 +343,19 @@ func _ensure_mailbox() -> void:
 		holder = self
 	holder.add_child(mailbox)
 	mailbox.global_position = MAILBOX_POSITION
+
+
+## Завал на лесопилке: мини-игра «Завал» по [E]. Идемпотентен, как и ящик.
+func _ensure_sawmill_rubble() -> void:
+	if get_tree().get_first_node_in_group(SawmillRubbleScript.RUBBLE_GROUP) != null:
+		return
+	var rubble := SawmillRubbleScript.new()
+	rubble.name = "SawmillRubble"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(rubble)
+	rubble.global_position = SAWMILL_RUBBLE_POSITION
 
 
 # ---------------------------------------------------------------------------
