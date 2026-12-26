@@ -65,6 +65,9 @@ Icon?
 *.user
 *.userprefs
 
+# Playtest artifacts (TestDriver autoload)
+screenshots/
+
 # Logs / temp files
 *.log
 logs/

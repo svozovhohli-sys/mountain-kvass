@@ -66,6 +66,9 @@ const FLAG_ACT4_DONE := "act4_done"
 const FLAG_ROADSIDE_SHOP_OPEN := "roadside_shop_open"
 const FLAG_CREDITOR_VISIT_DONE := "creditor_visit_done"
 const FLAG_ACT5_DONE := "act5_done"
+## Удалённый рынок у дальнего края долины: открывается вместе с Актом IV
+## (см. advance_act_if_ready). Сдача там — только с пикапом рядом.
+const FLAG_REMOTE_MARKET_OPEN := "remote_market_open"
 ## Открывает секретную концовку «school» (см. is_school_ending_unlocked()).
 const FLAG_SCHOOL_UNLOCKED := "school_unlocked"
 
@@ -290,8 +293,17 @@ func advance_act_if_ready() -> void:
 		if _flag(flag) or not _flag(String(advance["requires"])):
 			continue
 		if paid < int(advance["paid"]):
-			return
+			break
 		WorldState.quest_flags[flag] = true
+	# Рынок открывается с Актом IV; флаг ставим отдельно, чтобы он не терялся
+	# при остановке цикла выше.
+	if _flag(FLAG_ACT3_DONE):
+		WorldState.quest_flags[FLAG_REMOTE_MARKET_OPEN] = true
+
+
+## Удалённый рынок открыт: флаг ИЛИ уже закрытый Акт IV (страховка для старых сейвов).
+func is_remote_market_open() -> bool:
+	return _flag(FLAG_REMOTE_MARKET_OPEN) or _flag(FLAG_ACT3_DONE)
 
 
 ## Секретная концовка «school»: закрыты квесты троицы и собраны основные станки

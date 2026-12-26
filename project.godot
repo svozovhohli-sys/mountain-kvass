@@ -29,6 +29,7 @@ WorldState="*res://core/world_state.gd"
 Story="*res://core/story.gd"
 SaveManager="*res://core/save_manager.gd"
 GraphicsSettings="*res://core/graphics_settings.gd"
+TestDriver="*res://core/test_driver.gd"
 
 [display]
 

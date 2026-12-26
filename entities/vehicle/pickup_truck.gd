@@ -42,6 +42,17 @@ const WHOLESALE_BONUS := 0.10
 ## (DAY_LENGTH_SECONDS = 1080 с на 24 ч).
 const TRIP_MINUTES := 25.0
 
+## Удалённый рынок (Акт IV): платит надбавку ко всей сумме рейса, но дальше
+## лавки, поэтому рейс занимает больше времени. Сдача — только с пикапом у
+## станции (RemoteMarketInteractable, группа REMOTE_MARKET_GROUP), пешком нельзя.
+## Группа — строка, а не preload скрипта рынка: иначе будет цикл скриптов.
+const MARKET_BONUS := 0.20
+const MARKET_TRIP_MINUTES := 40.0
+const MARKET_RANGE := 6.0
+const REMOTE_MARKET_GROUP := "remote_market"
+## Накопленная выручка рынка: в quest_flags, значит, сохраняется вместе с флагами.
+const MARKET_REVENUE_FLAG := "market_revenue"
+
 ## id для ручного ящика (тяжёлый контейнер из CarryCrate). Из рук его не берём:
 ## объект мира вернулся бы на землю и получил бы «двойника» в кузове.
 const CRATE_ID := "kvass_crate"
@@ -150,6 +161,17 @@ const MINIGAME_LAYER_GROUP := "minigame_layer"
 ## Качество «Дюжины» в headless (как auto_result мини-игры).
 const PACKING_AUTO_QUALITY := 0.8
 
+# --- Звук (процедурный, см. pickup_sound.gd) ---
+const PickupSoundScript := preload("res://entities/vehicle/pickup_sound.gd")
+## Дверь водителя и кузов — точки звука в локальных координатах машины.
+const DOOR_SOUND_POS := Vector3(-0.9, 1.0, -0.4)
+const CARGO_SOUND_POS := Vector3(0.0, 1.2, 1.2)
+## Резкое торможение: падение |скорости| быстрее этого (м/с²) — скрип тормоза.
+const BRAKE_SQUEAL_DECEL := 8.0
+const BRAKE_SQUEAL_MIN_SPEED := 2.5
+## Дорожная полоса у лавки (как TERRAIN_FLAT_ROAD в ValleyBuilder): x0, z0, x1, z1.
+const ROAD_RECT := Vector4(-86.0, 52.0, 86.0, 69.0)
+
 ## Единицы груза в порядке погрузки. Дубликаты — это и есть «стопка».
 var items: Array[String] = []
 
@@ -157,6 +179,8 @@ var _cargo_multimesh: MultiMesh
 var _cargo_instance: MultiMeshInstance3D
 var _counter: Label3D
 var _packing: MinigameBase = null
+## Звук пикапа (двигатель, качение, тормоз, дверь, погрузка). Узел создаётся в _ready.
+var _sound: Node3D = null
 
 # --- Вождение ---
 ## Кто за рулём (Player). null — машина стоит, погрузка/рейс как раньше.
@@ -195,6 +219,9 @@ func _ready() -> void:
 	_build_drive_camera()
 	_build_cargo_layer()
 	_build_collider()
+	_sound = PickupSoundScript.new()
+	_sound.name = "Sound"
+	add_child(_sound)
 	for node_name in ["Body", "Glass", "CabinRounds", "CargoCounter", "CargoVisual", "SteeringWheel"]:
 		var node := get_node_or_null(NodePath(node_name)) as Node3D
 		if node != null:
@@ -236,6 +263,8 @@ func try_enter(player: Node) -> bool:
 	if _drive_camera != null:
 		_drive_camera.current = true
 	player.call("enter_vehicle", self)
+	_sound_call("play_door", [DOOR_SOUND_POS])
+	_sound_call("set_engine", [true])
 	EventBus.notification.emit("[WASD] Ехать · [F] Выйти")
 	return true
 
@@ -246,6 +275,8 @@ func exit_vehicle(player: Node = null) -> void:
 		return
 	var driver := _driver
 	_driver = null
+	_sound_call("set_engine", [false])
+	_sound_call("play_door", [DOOR_SOUND_POS])
 	_speed = 0.0
 	_steer = 0.0
 	_lean = Vector2.ZERO
@@ -292,12 +323,17 @@ func _physics_process(delta: float) -> void:
 		return
 	if not is_instance_valid(_driver):
 		_driver = null
+		_sound_call("set_engine", [false])
 		if _drive_camera != null:
 			_drive_camera.current = false
 		return
 
 	var old_speed := _speed
 	_update_speed(_drive_throttle(), delta)
+	if absf(old_speed) > BRAKE_SQUEAL_MIN_SPEED \
+			and (absf(old_speed) - absf(_speed)) / delta > BRAKE_SQUEAL_DECEL:
+		_sound_call("play_squeal")
+	_sound_call("set_motion", [clampf(absf(_speed) / MAX_FORWARD_SPEED, 0.0, 1.0), _on_road_surface()])
 	var steer_input := _drive_steer_input()
 
 	# Руль: угол тем меньше, чем быстрее едем; возвращается быстрее, чем крутится.
@@ -514,6 +550,19 @@ func _find_builder() -> Node:
 	return null
 
 
+## Звук пикапа: вызов метода узла PickupSound. Без него (headless, до _ready) молчим.
+func _sound_call(method: String, args: Array = []) -> void:
+	if _sound != null:
+		_sound.callv(method, args)
+
+
+## Машина на дорожной полосе у лавки (качение там громче и ярче, чем на траве).
+func _on_road_surface() -> bool:
+	var point := global_position
+	return point.x >= ROAD_RECT.x and point.x <= ROAD_RECT.z \
+			and point.z >= ROAD_RECT.y and point.z <= ROAD_RECT.w
+
+
 # ---------------------------------------------------------------------------
 # Состояние кузова
 # ---------------------------------------------------------------------------
@@ -571,6 +620,7 @@ func load_from_player(player: Node) -> bool:
 		carry.call("consume_carried")
 		items.append(held)
 		_refresh_cargo()
+		_sound_call("play_cargo", [CARGO_SOUND_POS])
 		EventBus.notification.emit("В кузов: %s (%d/%d)" % [
 			_item_name(held), items.size(), MAX_ITEMS,
 		])
@@ -584,6 +634,7 @@ func load_from_player(player: Node) -> bool:
 		return false
 	items.append(item_id)
 	_refresh_cargo()
+	_sound_call("play_cargo", [CARGO_SOUND_POS])
 	EventBus.notification.emit("В кузов: %s (%d/%d)" % [
 		_item_name(item_id), items.size(), MAX_ITEMS,
 	])
@@ -623,6 +674,7 @@ func load_all_from_player(player: Node) -> int:
 
 	_refresh_cargo()
 	if moved > 0:
+		_sound_call("play_cargo", [CARGO_SOUND_POS])
 		EventBus.notification.emit("В кузов: %s ×%d (всего %d/%d)" % [
 			_item_name(target_id), moved, items.size(), MAX_ITEMS,
 		])
@@ -726,6 +778,86 @@ func deliver_to_shop() -> Dictionary:
 	else:
 		message += ". В кузове осталось %d шт." % items.size()
 	EventBus.notification.emit(message)
+	_sound_call("play_cargo", [CARGO_SOUND_POS])
+
+	return {
+		"ok": true,
+		"units": units,
+		"base_total": base_total,
+		"bonus": bonus,
+		"total": total,
+		"bottles": bottles,
+		"left": items.size(),
+	}
+
+
+## Пикап у станции рынка (плоская дистанция, высота не важна).
+func market_in_reach() -> bool:
+	var market := get_tree().get_first_node_in_group(REMOTE_MARKET_GROUP) as Node3D
+	if market == null:
+		return false
+	var here := Vector2(global_position.x, global_position.z)
+	var there := Vector2(market.global_position.x, market.global_position.z)
+	return here.distance_to(there) <= MARKET_RANGE
+
+
+## Подсказка для [R] у станции рынка (вызывается с узла рынка).
+func market_delivery_prompt() -> String:
+	if not market_in_reach():
+		return "[R] Рынок: подгони пикап к станции"
+	var sellable := sellable_count()
+	if sellable <= 0:
+		return "[R] Рынок: в кузове нет товара для рынка"
+	return "[R] Рынок: продать %d шт. (+%d%% к рейсу)" % [sellable, int(MARKET_BONUS * 100.0)]
+
+
+## Рейс на удалённый рынок: тот же товар, что и у лавки, но с надбавкой
+## MARKET_BONUS ко всей сумме (опт лавки сюда не суммируется). Тратит
+## MARKET_TRIP_MINUTES. Выручка копится в MARKET_REVENUE_FLAG.
+func deliver_to_market() -> Dictionary:
+	if not Story.is_remote_market_open():
+		EventBus.notification.emit("Рынок ещё закрыт: дорога на перевал откроется позже")
+		return {"ok": false, "error": "market_closed"}
+	if items.is_empty():
+		EventBus.notification.emit("Кузов пуст — везти нечего")
+		return {"ok": false, "error": "empty"}
+	if not market_in_reach():
+		EventBus.notification.emit("Подгони пикап к станции рынка: пешком груз не сдать")
+		return {"ok": false, "error": "too_far"}
+
+	var plan := _sell_plan()
+	if plan.is_empty():
+		EventBus.notification.emit("Рынок не берёт груз из кузова: нужен квас или лесные дары")
+		return {"ok": false, "error": "not_sellable"}
+
+	var base_total := 0
+	var units := 0
+	for item_id in plan:
+		var entry: Dictionary = plan[item_id]
+		base_total += int(entry["qty"]) * int(entry["price"])
+		units += int(entry["qty"])
+	var bottles := bottle_units()
+	var bonus := int(round(float(base_total) * MARKET_BONUS))
+	var total := base_total + bonus
+
+	for item_id in plan:
+		_remove_units(item_id, int(plan[item_id]["qty"]))
+	_refresh_cargo()
+
+	WorldState.apply_intent({"action": "add_money", "amount": total})
+	WorldState.apply_intent({"action": "spend_time", "minutes": MARKET_TRIP_MINUTES})
+	WorldState.quest_flags[MARKET_REVENUE_FLAG] = int(
+		WorldState.quest_flags.get(MARKET_REVENUE_FLAG, 0)) + total
+	if bottles > 0:
+		_mark_first_sale()
+
+	var message := "Рынок: продано %d шт. за %d ₽ (+%d ₽ за рейс)" % [units, total, bonus]
+	if items.is_empty():
+		message += ". Кузов пуст."
+	else:
+		message += ". В кузове осталось %d шт." % items.size()
+	EventBus.notification.emit(message)
+	_sound_call("play_cargo", [CARGO_SOUND_POS])
 
 	return {
 		"ok": true,

@@ -54,6 +54,9 @@ const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
 ## опушке за ручьём.
 const SawmillRubbleScript := preload("res://world/landmarks/sawmill_rubble_interactable.gd")
 const SAWMILL_RUBBLE_POSITION := Vector3(-14.0, 0.0, 30.0)
+## Удалённый рынок (Акт IV): маркер на дальнем краю долины. Позиция — в самом
+## RemoteMarketInteractable.MARKET_POSITION, здесь только создаём узел.
+const RemoteMarketScript := preload("res://world/landmarks/remote_market_interactable.gd")
 ## Визуальная навигация обучения: ромб над целью и пунктир по полу. Грузим
 ## скрипт явным preload, как и остальные узлы, создаваемые здесь.
 const QuestGuideScript := preload("res://world/valley/quest_guide.gd")
@@ -233,6 +236,7 @@ func _ready() -> void:
 	_ensure_well()
 	_ensure_mailbox()
 	_ensure_sawmill_rubble()
+	_ensure_remote_market()
 	_ensure_quest_guide()
 	_ensure_stream_life()
 	_ensure_valley_audio()
@@ -368,6 +372,20 @@ func _ensure_sawmill_rubble() -> void:
 		holder = self
 	holder.add_child(rubble)
 	rubble.global_position = SAWMILL_RUBBLE_POSITION
+
+
+## Удалённый рынок: маркер и станция сдачи. Идемпотентен по группе, как ящик.
+## Видимость и доступ решает сам узел (Story.is_remote_market_open).
+func _ensure_remote_market() -> void:
+	if get_tree().get_first_node_in_group(RemoteMarketScript.MARKET_GROUP) != null:
+		return
+	var market := RemoteMarketScript.new()
+	market.name = "RemoteMarket"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(market)
+	market.global_position = _carry_ground_point(RemoteMarketScript.MARKET_POSITION, 0.0)
 
 
 # ---------------------------------------------------------------------------
