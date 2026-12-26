@@ -30,6 +30,15 @@ const INTERACT_PARENT_DEPTH := 4
 var input_locked: bool = false
 ## Что сейчас под прицелом (InteractableBase или null). HUD читает это поле.
 var focus_target: Node = null
+## Машина, за рулём которой сейчас игрок (null — пешком). Пикап зовёт
+## enter_vehicle()/exit_vehicle(); Player при этом замирает, прячется и не
+## крутит камеру — картинку показывает камера машины.
+var driving_vehicle: Node = null
+## На каком расстоянии от центра машины [F] сажает за руль.
+const VEHICLE_ENTER_RANGE := 3.8
+const VEHICLE_GROUP := "pickup_truck"
+var _saved_collision_layer := 0
+var _saved_collision_mask := 0
 
 var _bob_time := 0.0
 var _bob_offset := 0.0
@@ -45,20 +54,28 @@ const LAND_DIP_RECOVER := 7.0
 ## Спринт расширяет FOV на столько градусов относительно базового (72° в сцене).
 const SPRINT_FOV_KICK_DEG := 6.0
 const FOV_LERP := 5.0
-## Наклон: амплитуда по осям и общий потолок (±2.2° — деликатно).
-const STRAFE_ROLL_DEG := 1.8
-const TURN_ROLL_DEG := 1.6
-const ROLL_LIMIT_DEG := 2.2
+## Наклон: амплитуда по осям и жёсткий потолок итогового rotation.z — ±2°.
+## Камера не должна «заваливаться»: это деликатный вес тела, а не крен.
+## Половину потолка занимает игрок (стрейф + поворот мыши), половину — ноша
+## (CarryComponent), поэтому даже с ящиком сумма не выходит за ±0.035 рад.
+const ROLL_LIMIT_RAD := 0.035
+const PLAYER_ROLL_LIMIT_RAD := ROLL_LIMIT_RAD * 0.5
+const STRAFE_ROLL_DEG := 0.9
+const TURN_ROLL_DEG := 0.7
 const ROLL_LERP := 5.0
 const TURN_ROLL_DECAY := 8.0
 ## Импульс поворота мыши (пиксели) — ограничен, чтобы рывок не валил камеру.
 const TURN_IMPULSE_LIMIT := 40.0
 const TURN_IMPULSE_TO_ROLL := 0.04
+## Меньше этого наклон считается нулём — камера не дрожит у горизонта.
+const ROLL_SNAP_RAD := 0.0005
 
 var _land_dip := 0.0
 var _base_fov := 72.0
 var _sprinting := false
 ## Наклон от стрейфа/поворота; наклон от ноши живёт в CarryComponent и складывается.
+## _roll — сглаженное текущее значение (никогда не копится: каждый кадр ведём его
+## к цели, посчитанной только из текущего ввода).
 var _roll := 0.0
 var _turn_impulse := 0.0
 
@@ -75,6 +92,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# За рулём телом управляет машина: Player не падает, не скользит и не
+	# пересчитывает фокус, пока камера показывает поездку.
+	if driving_vehicle != null:
+		return
 	var was_on_floor := is_on_floor()
 	# Вертикальная скорость берём до move_and_slide(): он гасит её о пол.
 	var fall_speed := maxf(-velocity.y, 0.0)
@@ -142,9 +163,20 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# За рулём единственная кнопка игрока — [F] (выход). WASD читает сама машина.
+	if driving_vehicle != null:
+		if event.is_action_pressed("drop_carry"):
+			driving_vehicle.call("exit_vehicle", self)
+			get_viewport().set_input_as_handled()
+		return
 	if input_locked:
 		return
 	if event.is_action_pressed("drop_carry"):
+		# [F] рядом с пикапом = сесть. Если машины рядом нет — это прежний
+		# «сброс ноши» в инвентарь.
+		if _try_enter_vehicle():
+			get_viewport().set_input_as_handled()
+			return
 		carry.drop_carry()
 		return
 	if focus_target == null or not is_instance_valid(focus_target):
@@ -157,8 +189,75 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## [F] рядом с машиной: пробуем сесть. true — посадили (событие поглощено).
+func _try_enter_vehicle() -> bool:
+	var target := _vehicle_in_reach()
+	if target == null:
+		return false
+	return bool(target.call("try_enter", self))
+
+
+## Кого сажать: сначала цель под прицелом, иначе ближайшая машина в радиусе.
+func _vehicle_in_reach() -> Node:
+	if focus_target != null and is_instance_valid(focus_target):
+		# Прицел занят другим объектом — [F] остаётся «сбросом ноши», не сажаем.
+		return focus_target if focus_target.has_method("try_enter") else null
+	var best: Node = null
+	var best_distance := VEHICLE_ENTER_RANGE
+	for node in get_tree().get_nodes_in_group(VEHICLE_GROUP):
+		if not (node is Node3D):
+			continue
+		var distance := global_position.distance_to((node as Node3D).global_position)
+		if distance <= best_distance:
+			best_distance = distance
+			best = node
+	return best
+
+
+## Пикап посадил игрока: прячем тело, снимаем коллизию, гасим пешую камеру.
+func enter_vehicle(vehicle: Node) -> void:
+	if driving_vehicle != null or vehicle == null:
+		return
+	driving_vehicle = vehicle
+	_saved_collision_layer = collision_layer
+	_saved_collision_mask = collision_mask
+	collision_layer = 0
+	collision_mask = 0
+	visible = false
+	velocity = Vector3.ZERO
+	# Пока едем, _physics_process не крутит камеру: выравниваем сразу, иначе
+	# последний наклон «залипнет» до выхода из машины.
+	reset_camera_roll()
+	set_input_locked(true)
+	# За рулём мышь не нужна: обзор ведёт камера машины.
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if camera != null:
+		camera.current = false
+
+
+## Пикап высадил игрока: возвращаем тело в точку у двери и пешую камеру.
+func exit_vehicle(at_position: Vector3) -> void:
+	if driving_vehicle == null:
+		return
+	driving_vehicle = null
+	global_position = at_position
+	velocity = Vector3.ZERO
+	visible = true
+	collision_layer = _saved_collision_layer
+	collision_mask = _saved_collision_mask
+	if camera != null:
+		camera.current = true
+	reset_camera_roll()
+	set_input_locked(false)
+
+
 ## Блокировка управления + переключение курсора. Идемпотентно.
 func set_input_locked(locked: bool) -> void:
+	# Пока сидим в машине, внешние окна (инвентарь) не могут «разблокировать»
+	# игрока и вернуть ему управление — выход только через exit_vehicle().
+	if driving_vehicle != null and not locked:
+		return
 	input_locked = locked
 	if locked:
 		focus_target = null
@@ -223,16 +322,41 @@ func _update_camera_fov(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, target, clampf(delta * FOV_LERP, 0.0, 1.0))
 
 
-## Наклон камеры от стрейфа и поворота мыши. Наклон от тяжёлой ноши
-## (CarryComponent) не затирается — складываем его с нашим и пишем один раз.
+## Наклон камеры от стрейфа, поворота мыши и ноши. Единственный автор
+## camera.rotation.z: цель считается только из текущего ввода, поэтому наклон
+## не накапливается кадр за кадром; плавно возвращаемся к 0.0, когда игрок
+## стоит или не крутит камеру, а итог всегда режем потолком ±ROLL_LIMIT_RAD.
 func _update_camera_roll(delta: float, strafe: float) -> void:
 	if camera == null:
 		return
-	_turn_impulse = lerpf(_turn_impulse, 0.0, clampf(delta * TURN_ROLL_DECAY, 0.0, 1.0))
-	var strafe_roll := -strafe * deg_to_rad(STRAFE_ROLL_DEG)
+	# Импульс поворота затухает экспоненциально (без зависимости от FPS) и
+	# обнуляется, когда становится пылью: «истории поворотов» не остаётся.
+	_turn_impulse = lerpf(_turn_impulse, 0.0, clampf(1.0 - exp(-TURN_ROLL_DECAY * delta), 0.0, 1.0))
+	if absf(_turn_impulse) < 0.01:
+		_turn_impulse = 0.0
+
+	# Цель этого кадра — только текущий ввод. Нет стрейфа и нет импульса мыши —
+	# цель ровно 0.0, и камера сама выравнивается.
+	var strafe_roll := -clampf(strafe, -1.0, 1.0) * deg_to_rad(STRAFE_ROLL_DEG)
 	var turn_roll := -clampf(_turn_impulse * TURN_IMPULSE_TO_ROLL, -1.0, 1.0) * deg_to_rad(TURN_ROLL_DEG)
-	var limit := deg_to_rad(ROLL_LIMIT_DEG)
-	var target := clampf(strafe_roll + turn_roll, -limit, limit)
-	_roll = lerp_angle(_roll, target, clampf(delta * ROLL_LERP, 0.0, 1.0))
+	var target := clampf(strafe_roll + turn_roll, -PLAYER_ROLL_LIMIT_RAD, PLAYER_ROLL_LIMIT_RAD)
+
+	_roll = lerpf(_roll, target, clampf(1.0 - exp(-ROLL_LERP * delta), 0.0, 1.0))
+	if absf(target) < ROLL_SNAP_RAD and absf(_roll) < ROLL_SNAP_RAD:
+		_roll = 0.0
+
+	# Наклон от тяжёлой ноши (CarryComponent) складываем и пишем один раз,
+	# ограничив сумму: за ±2° камера не уходит никогда.
 	var carry_roll := carry.get_camera_roll() if carry != null else 0.0
-	camera.rotation.z = carry_roll + _roll
+	camera.rotation.z = clampf(_roll + carry_roll, -ROLL_LIMIT_RAD, ROLL_LIMIT_RAD)
+
+
+## Мгновенно выровнять камеру. Зовём при посадке в машину и при сбросе ноши:
+## даже если _physics_process перестал идти, наклон не «залипнет».
+func reset_camera_roll() -> void:
+	_roll = 0.0
+	_turn_impulse = 0.0
+	if carry != null:
+		carry.reset_camera_roll()
+	if camera != null:
+		camera.rotation.z = 0.0

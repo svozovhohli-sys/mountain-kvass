@@ -91,7 +91,7 @@ func _build_minigame(_player: Node) -> MinigameBase:
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Выпечка сухарей"
-	ctx["hint"] = "Подкидывай поленья (Пробел), чтобы разжечь жар. Достань сухари, когда шкала в золоте 45–75%."
+	ctx["hint"] = "[E] Печь: тащи поленья в топку, кочергой сбивай жар. Сухари — в золоте 45–75%."
 	return ctx
 
 

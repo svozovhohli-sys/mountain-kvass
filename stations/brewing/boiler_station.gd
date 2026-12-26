@@ -4,7 +4,10 @@ extends StationInteractable
 ##
 ## Вода приходит из рук (тяжёлое ведро) или из инвентаря — станок не заставляет
 ## бегать за ведром повторно. Мини-игра «Варка» (ui/minigames/brewing_minigame.gd):
-## огонь и мешалка, пена не должна убежать; итог — ok / weak / spilled.
+## огонь и мешалка, пена не должна убежать; итог — ok / weak.
+## Числовое качество помешивания (0..1) сохраняется в партию ключом
+## WorldState.batch_quality["boil_quality"] — так же, как «smoke» у бочки;
+## "boil" остаётся строкой для расчёта цены (см. ShopUi.quality_factor).
 ##
 ## Шаг охлаждения (Фаза 2): после варки сусло ~90 °C, и лить его в бочку нельзя —
 ## закваска «сварится». Температура партии живёт в WorldState.batch_quality
@@ -108,7 +111,7 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	if String(result.get("kind", "")) == "cool":
 		_finish_cooling(result)
 		return
-	boil(String(result.get("value", "ok")))
+	boil(String(result.get("value", "ok")), float(result.get("quality", 1.0)))
 
 
 ## Итог охлаждения. Без температуры (headless) — обычное «размешать» на −8 °C.
@@ -126,7 +129,7 @@ func _finish_cooling(result: Dictionary) -> void:
 		EventBus.notification.emit("Размешали: %.0f °C" % after)
 
 
-func boil(quality: String = "ok") -> bool:
+func boil(quality: String = "ok", quality_score: float = 1.0) -> bool:
 	if wort_temp() > PITCH_MAX_TEMP:
 		EventBus.notification.emit("Прошлая партия ещё горячая — сначала остудите")
 		return false
@@ -144,6 +147,8 @@ func boil(quality: String = "ok") -> bool:
 		return false
 
 	WorldState.batch_quality["boil"] = quality
+	# Числовое качество помешивания (0..1) — по образцу barrel_station «smoke».
+	WorldState.batch_quality["boil_quality"] = clampf(quality_score, 0.0, 1.0)
 	# Свежее сусло горячее: в бочку его пустят только после охлаждения.
 	_set_wort_temp(HOT_TEMP)
 	WorldState.apply_intent({

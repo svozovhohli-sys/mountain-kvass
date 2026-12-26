@@ -195,8 +195,10 @@ func _apply_minigame_result(result: Dictionary) -> void:
 		_apply_quality_penalty(WEED_FAIL_PENALTY)
 		EventBus.notification.emit("Сорняки не выполоты — полив отложен, грядка заросла")
 		return
-	# Чистая прополка держит качество грядки на максимуме.
-	_set_plot_quality(PLOT_QUALITY_MAX)
+	# Числовое качество прополки (0..1, штраф за выдернутые колосья уже учтён)
+	# уходит в качество грядки, а при сборе — в WorldState.batch_quality["grain"].
+	# Так же хранят своё качество бочка («smoke») и котёл («boil_quality»).
+	_set_plot_quality(float(result.get("quality", PLOT_QUALITY_MAX)))
 	EventBus.notification.emit("Грядка прополота")
 	if water(player):
 		_refresh_visual()

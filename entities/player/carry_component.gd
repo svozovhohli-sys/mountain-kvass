@@ -16,8 +16,12 @@ const ROTATION_FOLLOW := 10.0
 ## Тяжёлый предмет в руках замедляет ходьбу до 75%.
 const CARRY_SPEED_MULTIPLIER := 0.75
 ## Тяжёлый предмет чуть «заваливает» камеру — читается как вес.
-const HEAVY_CAMERA_ROLL_DEG := 2.5
+## Не больше половины общего потолка наклона (±2°, см. Player.ROLL_LIMIT_RAD):
+## вторая половина остаётся стрейфу/повороту, поэтому камера не «падает набок».
+const HEAVY_CAMERA_ROLL_DEG := 1.0
 const CAMERA_ROLL_LERP := 5.0
+## Меньше этого наклон ноши считается нулём — камера не дрожит у горизонта.
+const CAMERA_ROLL_SNAP_RAD := 0.0002
 
 ## Модели viewmodel. preload, а не глобальный class_name: так скрипт работает и
 ## в headless-прогонах, где кэш глобальных классов не пересобран.
@@ -185,8 +189,19 @@ func _follow_anchor(delta: float) -> void:
 
 
 func _update_camera_roll(delta: float) -> void:
-	var target := deg_to_rad(-HEAVY_CAMERA_ROLL_DEG) if is_carrying_heavy() else 0.0
-	_camera_roll = lerp_angle(_camera_roll, target, clampf(delta * CAMERA_ROLL_LERP, 0.0, 1.0))
+	var limit := deg_to_rad(HEAVY_CAMERA_ROLL_DEG)
+	var target := -limit if is_carrying_heavy() else 0.0
+	# Экспоненциальное сглаживание без зависимости от FPS: наклон не копится
+	# кадр за кадром, а всегда тянется к текущей цели (0.0 — руки пусты).
+	_camera_roll = lerpf(_camera_roll, target, clampf(1.0 - exp(-CAMERA_ROLL_LERP * delta), 0.0, 1.0))
+	_camera_roll = clampf(_camera_roll, -limit, limit)
+	if absf(_camera_roll) < CAMERA_ROLL_SNAP_RAD:
+		_camera_roll = 0.0
+
+
+## Мгновенно снять наклон от ноши (посадка в машину, сброс состояния).
+func reset_camera_roll() -> void:
+	_camera_roll = 0.0
 
 
 ## Наклон камеры от ноши (радианы). Не пишет в камеру: единственный автор
