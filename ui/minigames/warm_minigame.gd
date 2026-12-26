@@ -6,8 +6,29 @@ extends MinigameBase
 ## ведёт время в `_process()` и завершает игру через `finish()`.
 ##
 ## Кнопки здесь без фокуса: иначе Пробел (действие мини-игры) нажимал бы их вместо игры.
+##
+## Размеры рамы свёрстаны под базовые 1280×720 и пересчитываются множителем
+## `ui_scale` (см. MinigameBase): шрифты, отступы, кнопки, полоски и холсты.
 
 const PANEL_WIDTH := 440.0
+const PANEL_MARGIN_X := 22
+const PANEL_MARGIN_Y := 18
+const BOX_SEPARATION := 10
+const CONTENT_SEPARATION := 8
+const TITLE_FONT_SIZE := 22
+const HINT_FONT_SIZE := 13
+const STATUS_FONT_SIZE := 14
+const BUTTON_FONT_SIZE := 16
+const CANCEL_BUTTON_SIZE := Vector2(160, 36)
+const BAR_HEIGHT := 12.0
+const BAR_CORNER_RADIUS := 6.0
+const PANEL_BORDER_WIDTH := 3.0
+const PANEL_CORNER_RADIUS := 14.0
+const PANEL_SHADOW_SIZE := 8.0
+const BUTTON_BORDER_WIDTH := 2.0
+const BUTTON_CORNER_RADIUS := 9.0
+const BUTTON_PADDING_X := 12.0
+const BUTTON_PADDING_Y := 6.0
 const COL_PANEL := Color(0.99, 0.95, 0.86)
 const COL_BORDER := Color(0.56, 0.38, 0.21)
 const COL_TEXT := Color(0.30, 0.19, 0.10)
@@ -15,10 +36,17 @@ const COL_HINT := Color(0.46, 0.34, 0.23)
 const COL_GOOD := Color(0.27, 0.52, 0.24)
 const COL_BAD := Color(0.70, 0.24, 0.16)
 
+var _panel: PanelContainer
+var _margin: MarginContainer
+var _box: VBoxContainer
 var _title_label: Label
 var _hint_label: Label
 var _status_label: Label
 var _content: VBoxContainer
+## Созданные наследником холсты, кнопки и полоски — их масштабирует `_apply_ui_scale`.
+var _canvases: Array[Control] = []
+var _scaled_buttons: Array[Button] = []
+var _scaled_bars: Array[ProgressBar] = []
 
 
 func _ready() -> void:
@@ -59,18 +87,58 @@ func _set_status(text: String, color: Color = COL_TEXT) -> void:
 	_status_label.add_theme_color_override("font_color", color)
 
 
+## Масштаб UI по размеру окна: рама, шрифты, отступы, кнопки, полоски и холсты.
+func _apply_ui_scale(_factor: float) -> void:
+	if _panel != null:
+		_panel.custom_minimum_size = Vector2(_scaled(PANEL_WIDTH), 0.0)
+		_panel.add_theme_stylebox_override("panel", _panel_style())
+	if _margin != null:
+		for side in ["margin_left", "margin_right"]:
+			_margin.add_theme_constant_override(side, _scaled_int(PANEL_MARGIN_X))
+		for side in ["margin_top", "margin_bottom"]:
+			_margin.add_theme_constant_override(side, _scaled_int(PANEL_MARGIN_Y))
+	if _box != null:
+		_box.add_theme_constant_override("separation", _scaled_int(BOX_SEPARATION))
+	if _content != null:
+		_content.add_theme_constant_override("separation", _scaled_int(CONTENT_SEPARATION))
+	if _title_label != null:
+		_title_label.add_theme_font_size_override("font_size", _scaled_int(TITLE_FONT_SIZE))
+	if _hint_label != null:
+		_hint_label.add_theme_font_size_override("font_size", _scaled_int(HINT_FONT_SIZE))
+	if _status_label != null:
+		_status_label.add_theme_font_size_override("font_size", _scaled_int(STATUS_FONT_SIZE))
+	for button in _scaled_buttons:
+		_scale_button(button)
+	for bar in _scaled_bars:
+		_scale_bar(bar)
+	for canvas in _canvases:
+		_scale_canvas(canvas)
+
+
 # ---------------------------------------------------------------------------
 # Хелперы для наследников
 # ---------------------------------------------------------------------------
 
 ## Холст для рисования через сигнал `draw`. Размер фиксирован, по центру.
+## Рисующий код работает в базовых координатах, поэтому холст масштабируется
+## целиком (`scale`), а разметка резервирует уже масштабный размер.
 func _make_canvas(size: Vector2) -> Control:
 	var canvas := Control.new()
-	canvas.custom_minimum_size = size
-	canvas.size = size
 	canvas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	canvas.mouse_filter = Control.MOUSE_FILTER_STOP
+	canvas.set_meta("base_size", size)
+	_canvases.append(canvas)
+	_scale_canvas(canvas)
 	return canvas
+
+
+## Масштабировать холст: координаты рисования остаются базовыми,
+## `scale` растягивает картинку, `custom_minimum_size` резервирует место.
+func _scale_canvas(canvas: Control) -> void:
+	var base_size: Vector2 = canvas.get_meta("base_size", Vector2.ZERO)
+	canvas.custom_minimum_size = base_size * ui_scale
+	canvas.size = base_size * ui_scale
+	canvas.scale = Vector2(ui_scale, ui_scale)
 
 
 ## Тёплая кнопка без фокуса.
@@ -78,18 +146,25 @@ func _make_button(text: String, min_size: Vector2 = Vector2(150, 40)) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = min_size
-	button.add_theme_font_size_override("font_size", 16)
+	button.set_meta("base_size", min_size)
 	button.add_theme_color_override("font_color", COL_TEXT)
 	button.add_theme_color_override("font_hover_color", COL_TEXT)
 	button.add_theme_color_override("font_pressed_color", COL_TEXT)
 	button.add_theme_color_override("font_disabled_color", Color(0.45, 0.40, 0.34))
+	_scaled_buttons.append(button)
+	_scale_button(button)
+	return button
+
+
+func _scale_button(button: Button) -> void:
+	var min_size: Vector2 = button.get_meta("base_size", Vector2(150, 40))
+	button.custom_minimum_size = min_size * ui_scale
+	button.add_theme_font_size_override("font_size", _scaled_int(BUTTON_FONT_SIZE))
 	button.add_theme_stylebox_override("normal", _button_style(Color(0.93, 0.82, 0.58)))
 	button.add_theme_stylebox_override("hover", _button_style(Color(0.98, 0.88, 0.64)))
 	button.add_theme_stylebox_override("pressed", _button_style(Color(0.82, 0.60, 0.32)))
 	button.add_theme_stylebox_override("disabled", _button_style(Color(0.80, 0.77, 0.71)))
 	button.add_theme_stylebox_override("focus", _button_style(Color(0.93, 0.82, 0.58)))
-	return button
 
 
 ## Полоска прогресса в тёплых тонах.
@@ -97,16 +172,24 @@ func _make_bar(fill: Color, max_value: float) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
 	bar.max_value = max_value
-	bar.custom_minimum_size = Vector2(0, 12)
+	bar.set_meta("fill_color", fill)
+	_scaled_bars.append(bar)
+	_scale_bar(bar)
+	return bar
+
+
+func _scale_bar(bar: ProgressBar) -> void:
+	var fill: Color = bar.get_meta("fill_color", Color(0.5, 0.5, 0.5))
+	var radius := _scaled_int(BAR_CORNER_RADIUS)
+	bar.custom_minimum_size = Vector2(0.0, _scaled(BAR_HEIGHT))
 	var back := StyleBoxFlat.new()
 	back.bg_color = Color(0.86, 0.80, 0.68)
-	back.set_corner_radius_all(6)
+	back.set_corner_radius_all(radius)
 	var front := StyleBoxFlat.new()
 	front.bg_color = fill
-	front.set_corner_radius_all(6)
+	front.set_corner_radius_all(radius)
 	bar.add_theme_stylebox_override("background", back)
 	bar.add_theme_stylebox_override("fill", front)
-	return bar
 
 
 # ---------------------------------------------------------------------------
@@ -126,50 +209,39 @@ func _build_frame() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
-	panel.add_theme_stylebox_override("panel", _panel_style())
-	center.add_child(panel)
+	_panel = PanelContainer.new()
+	center.add_child(_panel)
 
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 22)
-	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 18)
-	panel.add_child(margin)
+	_margin = MarginContainer.new()
+	_panel.add_child(_margin)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	margin.add_child(box)
+	_box = VBoxContainer.new()
+	_margin.add_child(_box)
 
 	_title_label = Label.new()
-	_title_label.add_theme_font_size_override("font_size", 22)
 	_title_label.add_theme_color_override("font_color", COL_TEXT)
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_title_label)
+	_box.add_child(_title_label)
 
 	_hint_label = Label.new()
-	_hint_label.add_theme_font_size_override("font_size", 13)
 	_hint_label.add_theme_color_override("font_color", COL_HINT)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_hint_label)
+	_box.add_child(_hint_label)
 
 	_content = VBoxContainer.new()
-	_content.add_theme_constant_override("separation", 8)
-	box.add_child(_content)
+	_box.add_child(_content)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 14)
 	_status_label.add_theme_color_override("font_color", COL_TEXT)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_status_label)
+	_box.add_child(_status_label)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
+	_box.add_child(row)
 
-	var cancel_button := _make_button("Отмена (Esc)", Vector2(160, 36))
+	var cancel_button := _make_button("Отмена (Esc)", CANCEL_BUTTON_SIZE)
 	cancel_button.pressed.connect(cancel)
 	row.add_child(cancel_button)
 
@@ -178,10 +250,10 @@ func _panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = COL_PANEL
 	style.border_color = COL_BORDER
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(14)
+	style.set_border_width_all(_scaled_int(PANEL_BORDER_WIDTH))
+	style.set_corner_radius_all(_scaled_int(PANEL_CORNER_RADIUS))
 	style.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
-	style.shadow_size = 8
+	style.shadow_size = _scaled_int(PANEL_SHADOW_SIZE)
 	return style
 
 
@@ -189,10 +261,10 @@ func _button_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.border_color = COL_BORDER
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(9)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 6
-	style.content_margin_bottom = 6
+	style.set_border_width_all(_scaled_int(BUTTON_BORDER_WIDTH))
+	style.set_corner_radius_all(_scaled_int(BUTTON_CORNER_RADIUS))
+	style.content_margin_left = _scaled(BUTTON_PADDING_X)
+	style.content_margin_right = _scaled(BUTTON_PADDING_X)
+	style.content_margin_top = _scaled(BUTTON_PADDING_Y)
+	style.content_margin_bottom = _scaled(BUTTON_PADDING_Y)
 	return style

@@ -42,7 +42,7 @@ func get_prompt(_player: Node) -> String:
 		return "[E] Нужны пустые бутылки (лавка)"
 	if has_auto_bottler():
 		return "[E] Автомат розлива: налить и закупорить"
-	return super.get_prompt(_player)
+	return "[E] Разлить в бутылки"
 
 
 ## Автомат работает без мини-игры: [E] сразу наливает и закупоривает бутылку.
@@ -59,7 +59,7 @@ func interact(player: Node) -> void:
 	if not WorldState.try_claim(station_id, 0):
 		EventBus.notification.emit("Станок занят")
 		return
-	bottle(AUTO_QUALITY)
+	bottle(AUTO_QUALITY, true)
 	WorldState.release(station_id, 0)
 
 
@@ -103,7 +103,8 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	bottle(String(result.get("value", "ok")))
 
 
-func bottle(quality: String = "ok") -> bool:
+## `auto` — розлив автоматом (auto_bottler): бутылка всегда в инвентарь, руки не трогаем.
+func bottle(quality: String = "ok", auto: bool = false) -> bool:
 	var batch := batch_item()
 	if WorldState.get_item_count(batch) < 1:
 		EventBus.notification.emit("Сначала дождитесь брожения")
@@ -122,8 +123,19 @@ func bottle(quality: String = "ok") -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
 	})
-	WorldState.apply_intent({"action": "add_item", "item_id": product_for(batch), "qty": 1})
-	EventBus.notification.emit("Бутылка закупорена")
+	if auto:
+		WorldState.apply_intent({"action": "add_item", "item_id": product_for(batch), "qty": 1})
+		EventBus.notification.emit("Бутылка закупорена")
+		return true
+	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), иначе в инвентарь.
+	var player := get_tree().get_first_node_in_group("player")
+	var carry := _carry(player)
+	var to_hands := carry != null and not bool(carry.call("is_carrying"))
+	give_output(player, product_for(batch))
+	if to_hands:
+		EventBus.notification.emit("Бутылка закупорена — в руках. Отнесите к этикеткам; [F] — в инвентарь")
+	else:
+		EventBus.notification.emit("Бутылка закупорена — в инвентаре")
 	return true
 
 

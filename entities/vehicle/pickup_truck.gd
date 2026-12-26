@@ -93,7 +93,9 @@ const CAB_SIZE := Vector3(1.84, 0.55, 1.30)
 const CAB_CENTER := Vector3(0.0, 1.65, -0.40)
 ## Просвет проверочной коробки при езде: ниже него — рельеф и мелочь под днищем.
 const DRIVE_CLEARANCE := 0.42
-const OBSTACLE_MASK := 1
+## Препятствия машины: 1 — мир (стены, рельеф, предметы), 4 — камни (слой 3,
+## см. ValleyBuilder.ROCK_LAYER). Слой камней игрок не видит: ходит как раньше.
+const OBSTACLE_MASK := 1 | 4
 
 # --- Езда ---
 const ENTER_RANGE := 3.8
@@ -186,13 +188,14 @@ func _ready() -> void:
 	add_to_group(TRUCK_GROUP)
 	_build_body()
 	_build_glass()
+	_build_cabin_rounds()
 	_build_wheels()
 	_build_spokes()
 	_build_steering_wheel()
 	_build_drive_camera()
 	_build_cargo_layer()
 	_build_collider()
-	for node_name in ["Body", "Glass", "CargoCounter", "CargoVisual", "SteeringWheel"]:
+	for node_name in ["Body", "Glass", "CabinRounds", "CargoCounter", "CargoVisual", "SteeringWheel"]:
 		var node := get_node_or_null(NodePath(node_name)) as Node3D
 		if node != null:
 			_sprung[node] = node.transform
@@ -273,11 +276,12 @@ func _find_exit_point() -> Vector3:
 		query.shape = capsule
 		query.transform = Transform3D(Basis.IDENTITY, point + Vector3.UP * 0.875)
 		query.collision_mask = OBSTACLE_MASK
+		query.exclude = _obstacle_exclude()
 		if not space.intersect_shape(query, 1).is_empty():
 			continue
 		var ray := PhysicsRayQueryParameters3D.create(
 			to_global(Vector3(0.0, 1.0, offset.z * 0.5)), point + Vector3.UP, OBSTACLE_MASK,
-			[get_rid()])
+			_obstacle_exclude())
 		if space.intersect_ray(ray).is_empty():
 			return point
 	return to_global(CAB_CENTER + Vector3.UP * 0.6)
@@ -407,6 +411,16 @@ func _terrain_pose(origin: Vector3, yaw: float, delta: float) -> Dictionary:
 	return {"transform": pose, "pitch": pitch, "roll": roll, "travel": travel}
 
 
+## Исключения для запросов: сама машина и сборы (грибы/ягоды/травы). Они стоят
+## на слое мира, но машина их мнёт, а не упирается.
+func _obstacle_exclude() -> Array[RID]:
+	var exclude: Array[RID] = [get_rid()]
+	for node in get_tree().get_nodes_in_group(ForagePickup.FORAGE_GROUP):
+		if node is CollisionObject3D:
+			exclude.append((node as CollisionObject3D).get_rid())
+	return exclude
+
+
 ## Насколько глубоко машина в этой позе заходит в препятствия. 0 — свободно.
 func _penetration(pose: Transform3D) -> float:
 	var space := get_world_3d().direct_space_state
@@ -416,7 +430,7 @@ func _penetration(pose: Transform3D) -> float:
 		query.shape = entry[0]
 		query.transform = pose * Transform3D(Basis.IDENTITY, entry[1])
 		query.collision_mask = OBSTACLE_MASK
-		query.exclude = [get_rid()]
+		query.exclude = _obstacle_exclude()
 		var contacts := space.collide_shape(query, 8)
 		for index in range(0, contacts.size(), 2):
 			depth = maxf(depth, maxf(contacts[index].distance_to(contacts[index + 1]), 0.001))
@@ -448,7 +462,7 @@ func _update_camera() -> void:
 		return
 	var from := to_global(CAMERA_PIVOT)
 	var to := to_global(CAMERA_POSITION)
-	var ray := PhysicsRayQueryParameters3D.create(from, to, OBSTACLE_MASK, [get_rid()])
+	var ray := PhysicsRayQueryParameters3D.create(from, to, OBSTACLE_MASK, _obstacle_exclude())
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit.is_empty():
 		_drive_camera.position = CAMERA_POSITION
@@ -968,18 +982,26 @@ func _build_body() -> void:
 		[Vector3(0.0, 0.88, -1.52), Vector3(1.36, 0.44, 1.02), BODY],
 		[Vector3(0.0, 1.13, -1.48), Vector3(1.22, 0.08, 0.94), BODY_LIGHT],
 		[Vector3(0.0, 1.11, -1.97), Vector3(1.28, 0.08, 0.18), BODY_LIGHT, Vector3(-22, 0, 0)],
-		# --- кабина: двери, пояс, скруглённая крыша ---
-		[Vector3(0.0, 0.92, -0.40), Vector3(1.80, 0.64, 1.24), BODY],
-		[Vector3(0.0, 1.24, -0.40), Vector3(1.84, 0.06, 1.28), BODY_LIGHT],
-		[Vector3(0.0, 1.79, -0.37), Vector3(1.74, 0.10, 1.12), BODY],
+		# --- кабина полая: пол, двери, щиток, задняя стенка, пояс по кругу ---
+		[Vector3(0.0, 0.74, -0.40), Vector3(1.66, 0.24, 1.17), BODY_DARK],
+		[Vector3(-0.86, 0.92, -0.40), Vector3(0.08, 0.64, 1.24), BODY],
+		[Vector3(0.86, 0.92, -0.40), Vector3(0.08, 0.64, 1.24), BODY],
+		[Vector3(0.0, 0.92, -0.995), Vector3(1.64, 0.64, 0.05), BODY],
+		[Vector3(0.0, 0.92, 0.195), Vector3(1.64, 0.64, 0.05), BODY],
+		[Vector3(-0.87, 1.24, -0.40), Vector3(0.10, 0.06, 1.28), BODY_LIGHT],
+		[Vector3(0.87, 1.24, -0.40), Vector3(0.10, 0.06, 1.28), BODY_LIGHT],
+		[Vector3(0.0, 1.24, -1.015), Vector3(1.64, 0.06, 0.05), BODY_LIGHT],
+		[Vector3(0.0, 1.24, 0.215), Vector3(1.64, 0.06, 0.05), BODY_LIGHT],
+		# --- скруглённая крыша ---
+		[Vector3(0.0, 1.79, -0.36), Vector3(1.74, 0.10, 1.15), BODY],
 		[Vector3(0.0, 1.87, -0.37), Vector3(1.56, 0.08, 0.96), CREAM],
 		[Vector3(0.0, 1.91, -0.37), Vector3(1.20, 0.04, 0.70), CREAM],
-		# --- стойки и задняя стенка ---
-		[Vector3(-0.83, 1.50, -0.94), Vector3(0.09, 0.56, 0.09), BODY, Vector3(13, 0, 0)],
-		[Vector3(0.83, 1.50, -0.94), Vector3(0.09, 0.56, 0.09), BODY, Vector3(13, 0, 0)],
-		[Vector3(-0.83, 1.50, 0.15), Vector3(0.11, 0.54, 0.12), BODY],
-		[Vector3(0.83, 1.50, 0.15), Vector3(0.11, 0.54, 0.12), BODY],
-		[Vector3(0.0, 1.35, 0.19), Vector3(1.74, 0.22, 0.05), BODY],
+		# --- стойки (от пояса до крыши) и задняя стенка ---
+		[Vector3(-0.83, 1.508, -0.938), Vector3(0.09, 0.51, 0.09), BODY, Vector3(13, 0, 0)],
+		[Vector3(0.83, 1.508, -0.938), Vector3(0.09, 0.51, 0.09), BODY, Vector3(13, 0, 0)],
+		[Vector3(-0.83, 1.505, 0.15), Vector3(0.11, 0.49, 0.12), BODY],
+		[Vector3(0.83, 1.505, 0.15), Vector3(0.11, 0.49, 0.12), BODY],
+		[Vector3(0.0, 1.365, 0.19), Vector3(1.55, 0.19, 0.05), BODY],
 		# --- двери: щели и ручки ---
 		[Vector3(-0.905, 0.95, -0.86), Vector3(0.012, 0.56, 0.02), BODY_DARK],
 		[Vector3(0.905, 0.95, -0.86), Vector3(0.012, 0.56, 0.02), BODY_DARK],
@@ -1022,11 +1044,29 @@ func _build_body() -> void:
 		[Vector3(0.0, 1.39, 2.10), Vector3(1.80, 0.05, 0.09), WOOD_DARK],
 		[Vector3(-0.70, 0.99, 2.14), Vector3(0.12, 0.08, 0.05), METAL],
 		[Vector3(0.70, 0.99, 2.14), Vector3(0.12, 0.08, 0.05), METAL],
-		# --- салон: сиденье, торпедо, рулевая колонка ---
-		[Vector3(0.0, 1.29, -0.22), Vector3(1.40, 0.10, 0.44), SEAT],
-		[Vector3(0.0, 1.50, 0.04), Vector3(1.40, 0.40, 0.12), SEAT],
-		[Vector3(0.0, 1.30, -0.93), Vector3(1.60, 0.10, 0.18), BODY_DARK],
-		[Vector3(-0.38, 1.33, -0.80), Vector3(0.05, 0.05, 0.22), METAL_DARK, Vector3(20, 0, 0)],
+		# --- салон: два сиденья с подголовниками (водитель слева, -X) ---
+		[Vector3(-0.38, 0.90, -0.20), Vector3(0.44, 0.08, 0.36), METAL_DARK],
+		[Vector3(0.38, 0.90, -0.20), Vector3(0.44, 0.08, 0.36), METAL_DARK],
+		[Vector3(-0.38, 0.99, -0.20), Vector3(0.52, 0.12, 0.44), SEAT],
+		[Vector3(0.38, 0.99, -0.20), Vector3(0.52, 0.12, 0.44), SEAT],
+		[Vector3(-0.38, 1.25, 0.06), Vector3(0.52, 0.44, 0.10), SEAT, Vector3(10, 0, 0)],
+		[Vector3(0.38, 1.25, 0.06), Vector3(0.52, 0.44, 0.10), SEAT, Vector3(10, 0, 0)],
+		[Vector3(-0.38, 1.56, 0.10), Vector3(0.24, 0.11, 0.08), SEAT],
+		[Vector3(0.38, 1.56, 0.10), Vector3(0.24, 0.11, 0.08), SEAT],
+		# --- панель приборов: торпедо, козырёк щитка, циферблаты, бардачок ---
+		[Vector3(0.0, 1.19, -0.885), Vector3(1.62, 0.14, 0.17), WOOD_DARK],
+		[Vector3(-0.38, 1.28, -0.87), Vector3(0.34, 0.04, 0.14), BODY_DARK],
+		[Vector3(-0.45, 1.20, -0.797), Vector3(0.09, 0.08, 0.012), CREAM],
+		[Vector3(-0.31, 1.20, -0.797), Vector3(0.09, 0.08, 0.012), CREAM],
+		[Vector3(0.38, 1.18, -0.797), Vector3(0.36, 0.08, 0.012), WOOD],
+		# --- рулевая колонка, перекладина баранки, рычаг КПП ---
+		[Vector3(-0.38, 1.198, -0.711), Vector3(0.05, 0.05, 0.20), METAL_DARK, Vector3(-25, 0, 0)],
+		[Vector3(-0.38, 1.24, -0.62), Vector3(0.29, 0.025, 0.025), METAL_DARK],
+		[Vector3(0.0, 1.01, -0.42), Vector3(0.035, 0.30, 0.035), METAL, Vector3(-12, 0, 0)],
+		[Vector3(0.0, 1.17, -0.452), Vector3(0.07, 0.07, 0.07), BODY_DARK],
+		# --- обшивка дверей ---
+		[Vector3(-0.814, 1.06, -0.40), Vector3(0.012, 0.22, 0.96), CREAM],
+		[Vector3(0.814, 1.06, -0.40), Vector3(0.012, 0.22, 0.96), CREAM],
 	]
 	# --- арочные крылья над всеми четырьмя колёсами ---
 	for wheel in WHEEL_LOCAL:
@@ -1054,7 +1094,7 @@ func _build_body() -> void:
 ## Стёкла — отдельный полупрозрачный слой: сквозь него видно сиденье и руль.
 func _build_glass() -> void:
 	var instance := _make_colored_multimesh([
-		[Vector3(0.0, 1.50, -0.94), Vector3(1.60, 0.54, 0.03), GLASS, Vector3(13, 0, 0)],
+		[Vector3(0.0, 1.508, -0.938), Vector3(1.57, 0.50, 0.03), GLASS, Vector3(13, 0, 0)],
 		[Vector3(-0.86, 1.50, -0.39), Vector3(0.03, 0.48, 1.00), GLASS],
 		[Vector3(0.86, 1.50, -0.39), Vector3(0.03, 0.48, 1.00), GLASS],
 		[Vector3(0.0, 1.60, 0.19), Vector3(1.56, 0.28, 0.03), GLASS],
@@ -1064,6 +1104,24 @@ func _build_glass() -> void:
 	material.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
 	material.roughness = 0.15
 	add_child(instance)
+
+
+## Скруглённые кромки сидений: валики-цилиндры по верху спинок, подголовников
+## и по передней кромке подушек (отдельный слой, 1 draw call).
+func _build_cabin_rounds() -> void:
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.5
+	cylinder.bottom_radius = 0.5
+	cylinder.height = 1.0
+	cylinder.radial_segments = 10
+	cylinder.rings = 1
+	var across := Vector3(0, 0, 90)
+	var parts: Array = []
+	for x: float in [-0.38, 0.38]:
+		parts.append([Vector3(x, 1.467, 0.098), Vector3(0.10, 0.52, 0.10), SEAT, across])
+		parts.append([Vector3(x, 0.99, -0.42), Vector3(0.12, 0.52, 0.12), SEAT, across])
+		parts.append([Vector3(x, 1.615, 0.10), Vector3(0.08, 0.24, 0.08), SEAT, across])
+	add_child(_make_colored_multimesh(parts, "CabinRounds", cylinder))
 
 
 ## Колёса, ступицы и круглые фары — один MultiMesh цилиндров. Колёса
@@ -1135,9 +1193,9 @@ func _build_spokes() -> void:
 ## Руль в кабине: тор-баранка на рулевой колонке (отдельный меш, 1 draw call).
 func _build_steering_wheel() -> void:
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.10
-	torus.outer_radius = 0.18
-	torus.rings = 12
+	torus.inner_radius = 0.135
+	torus.outer_radius = 0.17
+	torus.rings = 16
 	torus.ring_segments = 8
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.20, 0.16, 0.14)
@@ -1146,8 +1204,8 @@ func _build_steering_wheel() -> void:
 	wheel.name = "SteeringWheel"
 	wheel.mesh = torus
 	wheel.material_override = material
-	wheel.position = Vector3(-0.38, 1.36, -0.68)
-	wheel.rotation_degrees = Vector3(72.0, 0.0, 0.0)
+	wheel.position = Vector3(-0.38, 1.24, -0.62)
+	wheel.rotation_degrees = Vector3(65.0, 0.0, 0.0)
 	wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wheel)
 
@@ -1291,13 +1349,16 @@ func _cargo_color(item_id: String) -> Color:
 			return Color(0.74, 0.66, 0.46)
 
 
-func _make_colored_multimesh(parts: Array, node_name: String) -> MultiMeshInstance3D:
+func _make_colored_multimesh(parts: Array, node_name: String,
+		mesh: Mesh = null) -> MultiMeshInstance3D:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_colors = true
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	multimesh.mesh = box
+	if mesh == null:
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE
+		mesh = box
+	multimesh.mesh = mesh
 	multimesh.instance_count = parts.size()
 	for index in parts.size():
 		var part: Array = parts[index]

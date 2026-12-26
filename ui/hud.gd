@@ -15,6 +15,9 @@ const PERF_REFRESH_INTERVAL := 0.25
 
 ## Финальный экран грузим явным preload — без зависимости от кэша class_name.
 const EndingUiScript := preload("res://ui/ending_ui.gd")
+const InventoryIcons := preload("res://ui/inventory_icons.gd")
+const INVENTORY_CELL_SIZE := Vector2(116, 124)
+const INVENTORY_ICON_SIZE := Vector2(64, 64)
 
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
@@ -33,7 +36,10 @@ const EndingUiScript := preload("res://ui/ending_ui.gd")
 @onready var quest_label: Label = $Root/QuestLabel
 @onready var carried_label: Label = $Root/CarriedLabel
 @onready var inventory_panel: PanelContainer = $Root/InventoryPanel
-@onready var inventory_list: Label = $Root/InventoryPanel/Margin/VBox/List
+@onready var inventory_scroll: ScrollContainer = $Root/InventoryPanel/Margin/VBox/Scroll
+@onready var inventory_grid: GridContainer = $Root/InventoryPanel/Margin/VBox/Scroll/Grid
+@onready var inventory_empty: Label = $Root/InventoryPanel/Margin/VBox/Empty
+@onready var inventory_footer: Label = $Root/InventoryPanel/Margin/VBox/Footer
 @onready var fade_rect: ColorRect = $Root/FadeRect
 
 var _inventory_open := false
@@ -331,30 +337,82 @@ func _cancel_open_minigames() -> void:
 # ---------------------------------------------------------------------------
 
 func _refresh_inventory() -> void:
-	if inventory_list == null:
+	if inventory_grid == null:
 		return
 
-	var lines: Array[String] = []
+	for child in inventory_grid.get_children():
+		inventory_grid.remove_child(child)
+		child.queue_free()
+
+	var ids: Array[String] = []
 	var total_items := 0
 	for item_id in WorldState.inventory:
 		var qty := int(WorldState.inventory[item_id])
 		if qty <= 0:
 			continue
-		var item: ItemData = Registry.get_item(String(item_id))
-		var display_name := String(item.display_name) if item != null else String(item_id)
-		var tags := ""
-		if item != null and not item.tags.is_empty():
-			tags = "  [%s]" % ", ".join(item.tags)
-		lines.append("• %s ×%d%s" % [display_name, qty, tags])
+		ids.append(String(item_id))
 		total_items += qty
 
-	if lines.is_empty():
-		inventory_list.text = "Пусто.\n\nСоберите урожай, наберите воды из колодца или загляните в сарай."
-		return
-	lines.sort()
-	lines.append("")
-	lines.append("Всего предметов: %d" % total_items)
-	inventory_list.text = "\n".join(lines)
+	ids.sort_custom(func(a: String, b: String) -> bool: return _item_title(a) < _item_title(b))
+	for item_id in ids:
+		inventory_grid.add_child(_make_inventory_cell(item_id, int(WorldState.inventory[item_id])))
+
+	var is_empty := ids.is_empty()
+	inventory_scroll.visible = not is_empty
+	inventory_empty.visible = is_empty
+	inventory_footer.visible = not is_empty
+	inventory_footer.text = "Всего предметов: %d" % total_items
+
+
+func _make_inventory_cell(item_id: String, qty: int) -> Control:
+	var item: ItemData = Registry.get_item(item_id)
+
+	var cell := PanelContainer.new()
+	cell.custom_minimum_size = INVENTORY_CELL_SIZE
+	cell.tooltip_text = _item_title(item_id)
+	if item != null and not item.description.is_empty():
+		cell.tooltip_text = "%s\n%s" % [_item_title(item_id), item.description]
+
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(box)
+
+	var icon := TextureRect.new()
+	icon.texture = InventoryIcons.get_icon(item_id, item)
+	icon.custom_minimum_size = INVENTORY_ICON_SIZE
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(icon)
+
+	var name_label := Label.new()
+	name_label.text = _item_title(item_id)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.custom_minimum_size = Vector2(INVENTORY_CELL_SIZE.x - 12, 0)
+	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(name_label)
+
+	var qty_label := Label.new()
+	qty_label.text = "×%d" % qty
+	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	qty_label.add_theme_font_size_override("font_size", 14)
+	qty_label.add_theme_color_override("font_color", Color(1, 0.93, 0.78, 1))
+	qty_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(qty_label)
+
+	return cell
+
+
+## Русское название из data/items; если предмет не найден в реестре — id как запасной вариант.
+func _item_title(item_id: String) -> String:
+	var item: ItemData = Registry.get_item(item_id)
+	if item != null and not item.display_name.is_empty():
+		return String(item.display_name)
+	return item_id
 
 
 # ---------------------------------------------------------------------------

@@ -328,9 +328,14 @@ func _test_ui(valley: Node) -> void:
 	await process_frame
 	var panel := hud.get_node_or_null("Root/InventoryPanel") as PanelContainer
 	_check(panel != null and panel.visible, "инвентарь открывается")
-	var list := hud.get_node_or_null("Root/InventoryPanel/Margin/VBox/List") as Label
-	_check(list != null and list.text.contains("Рожь") or (list != null and list.text.contains("×3")),
-		"в инвентаре видно rye_grain x3: '%s'" % (list.text if list != null else ""))
+	var grid := hud.get_node_or_null("Root/InventoryPanel/Margin/VBox/Scroll/Grid") as GridContainer
+	var grid_text := ""
+	if grid != null:
+		for cell in grid.get_children():
+			for node in cell.find_children("*", "Label", true, false):
+				grid_text += String((node as Label).text) + "|"
+	_check(grid_text.contains("×3") and not grid_text.contains("rye_grain"),
+		"в инвентаре видно rye_grain x3 без сырого id: '%s'" % grid_text)
 	hud.call("close_inventory")
 	_check(panel != null and not panel.visible, "инвентарь закрывается")
 

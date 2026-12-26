@@ -16,10 +16,17 @@ signal cancelled()
 ## Группа открытых оверлеев. PauseMenu по ней понимает, что Esc уже занят
 ## (верстак, лавка, диалог, платёж) и не должен открывать паузу поверх.
 const OVERLAY_GROUP := "ui_overlay"
+## Базовое разрешение, под которое свёрстаны мини-игры (как в project.godot).
+const UI_BASE_SIZE := Vector2(1280.0, 720.0)
+## Пределы коэффициента масштаба UI: мельче — нечитаемо, крупнее — панель не влезает.
+const UI_SCALE_MIN := 0.8
+const UI_SCALE_MAX := 2.0
 
 var context: Dictionary = {}
 ## true — владелец (станция) не удаляет мини-игру после закрытия, а переиспользует.
 var reusable := false
+## Коэффициент масштаба UI относительно базовых 1280×720 (см. `_apply_ui_scale`).
+var ui_scale := 1.0
 var _is_open := false
 var _resolved := false
 
@@ -100,10 +107,83 @@ func cancel() -> void:
 	cancelled.emit()
 
 
+func _enter_tree() -> void:
+	var viewport := get_viewport()
+	if viewport != null and not viewport.size_changed.is_connected(_on_viewport_size_changed):
+		viewport.size_changed.connect(_on_viewport_size_changed)
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport != null and viewport.size_changed.is_connected(_on_viewport_size_changed):
+		viewport.size_changed.disconnect(_on_viewport_size_changed)
+
+
 func _ready() -> void:
 	visible = _is_open
+	# UI уже построен наследником (он зовёт super._ready() последним) — применяем масштаб.
+	_refresh_ui_scale(true)
 	if _is_open:
 		_open()
+
+
+## Коэффициент масштаба UI: ФИЗИЧЕСКИЙ размер окна к базовым 1280×720,
+## ограничен `UI_SCALE_MIN`..`UI_SCALE_MAX`. На 1280×720 даёт 1.0.
+##
+## Почему не `get_visible_rect()`: при stretch="canvas_items" логический viewport
+## всегда остаётся базовым (1280×720), поэтому коэффициент по нему всегда 1.0
+## и мини-игры на большом экране выходят мелкими.
+func compute_ui_scale() -> float:
+	var window_size := _physical_window_size()
+	if window_size.x <= 0.0 or window_size.y <= 0.0:
+		return 1.0
+	var ratio := minf(window_size.x / UI_BASE_SIZE.x, window_size.y / UI_BASE_SIZE.y)
+	return clampf(ratio, UI_SCALE_MIN, UI_SCALE_MAX)
+
+
+## Размер окна в физических пикселях (не зависит от stretch-масштаба).
+## Vector2.ZERO — окна нет (headless) или размер недоступен.
+func _physical_window_size() -> Vector2:
+	if is_headless():
+		return Vector2.ZERO
+	var window := get_window()
+	if window == null:
+		return Vector2.ZERO
+	var physical := DisplayServer.window_get_size(window.get_window_id())
+	if physical.x > 0 and physical.y > 0:
+		return Vector2(physical)
+	# Запасной путь: у корневого окна при canvas_items `size` тоже в пикселях.
+	if window.size.x > 0 and window.size.y > 0:
+		return Vector2(window.size)
+	return Vector2.ZERO
+
+
+func _on_viewport_size_changed() -> void:
+	_refresh_ui_scale()
+
+
+func _refresh_ui_scale(force: bool = false) -> void:
+	var next := compute_ui_scale()
+	var changed := not is_equal_approx(next, ui_scale)
+	ui_scale = next
+	if force or changed:
+		_apply_ui_scale(ui_scale)
+
+
+## Точка расширения: применить `ui_scale` к уже построенному UI.
+## Вызывается в `_ready()` (после постройки UI наследником) и при смене размера окна.
+func _apply_ui_scale(_factor: float) -> void:
+	pass
+
+
+## Размер/отступ с учётом масштаба UI.
+func _scaled(value: float) -> float:
+	return value * ui_scale
+
+
+## Целочисленный размер (шрифт, отступ) с учётом масштаба UI.
+func _scaled_int(value: float) -> int:
+	return maxi(1, int(round(value * ui_scale)))
 
 
 ## Точка расширения: наследник строит/обновляет вид под `context`.

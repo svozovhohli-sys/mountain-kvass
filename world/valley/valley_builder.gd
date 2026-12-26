@@ -487,6 +487,11 @@ const STONE_MODEL := "res://assets/models/nature/stone_largeA.glb"
 ## Целевая высота инстанса (м): куст прежний ~0.66 м, валун — 0.21–0.56 м.
 const BUSH_HEIGHT := Vector2(0.46, 0.79)
 const ROCK_HEIGHT := Vector2(0.22, 0.56)
+## Слой камней (бит 4 = слой 3): видит только машина (см. PickupTruck.OBSTACLE_MASK).
+const ROCK_LAYER := 4
+## Коллайдер камня — чуть уже габарита меша: скруглённый валун не должен
+## цепляться углами раньше, чем визуально.
+const ROCK_COLLIDER_SCALE := 0.85
 ## «Прирастание» к земле: у мешей, сведённых в одну поверхность
 ## (_glb_vertex_color_mesh), нижние 14% высоты AABB мягко затемняются от 0.68
 ## у пятки до 1.0 — ствол, куст и камень читаются вросшими в грунт, а не
@@ -602,6 +607,8 @@ var glass_material: StandardMaterial3D
 var _unit_box := BoxMesh.new()
 var _unit_cyl := CylinderMesh.new()
 var _unit_prism := PrismMesh.new()
+## Низкополигональный шар: камни, навершия столбов, бока кувшинов.
+var _unit_ball := SphereMesh.new()
 
 
 func _ready() -> void:
@@ -642,8 +649,12 @@ func _setup_units() -> void:
 	_unit_cyl.top_radius = 0.5
 	_unit_cyl.bottom_radius = 0.5
 	_unit_cyl.height = 1.0
-	_unit_cyl.radial_segments = 8
+	_unit_cyl.radial_segments = 12
 	_unit_cyl.rings = 1
+	_unit_ball.radius = 0.5
+	_unit_ball.height = 1.0
+	_unit_ball.radial_segments = 8
+	_unit_ball.rings = 3
 	_unit_prism.size = Vector3.ONE
 	_unit_prism.left_to_right = 0.5
 
@@ -779,6 +790,9 @@ func _setup_materials() -> void:
 	# Тёплое светлое дерево для мебели в доме героя: плоский цвет без тайла
 	# пола, иначе стол сливался с дощатым настилом и читался «куском пола».
 	_materials["wood_warm"] = _material(Color(0.93, 0.75, 0.52), 0.82, 0.0)
+	# Забор огорода: тёплое светлое дерево без тёмной фототекстуры досок —
+	# прежние wood_light/wood_dark давали почти чёрные столбы.
+	_materials["fence"] = _material(Color(0.86, 0.66, 0.42), 0.95, 0.0)
 	# Декор на полках: глиняная посуда и тёмное стекло бутылок кваса.
 	_materials["clay"] = _material(Color(0.80, 0.47, 0.33), 0.80, 0.0)
 	var bottle := _material(Color(0.42, 0.24, 0.08, 0.78), 0.10, 0.0)
@@ -893,6 +907,14 @@ func _cyl_block(key: String, center: Vector3, radius: float, height: float, yaw_
 
 func _collide(center: Vector3, size: Vector3, yaw := 0.0, pitch := 0.0) -> void:
 	_colliders.append({"center": center, "size": size, "yaw": yaw, "pitch": pitch})
+
+
+## Шар/эллипсоид габаритом size; повороты как у _block (R * S).
+func _ball_block(key: String, center: Vector3, size: Vector3,
+		yaw_deg := 0.0, roll_deg := 0.0) -> void:
+	var basis := Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), deg_to_rad(roll_deg))) \
+		* Basis.from_scale(size)
+	_add(key, _unit_ball, Transform3D(basis, center))
 
 
 ## Готовая модель из KvassModels: ставим отдельным узлом (модели уже слиты
@@ -1492,14 +1514,16 @@ func _bottle(center: Vector3, radius: float, body_height: float) -> void:
 	_cyl_block("bottle", center + Vector3(0.0, body_height * 0.5, 0.0), radius, body_height)
 	var neck_y := body_height + 0.045
 	_cyl_block("bottle", center + Vector3(0.0, neck_y, 0.0), radius * 0.42, 0.09)
-	_block("wood_warm", center + Vector3(0.0, neck_y + 0.06, 0.0),
-		Vector3(radius * 0.9, 0.03, radius * 0.9))
+	_cyl_block("wood_warm", center + Vector3(0.0, neck_y + 0.06, 0.0),
+		radius * 0.48, 0.03)
 
 
-## Глиняная банка с крышкой.
+## Пузатый глиняный кувшин с крышкой.
 func _jar(center: Vector3, radius: float, height: float) -> void:
-	_cyl_block("clay", center + Vector3(0.0, height * 0.5, 0.0), radius, height)
-	_cyl_block("clay", center + Vector3(0.0, height + 0.015, 0.0), radius * 1.05, 0.03)
+	_cyl_block("clay", center + Vector3(0.0, height * 0.5, 0.0), radius * 0.72, height)
+	_ball_block("clay", center + Vector3(0.0, height * 0.48, 0.0),
+		Vector3(radius * 2.15, height * 0.9, radius * 2.15))
+	_cyl_block("clay", center + Vector3(0.0, height + 0.015, 0.0), radius * 0.82, 0.03)
 
 
 ## Кружка с ручкой.
@@ -1723,12 +1747,20 @@ func _fence_line(a: Vector3, b: Vector3) -> void:
 		return
 	var yaw := rad_to_deg(atan2(flat.x, flat.y))
 	var center := (a + b) * 0.5
-	_block("wood_light", Vector3(center.x, 0.92, center.z), Vector3(0.07, 0.09, length), yaw, 0.0, 0.0, true)
-	_block("wood_light", Vector3(center.x, 0.5, center.z), Vector3(0.07, 0.09, length), yaw, 0.0, 0.0, true)
+	# Жерди круглые; коллайдеры — прежние коробки.
+	var along := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, PI * 0.5) \
+		* Basis.from_scale(Vector3(0.09, length, 0.09))
+	for rail_y: float in [0.92, 0.5]:
+		var rail := Vector3(center.x, rail_y, center.z)
+		_add("fence", _unit_cyl, Transform3D(along, rail))
+		_collide(rail, Vector3(0.07, 0.09, length), deg_to_rad(yaw))
 	var posts := maxi(2, int(round(length / 1.6)))
 	for i in range(posts + 1):
 		var point := a.lerp(b, float(i) / float(posts))
-		_block("wood_dark", Vector3(point.x, 0.55, point.z), Vector3(0.11, 1.1, 0.11), 0.0, 0.0, 0.0, true)
+		# Столбик-кругляк со скруглённой макушкой.
+		_cyl_block("fence", Vector3(point.x, 0.53, point.z), 0.07, 1.06)
+		_ball_block("fence", Vector3(point.x, 1.06, point.z), Vector3(0.14, 0.11, 0.14))
+		_collide(Vector3(point.x, 0.55, point.z), Vector3(0.11, 1.1, 0.11))
 
 
 # ---------------------------------------------------------------------------
@@ -1810,8 +1842,8 @@ func _build_stream() -> void:
 			var size := rng.randf_range(0.35, 0.85)
 			var rock_z: float = STREAM_Z + side * (1.9 + rng.randf_range(0.0, 0.5))
 			# Камни лежат на береговом склоне: пятка утоплена в грунт.
-			_block("stone", Vector3(x, terrain_height(x, rock_z) + size * 0.2, rock_z),
-				Vector3(size, size * 0.6, size * 0.8), rng.randf_range(0.0, 90.0))
+			_ball_block("stone", Vector3(x, terrain_height(x, rock_z) + size * 0.2, rock_z),
+				Vector3(size, size * 0.6, size * 0.8) * 1.15, rng.randf_range(0.0, 90.0))
 
 	# Дощатый мостик из KvassModels: продольные брусья, поперечный настил на
 	# y ≈ 0.22 и низкие перила. Модель строит проход вдоль Z — поворот не нужен.
@@ -1907,13 +1939,13 @@ func _build_campfire_clearing() -> void:
 		var px := center.x + cos(angle) * radius
 		var pz := center.y + sin(angle) * radius
 		var size := rng.randf_range(0.34, 0.50)
-		_block("stone" if i % 3 != 0 else "stone_dark",
+		_ball_block("stone" if i % 3 != 0 else "stone_dark",
 			Vector3(px, terrain_height(px, pz) + size * 0.28, pz),
 			Vector3(
 				size * rng.randf_range(0.90, 1.30),
 				size * rng.randf_range(0.55, 0.70),
-				size * rng.randf_range(0.85, 1.15)),
-			rng.randf_range(0.0, 180.0), 0.0, rng.randf_range(-16.0, 16.0))
+				size * rng.randf_range(0.85, 1.15)) * 1.15,
+			rng.randf_range(0.0, 180.0), rng.randf_range(-16.0, 16.0))
 
 	# Три полена внахлёст: костёр «сложен», а не воткнут одним бревном.
 	for i in 3:
@@ -2004,8 +2036,8 @@ func _camp_log_point(at: Vector2, yaw_deg: float, length: float,
 
 
 ## Лежащее бревно: эталонный цилиндр стоит вдоль Y, поэтому сначала кладём его
-## на бок (поворот вокруг X на 90°), потом доворачиваем вокруг Y. Восьмигранник
-## из _unit_cyl читается «огранённым» поленом и дешевле гладкого.
+## на бок (поворот вокруг X на 90°), потом доворачиваем вокруг Y. 12 граней
+## _unit_cyl со сглаженными нормалями читаются круглым поленом.
 func _camp_log(key: String, center: Vector3, radius: float, length: float,
 		yaw_deg := 0.0) -> void:
 	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg)) \
@@ -2066,7 +2098,7 @@ func _build_stepan_yard() -> void:
 	# Скамейка (перед домом, вне навеса) и колодец-бочка для уюта
 	_block("wood_light", STEPAN_HOUSE + Vector3(0.0, 0.45, 3.45), Vector3(2.0, 0.1, 0.5))
 	_cyl_block("wood", STEPAN_HOUSE + Vector3(4.6, 0.55, 3.6), 0.55, 1.1)
-	_block("metal", STEPAN_HOUSE + Vector3(4.6, 1.14, 3.6), Vector3(1.05, 0.08, 1.05))
+	_cyl_block("metal", STEPAN_HOUSE + Vector3(4.6, 1.14, 3.6), 0.57, 0.08)
 	# У кадки с крышкой у юго-восточного угла дома раньше не было тела: игрок
 	# проходил сквозь неё. Коллайдер — цилиндр по самой кадке (r = 0.55); коробка
 	# дала бы выступающие углы, а крышка 1.05 × 1.05 в него уже не влезает.
@@ -2202,8 +2234,10 @@ func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 	_block(key, Vector3(origin.x, center_y, origin.z - run * 0.5),
 		Vector3(width_full, thickness, slope_len), 0.0, -pitch_deg, 0.0)
 	# Коньковый брус закрывает стык скатов и даёт «толщину» наверху.
-	_block(key, Vector3(origin.x, ridge_y + thickness * 0.15, origin.z),
-		Vector3(width_full + 0.06, thickness * 0.9, thickness * 1.9))
+	_add(key, _unit_cyl, Transform3D(
+		Basis(Vector3.BACK, PI * 0.5) * Basis.from_scale(
+			Vector3(thickness * 1.6, width_full + 0.06, thickness * 1.9)),
+		Vector3(origin.x, ridge_y + thickness * 0.15, origin.z)))
 	# Лобовые доски на свесах — это то, что видно с земли как толщина кровли.
 	for side in [-1.0, 1.0]:
 		_block("wood_dark", Vector3(origin.x, eave_y - thickness * 0.3,
@@ -2242,7 +2276,7 @@ func _build_road_and_shop() -> void:
 
 	# Фонарь у лавки
 	_cyl_block("metal", Vector3(2.9, 1.6, ROAD_Z - 3.2), 0.07, 3.2)
-	_block("lamp", Vector3(2.9, 3.3, ROAD_Z - 3.2), Vector3(0.34, 0.34, 0.34))
+	_ball_block("lamp", Vector3(2.9, 3.3, ROAD_Z - 3.2), Vector3(0.38, 0.38, 0.38))
 	# Почтовый ящик: целиком на обочине. Полотно кончается на z = ROAD_Z - 3,
 	# поэтому стойку и корпус ставим ещё на 0.5 м дальше от дороги — иначе
 	# ящик «заступал» на проезжую часть (корпус 0.6 м в глубину).
@@ -2270,7 +2304,7 @@ func _build_road_and_shop() -> void:
 	_block("wood_light", Vector3(-4.0, 0.82, stop_z - 0.22), Vector3(2.4, 0.34, 0.08))
 	# Бочонок кваса в углу павильона.
 	_cyl_block("wood", Vector3(-2.75, 0.4, stop_z - 1.6), 0.30, 0.80)
-	_block("metal", Vector3(-2.75, 0.62, stop_z - 1.6), Vector3(0.62, 0.05, 0.62))
+	_cyl_block("metal", Vector3(-2.75, 0.62, stop_z - 1.6), 0.315, 0.05)
 
 
 ## Портал тоннеля на обоих концах дороги: дорога не врезается в склон, а
@@ -2998,13 +3032,41 @@ func _build_vegetation() -> void:
 		"WildFlowers", holder, false)
 	_add_multimesh(bush_mesh, _bush_transforms(_vegetation_rng(3)),
 		"Bushes", holder, false)
-	_add_multimesh(rock_mesh, _rock_transforms(_vegetation_rng(4)),
-		"RiverRocks", holder, false)
-	_add_multimesh(stone_mesh, _boulder_transforms(_vegetation_rng(5)),
-		"MountainBoulders", holder, false)
+	var rock_transforms := _rock_transforms(_vegetation_rng(4))
+	_add_multimesh(rock_mesh, rock_transforms, "RiverRocks", holder, false)
+	_rock_colliders("RiverRockColliders", rock_transforms, rock_mesh, holder)
+	var boulder_transforms := _boulder_transforms(_vegetation_rng(5))
+	_add_multimesh(stone_mesh, boulder_transforms, "MountainBoulders", holder, false)
+	_rock_colliders("MountainBoulderColliders", boulder_transforms, stone_mesh, holder)
 	# Плотность травы зависит от пресета: на «Низких» половина пучков не рисуется.
 	GraphicsSettings.apply_vegetation_density(
 		float(GraphicsSettings.get_preset_config().get("grass_density", 1.0)))
+
+
+## Камни твёрдые для машины, но не для игрока: один StaticBody3D на тип с
+## цилиндром на каждый валун. Слой ROCK_LAYER маска игрока (1) не видит, поэтому
+## пешком по камням ходят как раньше. Цилиндр — по габаритам меша под масштаб
+## инстанса; высота — целиком, поэтому низкий камень под днищем (просвет
+## пикапа) проедет, а крупный упрётся.
+func _rock_colliders(node_name: String, transforms: Array[Transform3D],
+		mesh: Mesh, holder: Node3D) -> void:
+	if transforms.is_empty() or mesh == null:
+		return
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.collision_layer = ROCK_LAYER
+	body.collision_mask = 0
+	var box := mesh.get_aabb()
+	for xform in transforms:
+		var factor := xform.basis.get_scale().x
+		var shape := CylinderShape3D.new()
+		shape.radius = maxf(box.size.x, box.size.z) * 0.5 * factor * ROCK_COLLIDER_SCALE
+		shape.height = box.size.y * factor
+		var node := CollisionShape3D.new()
+		node.shape = shape
+		node.position = xform.origin + Vector3.UP * (box.position.y + box.size.y * 0.5) * factor
+		body.add_child(node)
+	holder.add_child(body)
 
 
 func _vegetation_rng(salt: int) -> RandomNumberGenerator:

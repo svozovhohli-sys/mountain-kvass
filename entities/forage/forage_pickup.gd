@@ -11,6 +11,9 @@ extends StaticBody3D
 
 ## Совпадает с InteractableBase.GROUP: по этой группе игрок выбирает цель.
 const GROUP := "interactable"
+## Сборы — отдельная группа: пикап исключает их из проверки препятствий, иначе
+## кустик с ягодами блокирует машину, хотя игрок его просто обходит/мнёт.
+const FORAGE_GROUP := "forage"
 ## Слой 1 (мир) + слой 2: рейкаст игрока (маска 1) находит, игрок не проходит сквозь.
 ## См. InteractableBase.INTERACT_LAYER.
 const INTERACT_LAYER := 1 | 2
@@ -27,6 +30,7 @@ var _collected := false
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	add_to_group(FORAGE_GROUP)
 	collision_layer = INTERACT_LAYER
 	collision_mask = 0
 	_ensure_collision()

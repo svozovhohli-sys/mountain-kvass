@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFC27A"/>
+      <stop offset="0.55" stop-color="#F7805E"/>
+      <stop offset="1" stop-color="#C75A7E"/>
+    </linearGradient>
+    <linearGradient id="clay" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4945A"/>
+      <stop offset="1" stop-color="#A9522E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- фон: закат -->
+  <rect width="512" height="512" rx="96" fill="url(#sky)"/>
+  <circle cx="256" cy="250" r="128" fill="#FFE39A" opacity="0.9"/>
+
+  <!-- горы -->
+  <path d="M0 352 L120 232 L212 312 L316 196 L432 320 L512 262 L512 512 L0 512 Z" fill="#9A5E7E"/>
+  <path d="M0 412 L150 310 L262 392 L372 298 L512 404 L512 512 L0 512 Z" fill="#5C3758"/>
+
+  <!-- кувшин с квасом -->
+  <path d="M236 150 L276 150 L276 178 C340 196 362 240 362 300 C362 360 320 398 256 398 C192 398 150 360 150 300 C150 240 172 196 236 178 Z" fill="url(#clay)"/>
+  <path d="M358 222 C420 212 432 300 362 322" fill="none" stroke="#A9522E" stroke-width="18" stroke-linecap="round"/>
+  <path d="M152 300 Q256 322 360 300 L360 318 Q256 340 152 318 Z" fill="#F2C14E"/>
+  <path d="M184 250 C190 224 206 214 222 210" fill="none" stroke="#FFD9A8" stroke-width="14" stroke-linecap="round" opacity="0.7"/>
+  <rect x="224" y="130" width="64" height="26" rx="10" fill="#C0643A"/>
+  <ellipse cx="256" cy="134" rx="26" ry="7" fill="#3B1A0C"/>
+  <ellipse cx="256" cy="132" rx="16" ry="3.5" fill="#F4D58D"/>
+</svg>

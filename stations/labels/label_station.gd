@@ -57,12 +57,12 @@ func get_prompt(_player: Node) -> String:
 	return "[E] Нарисовать этикетку"
 
 
-func get_alt_prompt(_player: Node) -> String:
+func get_alt_prompt(player: Node) -> String:
 	if not _has_stamp():
 		return ""
 	if String(WorldState.active_label_id).is_empty():
 		return "[R] Штамп: сначала нарисуйте этикетку"
-	if ready_bottle_count() <= 0:
+	if ready_bottle_count(player) <= 0:
 		return "[R] Штамп: нужны готовые бутылки кваса"
 	return "[R] Штамп: скопировать этикетку на партию"
 
@@ -71,7 +71,7 @@ func interact(player: Node) -> void:
 	super.interact(player)
 
 
-func alt_interact(_player: Node) -> void:
+func alt_interact(player: Node) -> void:
 	if not _has_stamp():
 		EventBus.notification.emit("Нужен штамп этикеток (крафт на верстаке)")
 		return
@@ -79,8 +79,8 @@ func alt_interact(_player: Node) -> void:
 	if label_id.is_empty():
 		EventBus.notification.emit("Сначала нарисуйте этикетку")
 		return
-	# Штампуем только то, что реально лежит в инвентаре готовым к продаже.
-	var ready := ready_bottle_count()
+	# Штампуем только готовые бутылки: из инвентаря или принесённые в руках.
+	var ready := ready_bottle_count(player)
 	if ready <= 0:
 		EventBus.notification.emit("Нет бутылок для штамповки!")
 		return
@@ -96,10 +96,13 @@ func alt_interact(_player: Node) -> void:
 
 
 ## Публичная: сколько готовых бутылок кваса (классика + окрошечный) ждёт этикетку.
-func ready_bottle_count() -> int:
+## Бутылка в руках тоже считается — иначе принесённая с розлива не штампуется.
+func ready_bottle_count(player: Node = null) -> int:
 	var total := 0
 	for item_id in BOTTLE_IDS:
 		total += WorldState.get_item_count(item_id)
+		if carried_item(player) == item_id:
+			total += 1
 	return total
 
 

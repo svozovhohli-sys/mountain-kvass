@@ -262,6 +262,9 @@ func _test_cycle() -> void:
 	# --- Розлив ------------------------------------------------------------
 	var bottling := _node("Stations/BottlingStation")
 	_check(bool(bottling.call("bottle", "ok")), "розлив -> бутылка кваса")
+	# Готовая бутылка уходит в руки игрока; [F] (drop_carry) кладёт её в инвентарь.
+	_check_eq(String(_carry.get("carried_item_id")), "bottle_kvass_classic", "бутылка в руках после розлива")
+	_carry.call("drop_carry")
 	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 1, "бутылок кваса 1")
 	_check_eq(int(_world.get_item_count("empty_bottle")), 3, "пустых бутылок осталось 3")
 
@@ -334,6 +337,8 @@ func _test_cycle() -> void:
 		"розлив помнит сорт последней партии")
 
 	_check(bool(bottling.call("bottle", "ok")), "розлив окрошечного")
+	_check_eq(String(_carry.get("carried_item_id")), "bottle_kvass_okroshka", "окрошечная в руках")
+	_carry.call("drop_carry")
 	_check_eq(int(_world.get_item_count("bottle_kvass_okroshka")), 1, "бутылка окрошечного")
 	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 5, "осталось 5 окрошечного кваса")
 
@@ -539,6 +544,7 @@ func _test_cycle() -> void:
 	var batch_before := int(_world.get_item_count(batch_id))
 	bottling.call("interact", _player)
 	await process_frame
+	_check(String(_carry.get("carried_item_id")) != product_id, "автомат не кладёт бутылку в руки игрока")
 	_check_eq(int(_world.get_item_count(product_id)), product_before + 1,
 		"автомат разлил бутылку (%s)" % product_id)
 	_check_eq(int(_world.get_item_count(batch_id)), batch_before - 1,

@@ -236,9 +236,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -270.0
-offset_top = -190.0
+offset_top = -200.0
 offset_right = 270.0
-offset_bottom = 190.0
+offset_bottom = 200.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -251,6 +251,7 @@ theme_override_constants/margin_bottom = 12
 
 [node name="VBox" type="VBoxContainer" parent="Root/InventoryPanel/Margin"]
 layout_mode = 2
+theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Root/InventoryPanel/Margin/VBox"]
 layout_mode = 2
@@ -262,14 +263,35 @@ text = "Инвентарь"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 1)
 theme_override_font_sizes/font_size = 12
-text = "Tab / I — закрыть"
+text = "Tab / I / Esc — закрыть"
 
-[node name="List" type="Label" parent="Root/InventoryPanel/Margin/VBox"]
+[node name="Scroll" type="ScrollContainer" parent="Root/InventoryPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 290)
 layout_mode = 2
 size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Grid" type="GridContainer" parent="Root/InventoryPanel/Margin/VBox/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+columns = 4
+
+[node name="Empty" type="Label" parent="Root/InventoryPanel/Margin/VBox"]
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.85, 0.82, 0.74, 1)
 theme_override_font_sizes/font_size = 15
-text = "Пусто"
+text = "Пусто.\n\nСоберите урожай, наберите воды из колодца или загляните в сарай."
 autowrap_mode = 3
+
+[node name="Footer" type="Label" parent="Root/InventoryPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.72, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+horizontal_alignment = 2
 
 [node name="FadeRect" type="ColorRect" parent="Root"]
 visible = false
