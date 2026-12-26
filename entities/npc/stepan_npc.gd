@@ -86,6 +86,36 @@ const CALM_LINES: Array[String] = [
 	"Заходи, когда будет что показать. Или просто посидеть на скамейке.",
 ]
 
+## Финал Акта I: тетрадь деда с тремя вырванными страницами.
+const NOTEBOOK_LINES: Array[String] = [
+	"Ты: «Степан Ильич, что за карьер? Тетрадь под половицей нашёл, три страницы вырваны».",
+	"(перестаёт строгать) Где взял?.. «М. Хлеб, вода, время». Матвеева.",
+	"Значит, кому-то надо было. Убери тетрадку от сырости.",
+	"И вари по первой странице — по остальным тебе рано.",
+]
+
+## Тёплая реплика Степана при первом разговоре после закрытия акта (II–V).
+## Показывается один раз на самом высоком закрытом акте; см. _pending_act_flag().
+const ACT_GREETED_SUFFIX := "_greeted"
+const ACT_GREETINGS := {
+	"act2_done": [
+		"Смотрю на твой двор и радуюсь. Ящики по двенадцать, сухарорезка гудит — это уже хозяйство, а не огород.",
+		"Накладную из санатория не выбрасывай. Пригодится, когда будешь ящики считать.",
+	],
+	"act3_done": [
+		"Зима на перевале, а у тебя в мастерской тепло. Вот это и называется — свой дом.",
+		"Конопатку не забывай: щель свистит тише, но не молчит. Заткни её — и вой ветра стихнет.",
+	],
+	"act4_done": [
+		"Ярмарка — не лавка. Там судьи, там люди смотрят. Ты не тушевался — молодец.",
+		"Золотой знак на бутылке, а квас всё тот же. Клеймо клеймом, вкус вкусом.",
+	],
+	"act5_done": [
+		"Миллион — цифра. А вот что ты людей квасом накормил — это уже не цифра.",
+		"Скоро решишь: город или долина. Оба пути твои. Я одно скажу — дверь не закрывай.",
+	],
+}
+
 var _dialog: MinigameBase = null
 var _debt_ui: MinigameBase = null
 var _turn_tween: Tween = null
@@ -123,6 +153,15 @@ func interact(player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(FLAG_REWARD, false)):
 		_grant_reward()
 		lines = REWARD_LINES.duplicate()
+	elif bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
+			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
+		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
+		EventBus.notification.emit("Акт I завершён: Первый ковш")
+		lines = NOTEBOOK_LINES.duplicate()
+	elif _pending_act_flag() != "":
+		var act_flag := _pending_act_flag()
+		WorldState.quest_flags[act_flag + ACT_GREETED_SUFFIX] = true
+		lines = (ACT_GREETINGS[act_flag] as Array).duplicate()
 	elif WorldState.debt <= 0:
 		# HUD уже показывает финал; если игрок успел подойти — говорим по-человечески.
 		lines = (FREEPLAY_LINES if WorldState.is_freeplay() else DEBT_CLEARED_LINES).duplicate()
@@ -165,6 +204,18 @@ func _face_player(player: Node) -> void:
 	_turn_tween = create_tween()
 	_turn_tween.tween_property(self, "rotation:y", rotation.y + delta, TURN_DURATION) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+## Флаг самого высокого закрытого акта (II–V), если Степан ещё не говорил о нём.
+## Пустая строка — либо ничего не закрыто, либо реплика уже была сказана.
+func _pending_act_flag() -> String:
+	for act_flag in ["act5_done", "act4_done", "act3_done", "act2_done"]:
+		if not bool(WorldState.quest_flags.get(act_flag, false)):
+			continue
+		if bool(WorldState.quest_flags.get(act_flag + ACT_GREETED_SUFFIX, false)):
+			return ""
+		return act_flag
+	return ""
 
 
 ## Текущая цель словами Степана — игрок всегда понимает, что делать дальше.

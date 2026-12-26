@@ -12,7 +12,8 @@ const LOCK_NONE: int = -1
 const ENDING_NONE := ""
 const ENDING_CREDITOR := "creditor"
 const ENDING_CELEBRITY := "celebrity"
-const ENDING_IDS: Array[String] = [ENDING_CREDITOR, ENDING_CELEBRITY]
+const ENDING_SCHOOL := "school"
+const ENDING_IDS: Array[String] = [ENDING_CREDITOR, ENDING_CELEBRITY, ENDING_SCHOOL]
 
 const PLOT_IDS: Array[String] = [
 	"plot_01", "plot_02", "plot_03", "plot_04", "plot_05", "plot_06",

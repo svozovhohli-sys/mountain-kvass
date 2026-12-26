@@ -19,6 +19,7 @@ const EndingUiScript := preload("res://ui/ending_ui.gd")
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
 @onready var day_label: Label = $Root/StatsBox/DayLabel
+@onready var act_label: Label = $Root/StatsBox/ActLabel
 @onready var time_label: Label = $Root/StatsBox/TimeLabel
 @onready var money_label: Label = $Root/StatsBox/MoneyLabel
 @onready var debt_label: Label = $Root/StatsBox/DebtLabel
@@ -116,6 +117,8 @@ func _refresh_clock() -> void:
 	var total_minutes := int(WorldState.time_of_day * 1440.0) % 1440
 	day_label.text = "День %d" % WorldState.day
 	time_label.text = "%02d:%02d" % [total_minutes / 60, total_minutes % 60]
+	# Акт меняется от событий (тетрадь, смена дня, сейв); дешёвый геттер на каждом кадре.
+	act_label.text = Story.get_act_label() if Story != null else ""
 
 
 func _refresh_stats() -> void:

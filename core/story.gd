@@ -37,6 +37,52 @@ const FLAG_RYE_HARVESTED := "rye_harvested"
 const FLAG_CONTRACTS_DONE := "contracts_completed"
 const FLAG_FIRST_CONTRACT := "first_contract_done"
 
+## Флаги Акта I («Первый ковш», docs/STORY_50H.md, раздел 2).
+const FLAG_NINA_MET := "nina_met"
+const FLAG_IGNAT_MET := "ignat_met"
+const FLAG_ACT1_LETTER_10K := "act1_letter_10k_shown"
+const FLAG_NOTEBOOK_FOUND := "notebook_found"
+const FLAG_ACT1_DONE := "act1_done"
+## Порог платежа, после которого тетрадь деда становится доступна (или первый заказ + первый станок).
+const ACT1_PAYMENT := 10_000
+
+## Акт II: лесопилка, погреб, хутор, итог акта (docs/STORY_50H.md, часть 3).
+const FLAG_SAWMILL_CLEARED := "sawmill_cleared"
+const FLAG_DAIRY_OPENED := "dairy_opened"
+const FLAG_HOMESTEAD_FOUND := "homestead_found"
+const FLAG_ACT2_DONE := "act2_done"
+## Акт III: холод, купец, личные квесты троицы (часть 2, раздел 6).
+const FLAG_COLD_PREP_DONE := "cold_prep_done"
+const FLAG_MERCHANT_RIVAL_DONE := "merchant_rival_done"
+const FLAG_STEPAN_QUEST_DONE := "stepan_quest_done"
+const FLAG_NINA_QUEST_DONE := "nina_quest_done"
+const FLAG_IGNAT_QUEST_DONE := "ignat_quest_done"
+const FLAG_ACT3_DONE := "act3_done"
+## Акт IV: ярмарка, легенда долины, шторм.
+const FLAG_LEGEND_RECIPE_UNLOCKED := "legend_recipe_unlocked"
+const FLAG_STORM_SURVIVED := "storm_survived"
+const FLAG_ACT4_DONE := "act4_done"
+## Акт V: своя лавка, визит кредитора.
+const FLAG_ROADSIDE_SHOP_OPEN := "roadside_shop_open"
+const FLAG_CREDITOR_VISIT_DONE := "creditor_visit_done"
+const FLAG_ACT5_DONE := "act5_done"
+## Открывает секретную концовку «school» (см. is_school_ending_unlocked()).
+const FLAG_SCHOOL_UNLOCKED := "school_unlocked"
+
+## Авто-переход актов: флаг закрытия акта ставится, когда выплачено >= paid
+## и предыдущий акт уже закрыт. Проверка в _check_debt_progress().
+const ACT_ADVANCES := [
+	{"flag": FLAG_ACT2_DONE, "requires": FLAG_ACT1_DONE, "paid": 50_000},
+	{"flag": FLAG_ACT3_DONE, "requires": FLAG_ACT2_DONE, "paid": 250_000},
+	{"flag": FLAG_ACT4_DONE, "requires": FLAG_ACT3_DONE, "paid": 500_000},
+	{"flag": FLAG_ACT5_DONE, "requires": FLAG_ACT4_DONE, "paid": 1_000_000},
+]
+
+## Основные станки для секретной концовки школы (все зарегистрированные в data/machines).
+const MAIN_MACHINES: Array[String] = [
+	"handcart", "label_stamp", "auto_stirrer", "bread_cutter", "auto_bottler",
+]
+
 ## Явный preload: не зависим от кэша class_name (headless-прогоны и свежие клоны).
 const ValleyContractsScript := preload("res://core/contracts.gd")
 
@@ -62,6 +108,11 @@ const DEBT_STAGES := [
 		"paid": 200_000,
 		"flag": "debt_stage_200k",
 		"letter": "Кредитор: «Чем вы там занимаетесь в горах? Нам доложили — квасом. Любопытно.»",
+	},
+	{
+		"paid": 250_000,
+		"flag": "debt_stage_250k",
+		"letter": "Кредитор: «Получено. Опять. Итого 250 000 ₽, и наш юрист, как выяснилось, тоже пьёт ваш квас.»",
 	},
 	{
 		"paid": 500_000,
@@ -95,6 +146,16 @@ const ENDINGS := {
 			"Квас стал легендой. Но горы всё ещё снятся — ручей, печь и запах сухарей.",
 		],
 		"continue_label": "Вернуться в горы (свободная игра)",
+	},
+	"school": {
+		"title": "Открыть школу квасоваров",
+		"lines": [
+			"Бывший сарай: три верстака, пять учеников. Степан учит слушать бочку, Нина — травы, Игнат — не терять чеки.",
+			"Ученица спрашивает, где инструкция. Ты киваешь на Степана: он сидит и не открывает глаз.",
+			"«Сойдёт» с первого раза я говорил двоим. Не зазнавайся.",
+			"На чистой странице тетради ты пишешь: «Вари с людьми».",
+		],
+		"continue_label": "Остаться учителем (свободная игра)",
 	},
 }
 
@@ -207,6 +268,57 @@ func is_freeplay() -> bool:
 	return WorldState.is_freeplay()
 
 
+## Название текущего акта для HUD.
+func get_act_label() -> String:
+	if _flag(FLAG_ACT4_DONE):
+		return "Акт V — Миллион и тишина"
+	if _flag(FLAG_ACT3_DONE):
+		return "Акт IV — Ярмарка на перевале"
+	if _flag(FLAG_ACT2_DONE):
+		return "Акт III — Холодные ветра"
+	if _flag(FLAG_ACT1_DONE):
+		return "Акт II — Ремесло и корни"
+	return "Акт I — Первый ковш"
+
+
+## Закрывает акт, если выплачено >= порога и предыдущий акт уже закрыт.
+## Вызывается из _check_debt_progress() (а значит из refresh() и денежных сигналов).
+func advance_act_if_ready() -> void:
+	var paid := WorldState.debt_paid()
+	for advance in ACT_ADVANCES:
+		var flag := String(advance["flag"])
+		if _flag(flag) or not _flag(String(advance["requires"])):
+			continue
+		if paid < int(advance["paid"]):
+			return
+		WorldState.quest_flags[flag] = true
+
+
+## Секретная концовка «school»: закрыты квесты троицы и собраны основные станки
+## (или флаг school_unlocked уже выставлен).
+func is_school_ending_unlocked() -> bool:
+	if _flag(FLAG_SCHOOL_UNLOCKED):
+		return true
+	if not (_flag(FLAG_STEPAN_QUEST_DONE) and _flag(FLAG_NINA_QUEST_DONE) and _flag(FLAG_IGNAT_QUEST_DONE)):
+		return false
+	for machine_id in MAIN_MACHINES:
+		if not WorldState.machines_built.has(machine_id):
+			return false
+	return true
+
+
+## Однократно открывает тетрадь деда: выплачено >= 10 000 ₽ ИЛИ сдан первый заказ и собран первый станок.
+func check_act1_finale() -> void:
+	if bool(WorldState.quest_flags.get(FLAG_NOTEBOOK_FOUND, false)):
+		return
+	var first_order := int(WorldState.quest_flags.get(FLAG_CONTRACTS_DONE, 0)) >= 1
+	var first_machine := not WorldState.machines_built.is_empty()
+	if WorldState.debt_paid() < ACT1_PAYMENT and not (first_order and first_machine):
+		return
+	WorldState.quest_flags[FLAG_NOTEBOOK_FOUND] = true
+	EventBus.notification.emit("Дед Степан ждёт во дворе — хочет показать старую тетрадь.")
+
+
 ## Перечитать состояние после загрузки сейва / сброса партии.
 func refresh() -> void:
 	_ending_offered = false
@@ -217,6 +329,7 @@ func refresh() -> void:
 			and bool(WorldState.quest_flags.get(FLAG_RYE_HARVESTED, false)):
 		_advance_after_rye()
 	_check_debt_progress()
+	check_act1_finale()
 	if is_ending_ready():
 		_offer_ending()
 
@@ -306,6 +419,7 @@ func start_new_game() -> void:
 
 func _on_money_changed(_money: int, _debt: int) -> void:
 	_check_debt_progress()
+	check_act1_finale()
 	if is_ending_ready():
 		_offer_ending()
 
@@ -315,6 +429,7 @@ func _on_money_changed(_money: int, _debt: int) -> void:
 ## (WorldState.quest_flags["contracts_day"]), поэтому refresh() не дублирует заказы.
 func _on_day_changed(day: int, _time_of_day: float) -> void:
 	ValleyContractsScript.ensure_daily(day)
+	check_act1_finale()
 
 
 func _on_machine_crafted(machine_id: String) -> void:
@@ -331,6 +446,7 @@ func _on_machine_crafted(machine_id: String) -> void:
 ## Первый сданный заказ долины — повод для благодарности Степана и кредитора.
 ## Счётчик и флаг пишет ValleyContracts; здесь только сюжетная реакция.
 func _on_contract_completed(_contract_id: String, _reward: int) -> void:
+	check_act1_finale()
 	var done := int(WorldState.quest_flags.get(FLAG_CONTRACTS_DONE, 0))
 	if done != 1:
 		return
@@ -350,10 +466,13 @@ func _check_debt_progress() -> void:
 		if bool(WorldState.quest_flags.get(flag, false)):
 			continue
 		WorldState.quest_flags[flag] = true
+		if flag == "debt_stage_10k":
+			WorldState.quest_flags[FLAG_ACT1_LETTER_10K] = true
 		EventBus.notification.emit(String(stage["letter"]))
 		if String(WorldState.quest_step) == STEP_PAY_DEBT:
 			# Обновляем остаток в тексте текущей цели.
 			set_step(STEP_PAY_DEBT)
+	advance_act_if_ready()
 
 
 func _offer_ending() -> void:
@@ -362,6 +481,10 @@ func _offer_ending() -> void:
 	_ending_offered = true
 	set_step(STEP_ENDING)
 	EventBus.ending_ready.emit()
+
+
+func _flag(flag: String) -> bool:
+	return bool(WorldState.quest_flags.get(flag, false))
 
 
 func _has_automation() -> bool:

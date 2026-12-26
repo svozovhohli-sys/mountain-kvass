@@ -17,6 +17,12 @@ extends InteractableBase
 @export var prompt: String = "[E] Поговорить"
 ## Реплики по порядку; диалог листает их кнопкой «Далее».
 @export var lines: Array[String] = []
+## Вводная реплика первого [E] (docs/STORY_50H.md, Акт I). Пусто — первого
+## разговора нет, работают обычные lines.
+@export var intro_lines: Array[String] = []
+## Флаг WorldState.quest_flags «уже познакомились» (nina_met / ignat_met).
+## Пусто — знакомства не отслеживаем.
+@export var met_flag: String = ""
 ## Чертёж-подарок при первом разговоре: machine_id (пусто — ничего не даёт).
 ## Сам .tres берётся через Registry, поэтому здесь только id станка.
 @export var grants_machine_id: String = ""
@@ -70,8 +76,14 @@ func _show_dialog() -> void:
 	dialog.cancelled.connect(_on_dialog_finished)
 	_dialog = dialog
 
+	# Первый [E]: вводная реплика вместо обычных и короткий тост о знакомстве.
+	var first_meeting := _is_first_meeting()
+	var dialog_lines: Array = (intro_lines if first_meeting else lines).duplicate()
+	if first_meeting:
+		WorldState.quest_flags[met_flag] = true
+		EventBus.notification.emit("Новое знакомство: %s" % speaker)
+
 	# Чертёж-подарок выдаём до открытия: его реплика сразу попадает в диалог.
-	var dialog_lines: Array = lines.duplicate()
 	var granted := _grant_blueprint_line()
 	if not granted.is_empty():
 		dialog_lines.append(granted)
@@ -82,6 +94,13 @@ func _show_dialog() -> void:
 	else:
 		get_tree().root.add_child(dialog)
 	dialog.open({"title": speaker, "lines": dialog_lines})
+
+
+## Первый разговор: есть флаг знакомства и он ещё не взведён.
+func _is_first_meeting() -> bool:
+	if met_flag.is_empty() or intro_lines.is_empty():
+		return false
+	return not bool(WorldState.quest_flags.get(met_flag, false))
 
 
 ## Один раз отдаёт чертёж grants_machine_id и возвращает реплику о нём.

@@ -224,6 +224,17 @@ const MASTER_IGNAT_LINES: Array[String] = [
 const MASTER_IGNAT_GRANT := "auto_stirrer"
 const MASTER_IGNAT_GRANT_LINE := "Держи чертёж мешалки: ворот с лопастями на крышку котла. Сусло остынет втрое быстрее, и стоять над паром с ковшом не придётся."
 
+## Вводные реплики первого [E] (Акт I, docs/STORY_50H.md): ягодный квас и первый заказ,
+## первый станок и мешалка. Дальше разговор идёт по обычным репликам выше.
+const BABA_NINA_INTRO_LINES: Array[String] = [
+	"А-а, долговой! Заходи, чаю налью. Почтальон уже всё разнёс, так что стесняться нечего.",
+	"Ягодный квас сейчас в цене: малина, смородина на ржаном сусле. Свари партию — неси, попробую. Первый заказ сдашь — долина запомнит.",
+]
+const MASTER_IGNAT_INTRO_LINES: Array[String] = [
+	"Значит, ты и есть тот, кто в доме Матвея завёлся. Сусло руками мешать — полдня пропадёт.",
+	"Собери первый станок на верстаке — и цикл пойдёт сам. А пока вот, держи, пригодится.",
+]
+
 ## Верх площадок-плит (перекрёсток, дорожка в огороде): 1.8 см над землёй —
 ## трава не прорастает сквозь настил, а игрок не спотыкается о торец.
 ## Ленты тропинок из PATH_SEGMENTS лежат на PATH_GROUND_LIFT — они повторяют
@@ -3242,11 +3253,13 @@ func _build_phase2_props() -> void:
 	# отличие жителей — только модель, подсказка и реплики.
 	_place_npc("BabaNina", "Баба Нина", "[E] Поговорить с Бабой Ниной",
 		BABA_NINA_POSITION, BABA_NINA_YAW, BABA_NINA_RADIUS, BABA_NINA_HEIGHT,
-		BABA_NINA_LINES, Phase2Props.build_baba_nina())
+		BABA_NINA_LINES, Phase2Props.build_baba_nina(),
+		"", "", BABA_NINA_INTRO_LINES, Story.FLAG_NINA_MET)
 	_place_npc("MasterIgnat", "Мастер Игнат", "[E] Поговорить с Мастером Игнатом",
 		MASTER_IGNAT_POSITION, MASTER_IGNAT_YAW, MASTER_IGNAT_RADIUS, MASTER_IGNAT_HEIGHT,
 		MASTER_IGNAT_LINES, Phase2Props.build_master_ignat(),
-		MASTER_IGNAT_GRANT, MASTER_IGNAT_GRANT_LINE)
+		MASTER_IGNAT_GRANT, MASTER_IGNAT_GRANT_LINE,
+		MASTER_IGNAT_INTRO_LINES, Story.FLAG_IGNAT_MET)
 
 	# Колесо вращает valley.gd: узел ставим так, чтобы его origin совпадал с осью.
 	var wheel := Phase2Props.build_water_wheel(WATER_WHEEL_RADIUS)
@@ -3259,12 +3272,15 @@ func _build_phase2_props() -> void:
 func _place_npc(node_name: String, speaker: String, prompt: String,
 		position: Vector3, yaw_deg: float, radius: float, height: float,
 		lines: Array[String], body: Node3D,
-		grants_machine_id: String = "", grant_line: String = "") -> void:
+		grants_machine_id: String = "", grant_line: String = "",
+		intro_lines: Array[String] = [], met_flag: String = "") -> void:
 	var npc := AmbientNpc.new()
 	npc.name = node_name
 	npc.speaker = speaker
 	npc.prompt = prompt
 	npc.lines = lines
+	npc.intro_lines = intro_lines
+	npc.met_flag = met_flag
 	npc.collider_radius = radius
 	npc.collider_height = height
 	# Чертёж-подарок (Фаза 2.2): у Игната — мешалка сусла, у Нины пока ничего.

@@ -77,7 +77,7 @@ layout_mode = 1
 offset_left = 18.0
 offset_top = 12.0
 offset_right = 320.0
-offset_bottom = 120.0
+offset_bottom = 140.0
 mouse_filter = 2
 theme_override_constants/separation = 0
 
@@ -88,6 +88,14 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 17
 text = "День 1"
+
+[node name="ActLabel" type="Label" parent="Root/StatsBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.86, 0.8, 0.66, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 13
+text = "Акт I — Первый ковш"
 
 [node name="TimeLabel" type="Label" parent="Root/StatsBox"]
 layout_mode = 2

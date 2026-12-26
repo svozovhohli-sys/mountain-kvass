@@ -64,6 +64,8 @@ func _show_choice() -> void:
 	_add_body("Оба финала — не «правильный» и «неправильный». Выбор только за тобой.")
 	_add_button("Остаться в долине — круг замкнётся", choose.bind("creditor"))
 	_add_button("Уехать в город — квас станет легендой", choose.bind("celebrity"))
+	if Story.is_school_ending_unlocked():
+		_add_button("Открыть школу квасоваров - вари с людьми", choose.bind("school"))
 	_add_hint("После эпилога можно остаться в долине: хозяйство и все станки сохранятся.")
 
 

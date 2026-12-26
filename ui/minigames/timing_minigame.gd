@@ -149,11 +149,13 @@ func _build_ui() -> void:
 	box.add_child(row)
 
 	_stop_button = Button.new()
+	_stop_button.focus_mode = Control.FOCUS_NONE
 	_stop_button.custom_minimum_size = Vector2(150, 36)
 	_stop_button.pressed.connect(_on_stop_pressed)
 	row.add_child(_stop_button)
 
 	_cancel_button = Button.new()
+	_cancel_button.focus_mode = Control.FOCUS_NONE
 	_cancel_button.text = "Отмена (Esc)"
 	_cancel_button.custom_minimum_size = Vector2(130, 36)
 	_cancel_button.pressed.connect(cancel)

@@ -30,7 +30,10 @@ func _init() -> void:
 		return
 
 	_test_milestones()
-	_test_debt_and_endings()
+	await _test_debt_and_endings()
+	_test_act1()
+	_test_acts_2_to_5()
+	await _test_act1_intro()
 	await _test_valley_flow()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -71,6 +74,92 @@ func _test_milestones() -> void:
 		"собранная автоматика ведёт к погашению долга")
 	_check(String(_story.get_quest_text("pay_debt")).contains("осталось"),
 		"текст цели долга показывает остаток")
+
+
+# ---------------------------------------------------------------------------
+# Акт I
+# ---------------------------------------------------------------------------
+
+func _test_act1() -> void:
+	print("\n[Акт I]")
+	_world.reset_new_game()
+	_check_eq(String(_story.get_act_label()), "Акт I — Первый ковш", "новая игра — Акт I")
+	_story.check_act1_finale()
+	_check(not bool(_world.quest_flags.get("notebook_found", false)), "без условий тетради нет")
+
+	_world.apply_intent({"action": "add_money", "amount": 10_000})
+	_story.pay_debt(10_000)
+	_check(bool(_world.quest_flags.get("notebook_found", false)), "платёж 10 000 ₽ открывает тетрадь")
+
+	_world.reset_new_game()
+	_world.quest_flags["contracts_completed"] = 1
+	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
+	_story.refresh()
+	_check(bool(_world.quest_flags.get("notebook_found", false)), "заказ и станок открывают тетрадь")
+
+	var stepan: Node = load("res://entities/npc/stepan_npc.gd").new()
+	_world.quest_flags["stepan_intro_done"] = true
+	root.add_child(stepan)
+	stepan.call("interact", null)
+	_check(bool(_world.quest_flags.get("act1_done", false)), "разговор со Степаном завершает Акт I")
+	_check_eq(String(_story.get_act_label()), "Акт II — Ремесло и корни", "после тетради — Акт II")
+	stepan.call("_on_dialog_finished")
+	stepan.free()
+	_world.reset_new_game()
+
+
+## Акт I: письмо 10 000 ₽ приходит один раз; первый [E] у Нины даёт вводную.
+func _test_act1_intro() -> void:
+	print("\n[Акт I: письмо и знакомство]")
+	_world.reset_new_game()
+
+	# `notification` совпадает с Object.notification(): берём сигнал явным Signal.
+	var notification_signal := Signal(_bus, "notification")
+	var notes: Array[String] = []
+	var on_note := func(text: String) -> void: notes.append(text)
+	notification_signal.connect(on_note)
+
+	_world.apply_intent({"action": "add_money", "amount": 15_000})
+	_story.pay_debt(10_000)
+	_check(bool(_world.quest_flags.get("act1_letter_10k_shown", false)),
+		"платёж 10 000 ₽ отмечает письмо Акта I")
+	_story.pay_debt(5_000)
+	_story.refresh()
+	var letters := 0
+	for note in notes:
+		if String(note).contains("Первый платёж дошёл"):
+			letters += 1
+	_check_eq(letters, 1, "письмо 10 000 ₽ не дублируется при дальнейших платежах и refresh()")
+	notification_signal.disconnect(on_note)
+
+	# Первый [E] у Нины: вводная реплика и флаг знакомства; повторный — обычные реплики.
+	var nina: Node = load("res://entities/npc/ambient_npc.gd").new()
+	nina.name = "TestNina"
+	nina.speaker = "Баба Нина"
+	nina.set("lines", ["обычная реплика"] as Array[String])
+	nina.set("intro_lines", ["вводная реплика"] as Array[String])
+	nina.met_flag = "nina_met"
+	root.add_child(nina)
+
+	nina.call("interact", null)
+	var first: Node = root.get_node_or_null("TestNinaDialog")
+	var first_lines: Array = (first.get("context") as Dictionary).get("lines", []) if first != null else []
+	_check(not first_lines.is_empty() and String(first_lines[0]) == "вводная реплика",
+		"первый [E] у Нины открывает вводную реплику")
+	_check(bool(_world.quest_flags.get("nina_met", false)), "первый [E] ставит флаг nina_met")
+
+	nina.call("_on_dialog_finished")
+	await process_frame
+	nina.call("interact", null)
+	var again: Node = root.get_node_or_null("TestNinaDialog")
+	var again_lines: Array = (again.get("context") as Dictionary).get("lines", []) if again != null else []
+	_check(not again_lines.is_empty() and String(again_lines[0]) == "обычная реплика",
+		"повторный [E] у Нины — обычные реплики")
+
+	nina.call("_on_dialog_finished")
+	await process_frame
+	nina.free()
+	_world.reset_new_game()
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +319,74 @@ func _test_valley_flow() -> void:
 	valley.queue_free()
 	await process_frame
 	_world.reset_new_game()
+
+
+## Акты II–V: подписи по флагам, авто-переход по порогам, однократные письма 50k/250k/500k, школа.
+func _test_acts_2_to_5() -> void:
+	print("\n[Акты II–V]")
+	_world.reset_new_game()
+
+	var labels := [
+		"Акт I — Первый ковш",
+		"Акт II — Ремесло и корни",
+		"Акт III — Холодные ветра",
+		"Акт IV — Ярмарка на перевале",
+		"Акт V — Миллион и тишина",
+	]
+	var act_flags := ["act1_done", "act2_done", "act3_done", "act4_done"]
+	for i in labels.size():
+		if i > 0:
+			_world.quest_flags[act_flags[i - 1]] = true
+		_check_eq(String(_story.get_act_label()), labels[i], "подпись акта: %s" % labels[i])
+
+	# Авто-переход: 50k при закрытом Акте I закрывает Акт II, 250k - Акт III.
+	_world.reset_new_game()
+	_world.quest_flags["act1_done"] = true
+	var notes: Array[String] = []
+	var notification_signal := Signal(_bus, "notification")
+	var on_note := func(text: String) -> void: notes.append(text)
+	notification_signal.connect(on_note)
+
+	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
+	_story.pay_debt(50_000)
+	_check(bool(_world.quest_flags.get("act2_done", false)), "50k при Акте I - закрыт Акт II")
+	_check(not bool(_world.quest_flags.get("act3_done", false)), "Акт III не закрыт на 50k")
+	_check_eq(_count_notes(notes, "Сроки поджимают"), 1, "письмо 50k пришло один раз")
+
+	_story.pay_debt(200_000)
+	_story.refresh()
+	_check(bool(_world.quest_flags.get("act3_done", false)), "250k - закрыт Акт III")
+	_check_eq(_count_notes(notes, "Итого 250 000"), 1, "письмо 250k пришло один раз")
+
+	_story.pay_debt(250_000)
+	_story.refresh()
+	_story.refresh()
+	_check_eq(_count_notes(notes, "Половина."), 1, "письмо 500k пришло один раз (без дублей)")
+	_check_eq(_count_notes(notes, "Сроки поджимают"), 1, "письмо 50k не дублируется")
+	_check_eq(_count_notes(notes, "Итого 250 000"), 1, "письмо 250k не дублируется")
+	notification_signal.disconnect(on_note)
+
+	# Школа: нужны три квеста и все основные станки; флаг school_unlocked открывает сразу.
+	_world.reset_new_game()
+	_check(not bool(_story.is_school_ending_unlocked()), "школа закрыта в начале игры")
+	for flag in ["stepan_quest_done", "nina_quest_done", "ignat_quest_done"]:
+		_world.quest_flags[flag] = true
+	_check(not bool(_story.is_school_ending_unlocked()), "школа закрыта без станков")
+	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter", "auto_bottler"]:
+		_world.machines_built.append(machine_id)
+	_check(bool(_story.is_school_ending_unlocked()), "школа открыта: квесты + все станки")
+	_world.reset_new_game()
+	_world.quest_flags["school_unlocked"] = true
+	_check(bool(_story.is_school_ending_unlocked()), "школа открыта по флагу school_unlocked")
+	_world.reset_new_game()
+
+
+func _count_notes(notes: Array[String], needle: String) -> int:
+	var count := 0
+	for note in notes:
+		if String(note).contains(needle):
+			count += 1
+	return count
 
 
 # ---------------------------------------------------------------------------
