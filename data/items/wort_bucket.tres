@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_mang3"]
+
+[resource]
+script = ExtResource("1_mang3")
+id = "wort_bucket"
+display_name = "Ведро сусла"
+description = "Тёплое сладкое сусло. Пока не забродило — просто хлебный чай."
+tags = Array[String](["heavy", "liquid"])
+stack_max = 1
+base_price = 6
+label_slot = false

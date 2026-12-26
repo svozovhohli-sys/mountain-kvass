@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="MachineData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/machine_data.gd" id="1_as7r2"]
+
+[resource]
+script = ExtResource("1_as7r2")
+id = "auto_stirrer"
+display_name = "Мешалка сусла"
+tier = 1
+branch = "brewing"
+throughput = 3.0
+power_source = "water"

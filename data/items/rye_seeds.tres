@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_5e4s8"]
+
+[resource]
+script = ExtResource("1_5e4s8")
+id = "rye_seeds"
+display_name = "Семена ржи"
+description = "Горсть ржи на посев. Бросить в борозду — и ждать дождя."
+tags = Array[String](["seed"])
+stack_max = 100
+base_price = 2
+label_slot = false

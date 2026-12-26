@@ -1,0 +1,157 @@
+class_name BottlingStation
+extends StationInteractable
+## Розлив и закупорка (этап 5). 1 fermented_kvass + 1 empty_bottle -> 1 бутылка.
+##
+## Уровень налива — зоны «недолив / норма / пена». Любой исход даёт бутылку:
+## брак на розливе не уничтожает партию, он только пишется в качество.
+##
+## Сорт берётся из того, что реально стоит в бочке (Фаза 2): полуфабрикат
+## `fermented_kvass_okroshka` идёт в свою бутылку, базовый — в классическую.
+## Если в бочке лежат оба, решает сорт последней партии (bottle_sort).
+##
+## Фаза 2.2: скрафченный «Разливочный станок» (machine_id = auto_bottler) льёт
+## сам — [E] запускает автомат без мини-игры. Уровень ровный («ok»), то есть
+## автоматизация экономит время и нервы, но не даёт качества выше идеальной руки.
+
+const KVASS := "fermented_kvass"
+const OKROSHKA_KVASS := "fermented_kvass_okroshka"
+const BOTTLE := "empty_bottle"
+const PRODUCT := "bottle_kvass_classic"
+const PRODUCT_OKROSHKA := "bottle_kvass_okroshka"
+
+## Совпадают с Ids.FLAVOR_CLASSIC_RYE / Ids.FLAVOR_OKROSHKA.
+const SORT_CLASSIC := "classic_rye"
+const SORT_OKROSHKA := "okroshka"
+
+## Фаза 2.2: автоматизация розлива. Станок собирается на верстаке.
+const AUTO_BOTTLER := "auto_bottler"
+## Автомат льёт ровно: недолива и пены нет, но и бонуса к качеству тоже.
+const AUTO_QUALITY := "ok"
+
+
+func _ready() -> void:
+	super._ready()
+	# Стол розлива с тазом, воронкой и стойкой бутылок (основание на y = 0).
+	add_child(KvassModels.build_bottling_bench())
+
+
+func get_prompt(_player: Node) -> String:
+	if not has_batch():
+		return "[E] Нужен готовый квас в бочке"
+	if WorldState.get_item_count(BOTTLE) < 1:
+		return "[E] Нужны пустые бутылки (лавка)"
+	if has_auto_bottler():
+		return "[E] Автомат розлива: налить и закупорить"
+	return super.get_prompt(_player)
+
+
+## Автомат работает без мини-игры: [E] сразу наливает и закупоривает бутылку.
+## Без станка — обычный ручной розлив через бегунок.
+func interact(player: Node) -> void:
+	if not has_auto_bottler():
+		super.interact(player)
+		return
+	if _busy or _minigame != null:
+		return
+	if not Ids.is_valid_id(station_id):
+		push_warning("%s: некорректный station_id '%s'" % [name, station_id])
+		return
+	if not WorldState.try_claim(station_id, 0):
+		EventBus.notification.emit("Станок занят")
+		return
+	bottle(AUTO_QUALITY)
+	WorldState.release(station_id, 0)
+
+
+func _build_minigame(_player: Node) -> MinigameBase:
+	if not has_batch():
+		EventBus.notification.emit("Сначала дождитесь брожения")
+		return null
+	if WorldState.get_item_count(BOTTLE) < 1:
+		EventBus.notification.emit("Нужны пустые бутылки")
+		return null
+	return TimingMinigame.new()
+
+
+func _make_context(player: Node) -> Dictionary:
+	var ctx := super._make_context(player)
+	ctx["title"] = "Розлив и закупорка"
+	ctx["hint"] = "Держи уровень в норме: недолив и пена — брак, но бутылка всё равно уйдёт."
+	ctx["button"] = "Закупорить"
+	ctx["speed"] = 0.8
+	ctx["zones"] = [
+		{
+			"from": 0.0, "to": 0.38, "label": "Недолив", "value": "thin",
+			"color": Color(0.40, 0.50, 0.62, 0.55),
+			"marker_color": Color(0.78, 0.88, 1.0),
+		},
+		{
+			"from": 0.38, "to": 0.80, "label": "Норма", "value": "ok",
+			"color": Color(0.30, 0.55, 0.32, 0.6),
+			"marker_color": Color(0.72, 1.0, 0.66),
+		},
+		{
+			"from": 0.80, "to": 1.0, "label": "Пена", "value": "foam",
+			"color": Color(0.80, 0.74, 0.55, 0.6),
+			"marker_color": Color(1.0, 0.94, 0.68),
+		},
+	]
+	return ctx
+
+
+func _apply_minigame_result(result: Dictionary) -> void:
+	bottle(String(result.get("value", "ok")))
+
+
+func bottle(quality: String = "ok") -> bool:
+	var batch := batch_item()
+	if WorldState.get_item_count(batch) < 1:
+		EventBus.notification.emit("Сначала дождитесь брожения")
+		return false
+	if WorldState.get_item_count(BOTTLE) < 1:
+		EventBus.notification.emit("Нужны пустые бутылки")
+		return false
+	if not consume_item(batch, 1):
+		return false
+	if not consume_item(BOTTLE, 1):
+		return false
+
+	WorldState.batch_quality["bottle"] = quality
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
+	})
+	WorldState.apply_intent({"action": "add_item", "item_id": product_for(batch), "qty": 1})
+	EventBus.notification.emit("Бутылка закупорена")
+	return true
+
+
+# ---------------------------------------------------------------------------
+# Что разливаем
+# ---------------------------------------------------------------------------
+
+## Квас в бочке: сорт последней партии (Фаза 2), иначе что есть, иначе классика.
+## Таблица приоритетов детерминирована, чтобы тесты и лавка видели одно и то же.
+func batch_item() -> String:
+	var sort := String(WorldState.batch_quality.get("bottle_sort", SORT_CLASSIC))
+	if sort == SORT_OKROSHKA and WorldState.get_item_count(OKROSHKA_KVASS) > 0:
+		return OKROSHKA_KVASS
+	if WorldState.get_item_count(KVASS) > 0:
+		return KVASS
+	if WorldState.get_item_count(OKROSHKA_KVASS) > 0:
+		return OKROSHKA_KVASS
+	return KVASS
+
+
+func product_for(item_id: String) -> String:
+	return PRODUCT_OKROSHKA if item_id == OKROSHKA_KVASS else PRODUCT
+
+
+func has_batch() -> bool:
+	return WorldState.get_item_count(KVASS) > 0 or WorldState.get_item_count(OKROSHKA_KVASS) > 0
+
+
+## true — «Разливочный станок» скрафчен на верстаке (Фаза 2.2).
+func has_auto_bottler() -> bool:
+	return (WorldState.machines_built as Array).has(AUTO_BOTTLER)

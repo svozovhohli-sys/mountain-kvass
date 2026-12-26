@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_as7r2"]
+
+[resource]
+script = ExtResource("1_as7r2")
+id = "bp_auto_stirrer"
+display_name = "Чертёж: мешалка сусла"
+machine_id = "auto_stirrer"
+source_landmark = "master_ignat"
+required_resources = {
+"pine_wood": 3,
+"rope": 1,
+"scrap_metal": 2
+}
+tier = 1
+description = "Ворот с лопастями на крышке котла: сам размешивает сусло и обдувает его холодным воздухом. Охлаждение с 90 до 22–28 °C идёт втрое быстрее — жать [E] не обязательно. Собери на верстаке в сарае."

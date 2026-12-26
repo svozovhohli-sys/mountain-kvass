@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_okrbt"]
+
+[resource]
+script = ExtResource("1_okrbt")
+id = "bottle_kvass_okroshka"
+display_name = "Бутылка кваса «Окрошечный»"
+description = "Кислый, звонкий, с холодком — сорт на жару. Ценится дороже базового."
+tags = Array[String](["bottle", "kvass", "sale", "okroshka"])
+stack_max = 12
+base_price = 190
+label_slot = true

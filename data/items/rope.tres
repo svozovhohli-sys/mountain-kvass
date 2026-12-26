@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_6tsoy"]
+
+[resource]
+script = ExtResource("1_6tsoy")
+id = "rope"
+display_name = "Пеньковая верёвка"
+description = "Связывает всё: ящики, упряжь, зиплайн."
+tags = Array[String](["rope"])
+stack_max = 20
+base_price = 3
+label_slot = false

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="RecipeData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/recipe_data.gd" id="1_ntc07"]
+
+[resource]
+script = ExtResource("1_ntc07")
+id = "recipe_rye_flour"
+display_name = "Помол ржи"
+inputs = {
+"rye_grain": 2
+}
+output_id = "rye_flour"
+output_qty = 1
+station_type = "mill"
+craft_time = 6.0

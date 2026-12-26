@@ -1,0 +1,188 @@
+class_name CraftUi
+extends MinigameBase
+## Верстак: список известных чертежей и крафт станков.
+##
+## Чертёж — это machine_id в WorldState.blueprints_known; требования берутся
+## из BlueprintData.required_resources, а не хардкодятся в UI. Крафт списывает
+## ресурсы и шлёт intent "craft_machine" — сам станок в мире появляется
+## отдельно (в Фазе 1 это опция штампа на столе этикеток).
+
+var _list: VBoxContainer
+var _status_label: Label
+
+
+func _ready() -> void:
+	_build_ui()
+	super._ready()
+
+
+func _open() -> void:
+	_rebuild()
+
+
+func _rebuild() -> void:
+	if _list == null:
+		return
+	for child in _list.get_children():
+		_list.remove_child(child)
+		child.queue_free()
+
+	var machine_ids: Array = context.get("blueprints", [])
+	if machine_ids.is_empty():
+		_add_label("Известных чертежей нет. Ищите их в мире.")
+		return
+
+	for machine_id in machine_ids:
+		var blueprint: BlueprintData = Registry.get_blueprint_by_machine(String(machine_id))
+		if blueprint == null:
+			continue
+		_add_blueprint_row(String(machine_id), blueprint)
+
+
+func _add_blueprint_row(machine_id: String, blueprint: BlueprintData) -> void:
+	var built := (WorldState.machines_built as Array).has(machine_id)
+	var affordable := WorldState.has_items(blueprint.required_resources)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+
+	var text := VBoxContainer.new()
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.add_theme_constant_override("separation", 0)
+	row.add_child(text)
+
+	var title := Label.new()
+	title.text = String(blueprint.display_name)
+	title.add_theme_font_size_override("font_size", 14)
+	text.add_child(title)
+
+	var requirements := Label.new()
+	requirements.text = _requirements_text(blueprint.required_resources)
+	requirements.add_theme_font_size_override("font_size", 12)
+	requirements.add_theme_color_override(
+		"font_color",
+		Color(0.86, 0.88, 0.74) if affordable else Color(0.95, 0.62, 0.55)
+	)
+	requirements.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.add_child(requirements)
+
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(110, 30)
+	button.text = "Собран" if built else "Собрать"
+	button.disabled = built or not affordable
+	if not built:
+		button.pressed.connect(craft.bind(machine_id))
+	row.add_child(button)
+
+	_list.add_child(row)
+
+
+## Публичный крафт (его же дёргает test_step3, минуя UI).
+func craft(machine_id: String) -> bool:
+	var blueprint: BlueprintData = Registry.get_blueprint_by_machine(machine_id)
+	if blueprint == null:
+		_set_status("Чертёж не найден")
+		return false
+	# Правило проекта: станок собирается только по открытому чертежу.
+	if not (WorldState.blueprints_known as Array).has(machine_id):
+		_set_status("Чертёж не открыт — сначала найдите его в мире")
+		_rebuild()
+		return false
+	if (WorldState.machines_built as Array).has(machine_id):
+		_set_status("Уже собран")
+		return false
+	if not WorldState.has_items(blueprint.required_resources):
+		_set_status("Не хватает материалов")
+		_rebuild()
+		return false
+	for item_id in blueprint.required_resources:
+		WorldState.apply_intent({
+			"action": "consume_item",
+			"item_id": String(item_id),
+			"qty": int(blueprint.required_resources[item_id]),
+		})
+	WorldState.apply_intent({"action": "craft_machine", "machine_id": machine_id})
+	_set_status("Собрано: %s" % String(blueprint.display_name))
+	_rebuild()
+	return true
+
+
+func _requirements_text(requirements: Dictionary) -> String:
+	var parts: Array[String] = []
+	for item_id in requirements:
+		var item: ItemData = Registry.get_item(String(item_id))
+		var name := String(item.display_name) if item != null else String(item_id)
+		var have := WorldState.get_item_count(String(item_id))
+		var need := int(requirements[item_id])
+		parts.append("%s %d/%d" % [name, have, need])
+	return "Нужно: " + ", ".join(parts)
+
+
+func _add_label(text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.78, 0.8, 0.72))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_list.add_child(label)
+
+
+func _set_status(text: String) -> void:
+	if _status_label != null:
+		_status_label.text = text
+
+
+func _build_ui() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.07, 0.5)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(520, 0)
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	panel.add_child(margin)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	margin.add_child(box)
+
+	var title := Label.new()
+	title.text = "Верстак"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.74))
+	box.add_child(title)
+
+	var hint := Label.new()
+	hint.text = "Только известные чертежи. Материалы списываются сразу."
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.72, 0.74, 0.68))
+	box.add_child(hint)
+
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 8)
+	box.add_child(_list)
+
+	_status_label = Label.new()
+	_status_label.add_theme_font_size_override("font_size", 12)
+	_status_label.add_theme_color_override("font_color", Color(0.82, 0.88, 0.74))
+	box.add_child(_status_label)
+
+	var close_button := Button.new()
+	close_button.text = "Закрыть (Esc)"
+	close_button.custom_minimum_size = Vector2(0, 34)
+	close_button.pressed.connect(cancel)
+	box.add_child(close_button)

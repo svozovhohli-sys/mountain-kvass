@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_okrkv"]
+
+[resource]
+script = ExtResource("1_okrkv")
+id = "fermented_kvass_okroshka"
+display_name = "Перебродивший окрошечный квас"
+description = "Партия без сахара, зрела долго: кислая, звонкая, под окрошку."
+tags = Array[String](["liquid", "fermented", "okroshka"])
+stack_max = 10
+base_price = 12
+label_slot = false

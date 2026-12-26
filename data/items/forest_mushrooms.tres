@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_fm3x8"]
+
+[resource]
+script = ExtResource("1_fm3x8")
+id = "forest_mushrooms"
+display_name = "Лесные грибы"
+description = "Крепкие грибы из-под ельника. В кадку не просятся, зато на стол и на обмен — в самый раз."
+tags = Array[String](["ingredient", "forage"])
+stack_max = 30
+base_price = 6
+label_slot = false

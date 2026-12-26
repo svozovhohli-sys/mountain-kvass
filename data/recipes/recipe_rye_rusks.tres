@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="RecipeData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/recipe_data.gd" id="1_bgw43"]
+
+[resource]
+script = ExtResource("1_bgw43")
+id = "recipe_rye_rusks"
+display_name = "Сухари в печи"
+inputs = {
+"firewood": 1,
+"rye_flour": 1
+}
+output_id = "rye_rusks"
+output_qty = 3
+station_type = "oven"
+craft_time = 10.0

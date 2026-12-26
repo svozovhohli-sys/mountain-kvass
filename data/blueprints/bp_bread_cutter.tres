@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bc4t9"]
+
+[resource]
+script = ExtResource("1_bc4t9")
+id = "bp_bread_cutter"
+display_name = "Чертёж: сухарорезка"
+machine_id = "bread_cutter"
+source_landmark = "barn"
+required_resources = {
+"birch_wood": 2,
+"scrap_metal": 2
+}
+tier = 1
+description = "Рама с ножом-гребёнкой: режет подсушенный хлеб ровными ломтями, и из партии выходит на один сухарь больше. Ставится к печи. Чертёж лежит в сарае, собери станок на верстаке."

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_fh0kb"]
+
+[resource]
+script = ExtResource("1_fh0kb")
+id = "birch_wood"
+display_name = "Берёзовая древесина"
+description = "Светлая, ровная, идёт на точные узлы и штампы."
+tags = Array[String](["wood"])
+stack_max = 50
+base_price = 3
+label_slot = false

@@ -1,0 +1,224 @@
+[gd_scene load_steps=22 format=3]
+
+[ext_resource type="Script" path="res://world/valley/valley.gd" id="1_valley"]
+[ext_resource type="Environment" path="res://world/lighting/env_low.tres" id="2_env_low"]
+[ext_resource type="Script" path="res://world/valley/valley_builder.gd" id="3_builder"]
+[ext_resource type="PackedScene" path="res://entities/player/player.tscn" id="4_player"]
+[ext_resource type="PackedScene" path="res://entities/props/porch_radio.tscn" id="5_radio"]
+[ext_resource type="PackedScene" path="res://entities/props/bed_interactable.tscn" id="6_bed"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="7_hud"]
+[ext_resource type="PackedScene" path="res://ui/pause_menu.tscn" id="8_pause"]
+[ext_resource type="Script" path="res://stations/milling/plot_interactable.gd" id="9_plot"]
+[ext_resource type="Script" path="res://world/landmarks/stream_interactable.gd" id="10_stream"]
+[ext_resource type="Script" path="res://stations/milling/oven_station.gd" id="11_oven"]
+[ext_resource type="Script" path="res://stations/brewing/boiler_station.gd" id="12_boiler"]
+[ext_resource type="Script" path="res://stations/brewing/barrel_station.gd" id="13_barrel"]
+[ext_resource type="Script" path="res://stations/bottling/bottling_station.gd" id="14_bottling"]
+[ext_resource type="Script" path="res://stations/labels/label_station.gd" id="15_labels"]
+[ext_resource type="Script" path="res://entities/npc/stepan_npc.gd" id="16_stepan"]
+[ext_resource type="Script" path="res://world/landmarks/shop_interactable.gd" id="17_shop"]
+[ext_resource type="Script" path="res://stations/base/workbench_station.gd" id="18_workbench"]
+[ext_resource type="Script" path="res://stations/base/blueprint_pickup.gd" id="19_blueprint"]
+[ext_resource type="Script" path="res://stations/base/resource_pickup.gd" id="20_resource"]
+[ext_resource type="PackedScene" path="res://ui/label_canvas.tscn" id="21_label_canvas"]
+
+[node name="Valley" type="Node3D"]
+script = ExtResource("1_valley")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." groups=["world_environment"]]
+environment = ExtResource("2_env_low")
+
+[node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
+transform = Transform3D(0.866025, 0.25, -0.433013, 0, 0.866025, 0.5, 0.5, -0.433013, 0.75, 0, 20, 0)
+light_color = Color(1, 0.937255, 0.827451, 1)
+light_energy = 1.1
+shadow_enabled = false
+
+[node name="ValleyBuilder" type="Node3D" parent="."]
+script = ExtResource("3_builder")
+
+[node name="Player" parent="." instance=ExtResource("4_player")]
+transform = Transform3D(0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, 0.866025, 0, 0.2, 8.4)
+
+[node name="PorchRadio" parent="." instance=ExtResource("5_radio")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, 0.05, 5.35)
+
+[node name="Bed" parent="." instance=ExtResource("6_bed")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.9, 0.04, -1.4)
+
+[node name="Stations" type="Node3D" parent="."]
+
+[node name="Plot01" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, -2.4)
+script = ExtResource("9_plot")
+station_id = "plot_01"
+plot_id = "plot_01"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Plot02" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, 2.4)
+script = ExtResource("9_plot")
+station_id = "plot_02"
+plot_id = "plot_02"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Plot03" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.6, 0, -2.4)
+script = ExtResource("9_plot")
+station_id = "plot_03"
+plot_id = "plot_03"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Plot04" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.6, 0, 2.4)
+script = ExtResource("9_plot")
+station_id = "plot_04"
+plot_id = "plot_04"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Plot05" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.2, 0, -2.4)
+script = ExtResource("9_plot")
+station_id = "plot_05"
+plot_id = "plot_05"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Plot06" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.2, 0, 2.4)
+script = ExtResource("9_plot")
+station_id = "plot_06"
+plot_id = "plot_06"
+collider_size = Vector3(2.2, 0.6, 1.6)
+collider_offset_y = 0.25
+
+[node name="Stream" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0, -20.2)
+script = ExtResource("10_stream")
+
+[node name="OvenStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.1, 0, 18.5)
+script = ExtResource("11_oven")
+station_id = "stepan_oven_01"
+station_name = "Печь и сухари"
+collider_size = Vector3(2.2, 1.3, 1.3)
+collider_offset_y = 0.65
+
+[node name="BoilerStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.8, 0, 18.5)
+script = ExtResource("12_boiler")
+station_id = "stepan_boiler_01"
+station_name = "Котёл для сусла"
+collider_size = Vector3(1.4, 1.6, 1.4)
+collider_offset_y = 0.8
+
+[node name="BarrelStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.5, 0, 18.5)
+script = ExtResource("13_barrel")
+station_id = "stepan_barrel_01"
+station_name = "Дубовая бочка"
+collider_size = Vector3(1.3, 1.4, 1.3)
+collider_offset_y = 0.7
+
+[node name="BottlingStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.2, 0, 18.5)
+script = ExtResource("14_bottling")
+station_id = "stepan_bottling_01"
+station_name = "Розлив и закупорка"
+collider_size = Vector3(1.4, 1.2, 1.2)
+collider_offset_y = 0.6
+
+[node name="LabelStation" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.9, 0, 18.5)
+script = ExtResource("15_labels")
+station_id = "stepan_labels_01"
+station_name = "Стол этикеток"
+collider_size = Vector3(1.4, 1.2, 1.1)
+collider_offset_y = 0.6
+
+[node name="Stepan" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(0.819152, 0, 0.573576, 0, 1, 0, -0.573576, 0, 0.819152, 19.4, 0, 14.4)
+script = ExtResource("16_stepan")
+
+[node name="Shop" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, 56.5)
+script = ExtResource("17_shop")
+station_id = "shop_shop_01"
+station_name = "Торговать"
+collider_size = Vector3(4, 1.2, 0.9)
+collider_offset_y = 0.6
+
+[node name="Workbench" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.4, 0, -13.9)
+script = ExtResource("18_workbench")
+station_id = "shed_workbench_01"
+station_name = "Верстак (крафт)"
+collider_size = Vector3(1.95, 1, 0.85)
+collider_offset_y = 0.5
+
+[node name="BlueprintPickup" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.7, 0.9, -13.7)
+script = ExtResource("19_blueprint")
+machine_id = "handcart"
+display_name = "тачка"
+
+[node name="BlueprintBreadCutter" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.3, 0.62, -10.7)
+script = ExtResource("19_blueprint")
+machine_id = "bread_cutter"
+display_name = "сухарорезка"
+
+[node name="BlueprintAutoBottler" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.6, 0, 17.4)
+script = ExtResource("19_blueprint")
+machine_id = "auto_bottler"
+display_name = "разливочный станок"
+
+[node name="ResourceBirch" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.9, 0, -9.6)
+script = ExtResource("20_resource")
+item_id = "birch_wood"
+qty = 2
+display_name = "берёзовые брёвна"
+
+[node name="ResourcePine" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.1, 0, -9.8)
+script = ExtResource("20_resource")
+item_id = "pine_wood"
+qty = 3
+display_name = "сосновые брёвна"
+
+[node name="ResourceScrap" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.3, 0, -9.4)
+script = ExtResource("20_resource")
+item_id = "scrap_metal"
+qty = 4
+display_name = "куча лома"
+
+[node name="ResourceCloth" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.9, 0, -10.5)
+script = ExtResource("20_resource")
+item_id = "cloth"
+qty = 1
+display_name = "мешок ткани"
+
+[node name="ResourceRope" type="StaticBody3D" parent="Stations"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.3, 0, -10.6)
+script = ExtResource("20_resource")
+item_id = "rope"
+qty = 1
+display_name = "моток верёвки"
+
+[node name="HUD" parent="." instance=ExtResource("7_hud")]
+
+[node name="MinigameLayer" type="CanvasLayer" parent="." groups=["minigame_layer"]]
+process_mode = 3
+layer = 15
+
+[node name="LabelCanvas" parent="MinigameLayer" instance=ExtResource("21_label_canvas")]
+
+[node name="PauseMenu" parent="." instance=ExtResource("8_pause")]

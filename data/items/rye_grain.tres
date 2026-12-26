@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_4u1wv"]
+
+[resource]
+script = ExtResource("1_4u1wv")
+id = "rye_grain"
+display_name = "Зерно ржи"
+description = "Крепкое северное зерно. Пахнет пылью и солнцем."
+tags = Array[String](["grain"])
+stack_max = 100
+base_price = 4
+label_slot = false

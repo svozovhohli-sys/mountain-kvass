@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_5wqs1"]
+
+[resource]
+script = ExtResource("1_5wqs1")
+id = "bp_handcart"
+display_name = "Чертёж: деревянная тачка"
+machine_id = "handcart"
+source_landmark = "barn"
+required_resources = {
+"pine_wood": 3,
+"rope": 1,
+"scrap_metal": 2
+}
+tier = 1
+description = "Сосновый кузов, ось из лома, верёвка на ручки. Возит ящики и кеги, но не любит камней."

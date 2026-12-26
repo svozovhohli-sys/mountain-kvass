@@ -1,0 +1,306 @@
+extends CanvasLayer
+## Игровой HUD: прицел, подсказки взаимодействия, часы/деньги/долг, perf-блок,
+## заметка дела, уведомления, индикатор ноши, инвентарь и затемнение для сна.
+##
+## HUD ничего не мутирует, кроме собственного отображения: он читает
+## WorldState/EventBus, а блокировку управления отдаёт игроку через
+## player.set_input_locked(). Автолоад-независим: узлы ищутся по группе.
+##
+## process_mode = ALWAYS: уведомления и тосты работают и в паузе.
+
+const NOTIFICATION_LIFETIME := 3.5
+const NOTIFICATION_FADE := 0.4
+const MAX_NOTIFICATIONS := 5
+const PERF_REFRESH_INTERVAL := 0.25
+
+@onready var prompt_label: Label = $Root/PromptLabel
+@onready var alt_prompt_label: Label = $Root/AltPromptLabel
+@onready var day_label: Label = $Root/StatsBox/DayLabel
+@onready var time_label: Label = $Root/StatsBox/TimeLabel
+@onready var money_label: Label = $Root/StatsBox/MoneyLabel
+@onready var debt_label: Label = $Root/StatsBox/DebtLabel
+@onready var perf_box: PanelContainer = $Root/PerfBox
+@onready var fps_label: Label = $Root/PerfBox/Margin/Lines/FpsLabel
+@onready var ms_label: Label = $Root/PerfBox/Margin/Lines/MsLabel
+@onready var draw_label: Label = $Root/PerfBox/Margin/Lines/DrawLabel
+@onready var tris_label: Label = $Root/PerfBox/Margin/Lines/TrisLabel
+@onready var preset_label: Label = $Root/PerfBox/Margin/Lines/PresetLabel
+@onready var notifications: VBoxContainer = $Root/Notifications
+@onready var quest_label: Label = $Root/QuestLabel
+@onready var carried_label: Label = $Root/CarriedLabel
+@onready var inventory_panel: PanelContainer = $Root/InventoryPanel
+@onready var inventory_list: Label = $Root/InventoryPanel/Margin/VBox/List
+@onready var fade_rect: ColorRect = $Root/FadeRect
+
+var _inventory_open := false
+var _perf_timer := 0.0
+var _last_carried_text := ""
+
+
+func _ready() -> void:
+	add_to_group("hud")
+	perf_box.visible = true
+	fade_rect.visible = false
+
+	EventBus.notification.connect(_on_notification)
+	EventBus.inventory_changed.connect(_refresh_inventory)
+	EventBus.quest_updated.connect(_on_quest_updated)
+	EventBus.money_changed.connect(func(_money: int, _debt: int) -> void: _refresh_stats())
+
+	_refresh_stats()
+	_refresh_quest()
+	_refresh_inventory()
+	prompt_label.text = ""
+	alt_prompt_label.text = ""
+	carried_label.text = ""
+
+
+func _process(delta: float) -> void:
+	_refresh_clock()
+	_update_perf(delta)
+	_update_interaction_prompts()
+	_update_carried_indicator()
+
+
+# ---------------------------------------------------------------------------
+# Ввод
+# ---------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	# В паузе HUD не перехватывает инвентарь — этим занят PauseMenu.
+	if get_tree().paused:
+		return
+	if event.is_action_pressed("toggle_perf_hud"):
+		perf_box.visible = not perf_box.visible
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("inventory_toggle"):
+		if _inventory_open:
+			close_inventory()
+		else:
+			open_inventory()
+		get_viewport().set_input_as_handled()
+
+
+func open_inventory() -> void:
+	_inventory_open = true
+	inventory_panel.visible = true
+	_refresh_inventory()
+	_set_player_input_locked(true)
+
+
+func close_inventory() -> void:
+	if not _inventory_open:
+		return
+	_inventory_open = false
+	inventory_panel.visible = false
+	_set_player_input_locked(false)
+
+
+func is_inventory_open() -> bool:
+	return _inventory_open
+
+
+# ---------------------------------------------------------------------------
+# Часы / деньги / долг
+# ---------------------------------------------------------------------------
+
+func _refresh_clock() -> void:
+	var total_minutes := int(WorldState.time_of_day * 1440.0) % 1440
+	day_label.text = "День %d" % WorldState.day
+	time_label.text = "%02d:%02d" % [total_minutes / 60, total_minutes % 60]
+
+
+func _refresh_stats() -> void:
+	day_label.text = "День %d" % WorldState.day
+	money_label.text = "Деньги: %s ₽" % _format_money(WorldState.money)
+	debt_label.text = "Долг: %s ₽" % _format_money(WorldState.debt)
+
+
+func _format_money(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	var count := 0
+	for i in range(digits.length() - 1, -1, -1):
+		out = digits[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = " " + out
+	return ("-" if value < 0 else "") + out
+
+
+# ---------------------------------------------------------------------------
+# Perf-блок (F3)
+# ---------------------------------------------------------------------------
+
+func _update_perf(delta: float) -> void:
+	_perf_timer -= delta
+	if _perf_timer > 0.0:
+		return
+	_perf_timer = PERF_REFRESH_INTERVAL
+	if not perf_box.visible:
+		return
+
+	var fps := Engine.get_frames_per_second()
+	fps_label.text = "FPS: %d" % fps
+	ms_label.text = "ms: %.1f" % (1000.0 / maxf(float(fps), 1.0))
+	draw_label.text = "Draw calls: %d" % int(
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+	)
+	tris_label.text = "Tris: %d" % int(
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+	)
+	preset_label.text = "Preset: %s / vsync %s" % [
+		GraphicsSettings.get_preset(),
+		"on" if GraphicsSettings.get_vsync() else "off",
+	]
+
+
+# ---------------------------------------------------------------------------
+# Прицел и подсказки
+# ---------------------------------------------------------------------------
+
+func _update_interaction_prompts() -> void:
+	var player := _player()
+	if player == null or bool(player.get("input_locked")):
+		prompt_label.text = ""
+		alt_prompt_label.text = ""
+		return
+
+	var target: Variant = player.call("get_focus_target")
+	if target == null or not is_instance_valid(target):
+		prompt_label.text = ""
+		alt_prompt_label.text = ""
+		return
+
+	prompt_label.text = String(target.call("get_prompt", player))
+	alt_prompt_label.text = String(target.call("get_alt_prompt", player))
+
+
+func _update_carried_indicator() -> void:
+	var player := _player()
+	if player == null:
+		return
+	var carry: Variant = player.get("carry")
+	if carry == null or not bool(carry.call("is_carrying")):
+		if not _last_carried_text.is_empty():
+			_last_carried_text = ""
+			carried_label.text = ""
+		return
+
+	var text := "В руках: %s" % String(carry.call("get_carried_display_name"))
+	if text != _last_carried_text:
+		_last_carried_text = text
+		carried_label.text = text
+
+
+# ---------------------------------------------------------------------------
+# Дело и уведомления
+# ---------------------------------------------------------------------------
+
+func _refresh_quest() -> void:
+	var step := String(WorldState.quest_step)
+	var text := _quest_text(step)
+	quest_label.text = "Дело: %s" % text
+
+
+func _quest_text(step_id: String) -> String:
+	match step_id:
+		"talk_stepan_intro":
+			return "поговорить с Дедом Степаном"
+		"":
+			return "—"
+		_:
+			return step_id.replace("_", " ")
+
+
+func _on_quest_updated(step_id: String, text: String) -> void:
+	if text.is_empty():
+		quest_label.text = "Дело: %s" % _quest_text(step_id)
+	else:
+		quest_label.text = "Дело: %s" % text
+
+
+func _on_notification(text: String) -> void:
+	while notifications.get_child_count() >= MAX_NOTIFICATIONS:
+		var oldest := notifications.get_child(0)
+		notifications.remove_child(oldest)
+		oldest.queue_free()
+
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.74, 1.0))
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_font_size_override("font_size", 15)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notifications.add_child(label)
+
+	var tween := create_tween()
+	tween.tween_interval(NOTIFICATION_LIFETIME)
+	tween.tween_property(label, "modulate:a", 0.0, NOTIFICATION_FADE)
+	tween.tween_callback(label.queue_free)
+
+
+# ---------------------------------------------------------------------------
+# Инвентарь
+# ---------------------------------------------------------------------------
+
+func _refresh_inventory() -> void:
+	if inventory_list == null:
+		return
+
+	var lines: Array[String] = []
+	var total_items := 0
+	for item_id in WorldState.inventory:
+		var qty := int(WorldState.inventory[item_id])
+		if qty <= 0:
+			continue
+		var item: ItemData = Registry.get_item(String(item_id))
+		var display_name := String(item.display_name) if item != null else String(item_id)
+		var tags := ""
+		if item != null and not item.tags.is_empty():
+			tags = "  [%s]" % ", ".join(item.tags)
+		lines.append("• %s ×%d%s" % [display_name, qty, tags])
+		total_items += qty
+
+	if lines.is_empty():
+		inventory_list.text = "Пусто.\n\nСоберите урожай, наберите воды из ручья или загляните в сарай."
+		return
+	lines.sort()
+	lines.append("")
+	lines.append("Всего предметов: %d" % total_items)
+	inventory_list.text = "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Затемнение (сон)
+# ---------------------------------------------------------------------------
+
+func fade_out(duration: float = 0.6) -> void:
+	fade_rect.visible = true
+	var tween := create_tween()
+	tween.tween_property(fade_rect, "color:a", 1.0, duration)
+	await tween.finished
+
+
+func fade_in(duration: float = 0.9) -> void:
+	fade_rect.visible = true
+	var tween := create_tween()
+	tween.tween_property(fade_rect, "color:a", 0.0, duration)
+	await tween.finished
+	fade_rect.visible = false
+
+
+# ---------------------------------------------------------------------------
+# Хелперы
+# ---------------------------------------------------------------------------
+
+func _player() -> Node:
+	return get_tree().get_first_node_in_group("player")
+
+
+func _set_player_input_locked(locked: bool) -> void:
+	var player := _player()
+	if player != null and player.has_method("set_input_locked"):
+		player.set_input_locked(locked)

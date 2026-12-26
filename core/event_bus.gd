@@ -1,0 +1,17 @@
+extends Node
+## Шина сигналов (autoload `EventBus`).
+## Визуалы и UI подписываются на изменения, а не опрашивают WorldState каждый кадр.
+
+## Любая успешная мутация WorldState. topic = имя intent'а ("add_item", "toggle_radio", ...).
+signal state_changed(topic: String)
+signal money_changed(new_money: int, debt: int)
+signal day_changed(day: int, time_of_day: float)
+signal inventory_changed()
+signal plot_changed(plot_id: String)
+signal station_changed(station_id: String)
+signal radio_changed(is_on: bool, track_index: int)
+signal blueprint_unlocked(machine_id: String)
+signal machine_crafted(machine_id: String)
+signal quest_updated(step_id: String, text: String)
+signal label_saved(label_id: String)
+signal notification(text: String)

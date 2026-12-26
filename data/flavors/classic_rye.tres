@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="FlavorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/flavor_data.gd" id="1_uwmq1"]
+
+[resource]
+script = ExtResource("1_uwmq1")
+id = "classic_rye"
+display_name = "Классический ржаной"
+base_price_min = 100
+base_price_max = 140
+recipe_ref = "recipe_bottle_classic"

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_78x08"]
+
+[resource]
+script = ExtResource("1_78x08")
+id = "rye_flour"
+display_name = "Ржаная мука"
+description = "Свежий помол. Чем мельче, тем лучше сухари."
+tags = Array[String](["flour"])
+stack_max = 50
+base_price = 8
+label_slot = false

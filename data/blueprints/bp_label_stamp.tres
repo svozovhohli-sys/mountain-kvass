@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_6k1ng"]
+
+[resource]
+script = ExtResource("1_6k1ng")
+id = "bp_label_stamp"
+display_name = "Чертёж: деревянный штамп-пресс"
+machine_id = "label_stamp"
+source_landmark = "stepan_or_barn"
+required_resources = {
+"birch_wood": 2,
+"cloth": 1,
+"scrap_metal": 2
+}
+tier = 1
+description = "Дед Степан чертил на обороте газеты. Рычаг, плита, тряпичная подушка — и ручной рисунок идёт в тираж."

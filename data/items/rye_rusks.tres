@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_rhya7"]
+
+[resource]
+script = ExtResource("1_rhya7")
+id = "rye_rusks"
+display_name = "Ржаные сухари"
+description = "Основа кваса. Сухие, тёмные, с горчинкой."
+tags = Array[String](["food", "ingredient"])
+stack_max = 50
+base_price = 12
+label_slot = false

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_uwbuo"]
+
+[resource]
+script = ExtResource("1_uwbuo")
+id = "bottle_kvass_classic"
+display_name = "Бутылка кваса «Классический ржаной»"
+description = "Тёмное стекло, твоя этикетка. Главный товар долины."
+tags = Array[String](["bottle", "kvass", "sale"])
+stack_max = 12
+base_price = 120
+label_slot = true

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_mpdc6"]
+
+[resource]
+script = ExtResource("1_mpdc6")
+id = "pine_wood"
+display_name = "Сосновая древесина"
+description = "Универсальный каркасный материал долины."
+tags = Array[String](["wood"])
+stack_max = 50
+base_price = 2
+label_slot = false

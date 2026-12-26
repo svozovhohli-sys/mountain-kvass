@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="FlavorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/flavor_data.gd" id="1_okrfl"]
+
+[resource]
+script = ExtResource("1_okrfl")
+id = "okroshka"
+display_name = "Окрошечный"
+base_price_min = 150
+base_price_max = 200
+recipe_ref = "recipe_bottle_okroshka"

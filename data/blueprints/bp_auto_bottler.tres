@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_ab5n3"]
+
+[resource]
+script = ExtResource("1_ab5n3")
+id = "bp_auto_bottler"
+display_name = "Чертёж: разливочный станок"
+machine_id = "auto_bottler"
+source_landmark = "barn"
+required_resources = {
+"pine_wood": 2,
+"cloth": 1,
+"scrap_metal": 3
+}
+tier = 1
+description = "Сифон с поплавком: сам держит уровень налива и закупоривает бутылку без мини-игры. Налив ровный — не хуже идеальной руки, но и не лучше. Собери на верстаке в сарае."
