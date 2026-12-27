@@ -32,6 +32,25 @@ extends InteractableBase
 @export var collider_radius := 0.45
 @export var collider_height := 1.9
 
+## Учебные реплики после знакомства (второй и далее [E]). Выбираются по имени узла,
+## потому что .tres/реплики builder'а не меняем. Флаг урока ставится один раз.
+const NINA_NODE := "BabaNina"
+const IGNAT_NODE := "MasterIgnat"
+const NINA_FORAGE_LINES: Array[String] = [
+	"Кто в лес за ягодами да травами ходит — тот и квас богатый варит. Лесные дары ищи за мостом, у опушки: малина, смородина, мята — подбирай у кустов по [E].",
+	"Ягоду закидывай прямо в котёл, пока сусло варится. Траву — туда же, в котёл. Лесной квас в городе берут охотнее.",
+]
+const IGNAT_HANDCART_LINES: Array[String] = [
+	"Сначала тачка, сосед. Чертёж деревянной тачки лежит в сарае — собери её на верстаке, руками столько не натаскаешь.",
+	"Ключи от пикапа дам, когда закроешь Акт I у Степана: 10 000 ₽ и тетрадь. Приходи тогда.",
+]
+const IGNAT_TRUCK_LINES: Array[String] = [
+	"Держи ключи от пикапа. Подойди к кузову и нажми [E] — ящики грузить, а [F] — сесть за руль.",
+	"В кузове вози ящики в лавку. Тоннель к городу короче пешком не сделаешь — на колёсах быстрее.",
+]
+## Заказы: сдаются в лавке, +50% за заказ (Степан тоже об этом говорит).
+const CONTRACTS_NOTE := "Заказы долины на доске в лавке: сдашь — +50% к цене."
+
 var _dialog: MinigameBase = null
 
 
@@ -88,6 +107,10 @@ func _show_dialog() -> void:
 	if not granted.is_empty():
 		dialog_lines.append(granted)
 
+	# Учебный урок — только после знакомства и не поверх вводной реплики.
+	if not first_meeting:
+		dialog_lines.append_array(_lesson_lines())
+
 	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
 	if layer != null:
 		layer.add_child(dialog)
@@ -101,6 +124,65 @@ func _is_first_meeting() -> bool:
 	if met_flag.is_empty() or intro_lines.is_empty():
 		return false
 	return not bool(WorldState.quest_flags.get(met_flag, false))
+
+
+## Учебные реплики: Нина — лесные дары, Игнат — тачка и ключи от пикапа. Каждый
+## урок ставит свой флаг и выдаётся один раз. Пустой массив — урока нет.
+func _lesson_lines() -> Array:
+	if name == NINA_NODE:
+		return _nina_lesson()
+	if name == IGNAT_NODE:
+		return _ignat_lesson()
+	return []
+
+
+## Нина: первый повторный [E] — урок про лес и котёл; квест закрывается на
+## следующем разговоре или раньше, если ягоды/травы уже в инвентаре.
+func _nina_lesson() -> Array:
+	var out: Array = []
+	var lesson_seen := _flag(Story.FLAG_FORAGE_LESSON)
+	if not lesson_seen:
+		WorldState.quest_flags[Story.FLAG_FORAGE_LESSON] = true
+		out.append_array(NINA_FORAGE_LINES)
+		if not _flag(Story.FLAG_CONTRACTS_LESSON):
+			WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
+			out.append(CONTRACTS_NOTE)
+	if not _flag(Story.FLAG_NINA_QUEST_DONE) and (lesson_seen or _has_forage()):
+		WorldState.quest_flags[Story.FLAG_NINA_QUEST_DONE] = true
+		EventBus.notification.emit("Баба Нина: лесные дары — твой квас")
+	return out
+
+
+## Игнат: сначала тачка; ключи от пикапа — только после закрытия Акта I.
+## Квест закрыт, когда есть и мешалка (auto_stirrer), и пикап.
+func _ignat_lesson() -> Array:
+	var out: Array = []
+	if not _flag(Story.FLAG_TRUCK_UNLOCKED):
+		if _flag(Story.FLAG_ACT1_DONE):
+			WorldState.quest_flags[Story.FLAG_TRUCK_UNLOCKED] = true
+			EventBus.notification.emit("Мастер Игнат выдал ключи от пикапа")
+			out.append_array(IGNAT_TRUCK_LINES)
+		else:
+			out.append_array(IGNAT_HANDCART_LINES)
+	if not _flag(Story.FLAG_IGNAT_QUEST_DONE) and _flag(Story.FLAG_TRUCK_UNLOCKED) and _has_stirrer():
+		WorldState.quest_flags[Story.FLAG_IGNAT_QUEST_DONE] = true
+		EventBus.notification.emit("Мастер Игнат: мешалка и пикап — хозяйство на ходу")
+	return out
+
+
+func _flag(flag: String) -> bool:
+	return bool(WorldState.quest_flags.get(flag, false))
+
+
+## Ягоды или травы в инвентаре — Нина считает урок усвоенным.
+func _has_forage() -> bool:
+	return WorldState.get_item_count("forest_berries") > 0 or WorldState.get_item_count("wild_herbs") > 0
+
+
+## Мешалка получена: чертёж от Игната или уже собранный станок.
+func _has_stirrer() -> bool:
+	return (WorldState.blueprints_known as Array).has("auto_stirrer") \
+		or (WorldState.machines_built as Array).has("auto_stirrer")
 
 
 ## Один раз отдаёт чертёж grants_machine_id и возвращает реплику о нём.

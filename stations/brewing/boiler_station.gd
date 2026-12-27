@@ -17,8 +17,8 @@ extends StationInteractable
 ## взмах, чтобы игрок не ждал впустую. Сон (advance_day) остужает партию сразу.
 ##
 ## Фаза 2.2: скрафченная «Мешалка сусла» (machine_id = auto_stirrer) крутит
-## лопасти сама, и естественное остывание идёт втрое быстрее — [E] не нужен,
-## но и не запрещён: рука по-прежнему даёт свои −8 °C за взмах.
+## лопасти сама, но охлаждение остаётся ручным: ускорения от мешалки нет,
+## вторая мини-игра «Охлаждение» честная. [E] по-прежнему даёт −8 °C за взмах.
 
 const BrewingScript := preload("res://ui/minigames/brewing_minigame.gd")
 const CoolingScript := preload("res://ui/minigames/cooling_minigame.gd")
@@ -40,10 +40,13 @@ const COOL_DEG_PER_GAME_HOUR := 36.0
 ## Один взмах/ковш холодной воды.
 const STIR_DROP_DEG := 8.0
 
-## Фаза 2.2: автоматизация охлаждения. Мешалка — станок с верстака.
+## Фаза 2.2: мешалка — станок с верстака (только флаг/визуал, охлаждение не меняет).
 const AUTO_STIRRER := "auto_stirrer"
-## Во сколько раз мешалка ускоряет естественное остывание партии.
-const STIRRER_COOLING_SPEEDUP := 3.0
+
+## Добавки сусла: сорт → предмет инвентаря (списывается 1 шт.).
+const ADDITIVE_ITEM := {"berry": "forest_berries", "herbal": "wild_herbs"}
+
+var _upgrade_visual: Node3D
 
 
 func _ready() -> void:
@@ -54,6 +57,7 @@ func _ready() -> void:
 	var steam := AmbientFx.steam(10)
 	steam.position = Vector3(0.0, 0.92, 0.0)
 	add_child(steam)
+	_setup_upgrade_visual()
 	# Ночь/сон остужают партию мгновенно: ждать 2 игровых часа у котла ночью глупо.
 	if not EventBus.day_changed.is_connected(_on_day_changed):
 		EventBus.day_changed.connect(_on_day_changed)
@@ -68,11 +72,24 @@ func _process(delta: float) -> void:
 	tick_cooling(delta)
 
 
+## Автоварка классики с мешалкой (альт-клавиша): мгновенно, качество ok, без мини-игры.
+func get_alt_prompt(_player: Node) -> String:
+	if not has_auto_stirrer() or is_wort_hot():
+		return ""
+	return "[R] Автоварка классики (мешалка)"
+
+
+func alt_interact(_player: Node) -> void:
+	if not has_auto_stirrer() or is_wort_hot() or _busy or _minigame != null:
+		return
+	boil("ok", 1.0)
+
+
 func get_prompt(player: Node) -> String:
 	var temp := wort_temp()
 	if temp > PITCH_MAX_TEMP:
 		if has_auto_stirrer():
-			return "[E] Мешалка сама остужает сусло: %.0f °C (в бочку — 22–28 °C)" % temp
+			return "[E] Мешалка сусла: размешать вручную, %.0f °C (в бочку — 22–28 °C)" % temp
 		return "[E] Размешать сусло: %.0f °C (в бочку — 22–28 °C)" % temp
 	if temp > AMBIENT_TEMP + 0.5:
 		return "Сусло остыло: %.0f °C — можно переливать в бочку" % temp
@@ -98,6 +115,7 @@ func _build_minigame(player: Node) -> MinigameBase:
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
+	ctx["auto_stir"] = has_auto_stirrer()
 	if is_wort_hot():
 		ctx["title"] = "Охлаждение сусла"
 		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт."
@@ -111,7 +129,8 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	if String(result.get("kind", "")) == "cool":
 		_finish_cooling(result)
 		return
-	boil(String(result.get("value", "ok")), float(result.get("quality", 1.0)))
+	boil(String(result.get("value", "ok")), float(result.get("quality", 1.0)),
+		String(result.get("additive", "")))
 
 
 ## Итог охлаждения. Без температуры (headless) — обычное «размешать» на −8 °C.
@@ -129,7 +148,8 @@ func _finish_cooling(result: Dictionary) -> void:
 		EventBus.notification.emit("Размешали: %.0f °C" % after)
 
 
-func boil(quality: String = "ok", quality_score: float = 1.0) -> bool:
+## additive: "" (классика) / "berry" / "herbal". Добавка списывается 1 шт. при варке.
+func boil(quality: String = "ok", quality_score: float = 1.0, additive: String = "") -> bool:
 	if wort_temp() > PITCH_MAX_TEMP:
 		EventBus.notification.emit("Прошлая партия ещё горячая — сначала остудите")
 		return false
@@ -140,11 +160,19 @@ func boil(quality: String = "ok", quality_score: float = 1.0) -> bool:
 	if player == null or not has_input(player, WATER):
 		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return false
+	if additive != "" and WorldState.get_item_count(ADDITIVE_ITEM.get(additive, "")) < 1:
+		EventBus.notification.emit("Добавки не осталось в инвентаре")
+		return false
 	if not consume_item(RUSKS, 1):
 		return false
 	# Вода может быть в руках или в инвентаре — забираем откуда есть.
 	if not take_input(player, WATER):
 		return false
+	if additive != "":
+		consume_item(String(ADDITIVE_ITEM[additive]), 1)
+		WorldState.batch_quality["additive"] = additive
+	else:
+		WorldState.batch_quality.erase("additive")
 
 	WorldState.batch_quality["boil"] = quality
 	# Числовое качество помешивания (0..1) — по образцу barrel_station «smoke».
@@ -160,10 +188,14 @@ func boil(quality: String = "ok", quality_score: float = 1.0) -> bool:
 		give_output(player, WORT)
 	else:
 		WorldState.apply_intent({"action": "add_item", "item_id": WORT, "qty": 1})
-	if quality == "spilled":
+	if additive == "berry":
+		EventBus.notification.emit("Сварено ягодное сусло! %.0f °C" % wort_temp())
+	elif additive == "herbal":
+		EventBus.notification.emit("Сварено травяное сусло! %.0f °C" % wort_temp())
+	elif quality == "spilled":
 		EventBus.notification.emit("Сусло убежало, но часть спасена — остудите до 22–28 °C")
 	elif has_auto_stirrer():
-		EventBus.notification.emit("Сусло готово: %.0f °C — мешалка остудит его сама" % wort_temp())
+		EventBus.notification.emit("Сусло готово: %.0f °C — остудите вручную до 22–28 °C" % wort_temp())
 	else:
 		EventBus.notification.emit("Сусло готово: %.0f °C — остудите до 22–28 °C" % wort_temp())
 	return true
@@ -190,14 +222,12 @@ func is_ready_for_pitching() -> bool:
 
 
 ## Охлаждение по реальному времени (вызывается из _process и тестами).
-## С мешалкой (auto_stirrer) партия остывает в STIRRER_COOLING_SPEEDUP раз быстрее.
+## Мешалка (auto_stirrer) на скорость остывания не влияет.
 func tick_cooling(real_seconds: float) -> void:
 	var temp := wort_temp()
 	if temp <= AMBIENT_TEMP or real_seconds <= 0.0:
 		return
 	var drop := COOL_DEG_PER_GAME_HOUR * real_seconds / REAL_SECONDS_PER_GAME_HOUR
-	if has_auto_stirrer():
-		drop *= STIRRER_COOLING_SPEEDUP
 	_set_wort_temp(temp - drop)
 
 
@@ -229,3 +259,43 @@ func _on_day_changed(_day: int, _time_of_day: float) -> void:
 	# Ночь или сон: партия остыла до уличной температуры.
 	if wort_temp() > AMBIENT_TEMP:
 		_set_wort_temp(AMBIENT_TEMP)
+
+
+# ---------------------------------------------------------------------------
+# Визуал апгрейда
+# ---------------------------------------------------------------------------
+
+func _setup_upgrade_visual() -> void:
+	_upgrade_visual = _build_upgrade_visual()
+	add_child(_upgrade_visual)
+	_refresh_upgrade_visual()
+	EventBus.machine_crafted.connect(_on_machine_crafted)
+	EventBus.game_loaded.connect(_refresh_upgrade_visual)
+
+
+func _refresh_upgrade_visual() -> void:
+	_upgrade_visual.visible = has_auto_stirrer()
+
+
+func _on_machine_crafted(machine_id: String) -> void:
+	if machine_id == AUTO_STIRRER:
+		_refresh_upgrade_visual()
+
+
+## Мешалка: мост над котлом, мотор-редуктор, вал и лопасть.
+func _build_upgrade_visual() -> Node3D:
+	var b := KvassModels.Builder.new()
+	for side: float in [-1.0, 1.0]:
+		b.box("iron", Vector3(side * 0.56, 0.66, 0.0), Vector3(0.05, 1.32, 0.07))
+		b.box("iron", Vector3(side * 0.56, 0.015, 0.0), Vector3(0.10, 0.03, 0.18))
+	b.box("steel", Vector3(0.0, 1.34, 0.0), Vector3(1.20, 0.06, 0.10))
+	# Редуктор на перекладине и мотор сбоку.
+	b.box("iron", Vector3(0.0, 1.43, 0.0), Vector3(0.17, 0.12, 0.15))
+	b.cyl("brass", Vector3(0.0, 1.505, 0.0), 0.07, 0.07, 0.035, 10)
+	b.cyl("green", Vector3(0.20, 1.44, 0.0), 0.075, 0.075, 0.20, 10, Vector3(0.0, 0.0, 90.0))
+	b.cyl("steel", Vector3(0.315, 1.44, 0.0), 0.05, 0.05, 0.03, 10, Vector3(0.0, 0.0, 90.0))
+	# Вал и лопасти у поверхности сусла.
+	b.cyl("steel", Vector3(0.0, 1.09, 0.0), 0.022, 0.022, 0.50, 8)
+	b.box("steel", Vector3(0.0, 0.88, 0.0), Vector3(0.52, 0.09, 0.02), Vector3(0.0, 30.0, 0.0))
+	b.box("steel", Vector3(0.0, 0.87, 0.0), Vector3(0.30, 0.07, 0.02), Vector3(0.0, 120.0, 0.0))
+	return KvassModels._finish(b, "UpgradeVisual")

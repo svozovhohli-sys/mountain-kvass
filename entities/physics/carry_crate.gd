@@ -20,15 +20,24 @@ const CRATE_ITEM_ID := "kvass_crate"
 const PHYS_LAYER := 1
 const PHYS_MASK := 1
 
-## Геометрия ящика: 0.62 × 0.34 × 0.62, центр — в центре коллизии.
-const HALF_WIDTH := 0.31
-const HALF_HEIGHT := 0.17
-const FLOOR_Y := -0.15
+## Зазор над найденной поверхностью: визуальная дорога/земля в мире нарисована
+## на несколько сантиметров выше своего коллайдера (плоскость terrain). Без
+## запаса ящик «утопает» в текстуру (скрин 77), поэтому ставим с запасом.
+const DROP_CLEARANCE := 0.04
+## Страховка от провала: ниже этого порога тело считается улетевшим под мир.
+const FALL_LIMIT_Y := -0.5
+## Куда мягко возвращаем провалившийся ящик (x/z сохраняем).
+const RECOVER_Y := 0.5
+
+## Геометрия ящика: 0.5 × 0.3 × 0.5, центр — в центре коллизии.
+const HALF_WIDTH := 0.25
+const HALF_HEIGHT := 0.15
+const FLOOR_Y := -0.13
 ## Внутренние слоты 3 × 2 для моделей содержимого.
-const SLOT_XS: Array[float] = [-0.19, 0.0, 0.19]
-const SLOT_ZS: Array[float] = [-0.18, 0.18]
-const CONTENT_SCALE := 0.62
-const CONTENT_Y := -0.038
+const SLOT_XS: Array[float] = [-0.095, 0.0, 0.095]
+const SLOT_ZS: Array[float] = [-0.095, 0.095]
+const CONTENT_SCALE := 0.92
+const CONTENT_Y := 0.043
 
 const WOOD_LIGHT := Color(0.62, 0.47, 0.30)
 const WOOD_DARK := Color(0.44, 0.31, 0.19)
@@ -61,6 +70,40 @@ func _process(_delta: float) -> void:
 	# заменили другим предметом — ящик сам аккуратно встаёт у ног игрока.
 	if _carrier == null or not is_instance_valid(_carrier) or not _carry_holds_crate(_carrier):
 		put_down(_carrier)
+
+
+func _physics_process(_delta: float) -> void:
+	# Свободное тело не должно улетать под пол (дыра в коллайдере, тонкий
+	# тримеш, телепорт): мягко поднимаем его обратно и гасим скорость.
+	if carried or freeze:
+		return
+	if global_position.y >= FALL_LIMIT_Y:
+		return
+	# Ложбина ручья вырезана до -0.6, т.е. лежит ниже порога. Если под ящиком
+	# есть твёрдая поверхность — он стоит в низине, а не провалился: не трогаем,
+	# иначе он будет бесконечно прыгать между 0.5 и дном.
+	if _has_ground_below():
+		return
+	var recovered := global_position
+	recovered.y = RECOVER_Y
+	global_position = recovered
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	sleeping = false
+
+
+## Есть ли под ящиком поверхность слоя земли (1) в пределах его габарита.
+func _has_ground_below() -> bool:
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = [get_rid()]
+	var query := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3(0.0, HALF_HEIGHT, 0.0),
+		global_position + Vector3(0.0, -1.0, 0.0), PHYS_MASK, exclude)
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return false
+	# Поверхность не должна быть далеко внизу (иначе это уже падение в пустоту).
+	return float(hit.position.y) >= global_position.y - 0.2
 
 
 # ---------------------------------------------------------------------------
@@ -190,15 +233,20 @@ func put_down(player: Node = null) -> void:
 
 	if carrier != null and is_instance_valid(carrier):
 		global_position = _drop_point(carrier)
+		# Без наклона: только поворот по yaw игрока.
+		global_basis = Basis(Vector3.UP, carrier.global_rotation.y)
 		var carry := _carry_of(carrier)
 		if carry != null and _carry_holds_crate(carrier):
 			carry.call("consume_carried")
-	linear_velocity = Vector3.ZERO
-	angular_velocity = Vector3.ZERO
 	collision_layer = PHYS_LAYER
 	collision_mask = PHYS_MASK
 	visible = true
 	freeze = false
+	# Нулевая скорость — только после возврата физике: у замороженного тела
+	# скорости не применяются и ящик иначе «выстреливает» с накопленным импульсом.
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	sleeping = false
 
 
 # ---------------------------------------------------------------------------
@@ -274,11 +322,46 @@ func _carry_holds_crate(player: Node) -> bool:
 	return String(carry.get("carried_item_id")) == CRATE_ITEM_ID
 
 
+## Точка постановки: перед игроком по его yaw (наклон не берём). Если впереди
+## стена/прилавок — отступаем назад. Высоту берём raycast'ом вниз от головы,
+## чтобы ящик не провалился под землю и не встал внутри коллайдера.
 func _drop_point(player: Node) -> Vector3:
-	var forward: Vector3 = -player.global_transform.basis.z
+	var yaw_basis := Basis(Vector3.UP, player.global_rotation.y)
+	var forward: Vector3 = -yaw_basis.z
 	forward.y = 0.0
 	forward = forward.normalized() if forward.length_squared() > 0.0001 else Vector3.FORWARD
-	return player.global_position + forward * 0.7 + Vector3(0.0, 0.5, 0.0)
+	var origin: Vector3 = player.global_position
+	var space := get_world_3d().direct_space_state
+	var distance := 0.7
+	# Горизонтальная проверка: не ставим ящик внутрь стены.
+	var wall_query := PhysicsRayQueryParameters3D.create(
+		origin + Vector3(0.0, 0.5, 0.0),
+		origin + Vector3(0.0, 0.5, 0.0) + forward * (distance + HALF_WIDTH))
+	wall_query.exclude = _drop_exclusions(player)
+	var wall_hit := space.intersect_ray(wall_query)
+	if not wall_hit.is_empty():
+		distance = maxf(0.0, wall_hit.position.distance_to(origin + Vector3(0.0, 0.5, 0.0)) - HALF_WIDTH - 0.05)
+		distance = minf(distance, 0.7)
+	var target_xz := origin + forward * distance
+	# Вертикальная проверка: пол под точкой постановки. Маска — только слой
+	# земли/дороги (1), сам ящик и игрок исключены, чтобы луч не поймал себя.
+	var down_query := PhysicsRayQueryParameters3D.create(
+		Vector3(target_xz.x, origin.y + 1.5, target_xz.z),
+		Vector3(target_xz.x, origin.y - 3.0, target_xz.z))
+	down_query.collision_mask = PHYS_MASK
+	down_query.exclude = _drop_exclusions(player)
+	var down_hit := space.intersect_ray(down_query)
+	var ground_y: float = down_hit.position.y if not down_hit.is_empty() else origin.y
+	# Безопасный фолбэк: не ставим ниже нулевой плоскости мира.
+	ground_y = maxf(ground_y, 0.0)
+	return Vector3(target_xz.x, ground_y + HALF_HEIGHT + DROP_CLEARANCE, target_xz.z)
+
+
+func _drop_exclusions(player: Node) -> Array[RID]:
+	var exclude: Array[RID] = [get_rid()]
+	if player is CollisionObject3D:
+		exclude.append((player as CollisionObject3D).get_rid())
+	return exclude
 
 
 # ---------------------------------------------------------------------------
@@ -298,19 +381,19 @@ func _build() -> void:
 	_add_box(visual, Vector3(HALF_WIDTH * 2.0, 0.04, HALF_WIDTH * 2.0),
 		Vector3(0.0, FLOOR_Y, 0.0), WOOD_LIGHT)
 	for side: float in [-1.0, 1.0]:
-		_add_box(visual, Vector3(0.03, 0.22, HALF_WIDTH * 2.0),
-			Vector3(side * (HALF_WIDTH - 0.015), -0.06, 0.0), WOOD_LIGHT)
-		_add_box(visual, Vector3(HALF_WIDTH * 2.0, 0.22, 0.03),
-			Vector3(0.0, -0.06, side * (HALF_WIDTH - 0.015)), WOOD_LIGHT)
+		_add_box(visual, Vector3(0.03, 0.2, HALF_WIDTH * 2.0),
+			Vector3(side * (HALF_WIDTH - 0.015), -0.03, 0.0), WOOD_LIGHT)
+		_add_box(visual, Vector3(HALF_WIDTH * 2.0, 0.2, 0.03),
+			Vector3(0.0, -0.03, side * (HALF_WIDTH - 0.015)), WOOD_LIGHT)
 		# Верхний обод: бортик чуть темнее, чтобы ящик читался, а не «коробкой».
-		_add_box(visual, Vector3(0.05, 0.035, HALF_WIDTH * 2.0),
-			Vector3(side * (HALF_WIDTH - 0.025), 0.055, 0.0), WOOD_EDGE)
-		_add_box(visual, Vector3(HALF_WIDTH * 2.0, 0.035, 0.05),
-			Vector3(0.0, 0.055, side * (HALF_WIDTH - 0.025)), WOOD_EDGE)
+		_add_box(visual, Vector3(0.045, 0.03, HALF_WIDTH * 2.0),
+			Vector3(side * (HALF_WIDTH - 0.022), 0.135, 0.0), WOOD_EDGE)
+		_add_box(visual, Vector3(HALF_WIDTH * 2.0, 0.03, 0.045),
+			Vector3(0.0, 0.135, side * (HALF_WIDTH - 0.022)), WOOD_EDGE)
 		for other: float in [-1.0, 1.0]:
-			_add_box(visual, Vector3(0.055, 0.34, 0.055),
-				Vector3(side * (HALF_WIDTH - 0.028), 0.0,
-					other * (HALF_WIDTH - 0.028)), WOOD_DARK)
+			_add_box(visual, Vector3(0.05, 0.28, 0.05),
+				Vector3(side * (HALF_WIDTH - 0.025), 0.0,
+					other * (HALF_WIDTH - 0.025)), WOOD_DARK)
 
 	_contents = Node3D.new()
 	_contents.name = "Contents"

@@ -8,25 +8,102 @@ extends InteractableBase
 
 @export var machine_id: String = "handcart"
 @export var display_name: String = "Чертёж: тачка"
+## Флаг сюжета (WorldState.quest_flags), открывающий чертёж. Пусто — чертёж
+## лежит в мире со старта (прежнее поведение). Иначе появляется только после
+## того, как флаг станет true: см. _sync_visibility().
+@export var required_flag: String = ""
 
 var _taken := false
 var _visual: Node3D
+## Текущее состояние «скрыт гейтом» — чтобы не дёргать visible/collision зря.
+var _gated_hidden := false
 
 
 func _ready() -> void:
 	super._ready()
 	_build_collision()
 	_build_visual()
+	if not required_flag.is_empty():
+		EventBus.state_changed.connect(_on_state_changed)
+		EventBus.game_loaded.connect(_sync_visibility)
+	_sync_visibility()
+
+
+## Сюжетный гейт: чертёж виден и интерактивен только при пройденном флаге.
+## Вызывается в _ready(), на изменениях WorldState и при загрузке сейва.
+## Безопасно вызывать откуда угодно: повторный вызов без смены состояния
+## ничего не делает.
+func _sync_visibility() -> void:
+	if _taken:
+		if visible:
+			visible = false
+		return
+	var hidden := not _flag_passed()
+	if hidden == _gated_hidden:
+		return
+	_gated_hidden = hidden
+	visible = not hidden
+	if _visual != null:
+		_visual.visible = not hidden
+	var collision := get_node_or_null("Collision") as CollisionShape3D
+	if collision != null:
+		collision.set_deferred("disabled", hidden)
+
+
+func _on_state_changed(_topic: String) -> void:
+	_sync_visibility()
+
+
+## Флаг гейта пройден? Пустой required_flag — чертёж доступен всегда.
+func _flag_passed() -> bool:
+	if required_flag.is_empty():
+		return true
+	return bool(WorldState.quest_flags.get(required_flag, false))
+
+
+## Чертёж ещё не подобран и гейт пройден — можно предлагать [E].
+func _is_available() -> bool:
+	return not _taken and _flag_passed()
 
 
 func get_prompt(_player: Node) -> String:
-	if _taken:
+	_sync_visibility()
+	if not _is_available():
 		return ""
-	return "[E] Подобрать чертёж"
+	return "[E] Подобрать чертёж: %s" % _blueprint_title()
+
+
+## Русское название станка для подсказки. Источник — данные (.tres через
+## Registry): в bp_*.tres display_name вида «Чертёж: деревянная тачка», префикс
+## срезаем, чтобы не дублировать его в подсказке. Export display_name — только
+## запасной вариант (в сцене он короткий: «тачка»).
+func _blueprint_title() -> String:
+	var blueprint := Registry.get_blueprint_by_machine(machine_id)
+	if blueprint != null:
+		var title := _strip_blueprint_prefix(String(blueprint.display_name))
+		if not title.is_empty():
+			return title
+	var machine := Registry.get_machine(machine_id)
+	if machine != null:
+		var machine_title := String(machine.display_name).strip_edges()
+		if not machine_title.is_empty():
+			return machine_title
+	var fallback := _strip_blueprint_prefix(display_name)
+	if not fallback.is_empty():
+		return fallback
+	return machine_id
+
+
+func _strip_blueprint_prefix(title: String) -> String:
+	var clean := title.strip_edges()
+	if clean.begins_with("Чертёж:"):
+		clean = clean.trim_prefix("Чертёж:").strip_edges()
+	return clean
 
 
 func interact(_player: Node) -> void:
-	if _taken:
+	_sync_visibility()
+	if not _is_available():
 		return
 	_taken = true
 	WorldState.apply_intent({"action": "unlock_blueprint", "machine_id": machine_id})

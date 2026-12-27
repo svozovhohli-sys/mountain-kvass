@@ -9,6 +9,17 @@ extends Node
 ## "dx": 0, "dy": 0, "duration": сек, "button": 1}. Клавиши — имена Godot (A, E, Tab, Escape, Up, ...).
 ## Снимки: по таймеру (--shot-every) и по событиям: inventory_open, dialog_open/dialog_end,
 ## minigame_start/minigame_end. Лог: <папка>/log.txt.
+##
+## Интерактивный режим для внешнего агента — `--live-dir=DIR` (тоже включает модуль):
+##   godot --path . -- --test-driver --live-dir=C:/tmp/live
+## Агент кидает в DIR файл cmd.json, драйвер выполняет команду настоящим вводом и пишет ответ:
+##   cmd.json:  {"id": 1, "actions": [...], "shot": true, "wait": 0.2}
+##   state.json: {"id", "time_s", "scene", "mouse_mode", "player", "prompt", "money", "debt",
+##                "quest", "overlays", "truck", "shot"}, frame.png — кадр после команды.
+## Действия: press / release / hold (key, duration), mouse_move (dx, dy), click (button),
+##            click_at (x, y, button), drag (x1, y1, x2, y2, duration, button), wait (duration),
+##            text (value), quit. Авто-выход по концу `--script` в live-режиме отключён:
+##            работает до `quit` или `--quit-after`. Все действия — только Input.parse_input_event.
 
 var _active := false
 var _elapsed := 0.0
@@ -32,25 +43,54 @@ var _shop_was_open := false
 var _driven_was := false
 var _truck: Node = null
 
+## --- Интерактивный режим (файловый IPC) ---
+## Как часто опрашивать DIR/cmd.json (сек).
+const LIVE_POLL_INTERVAL := 0.1
+## Через сколько секунд после старта отдать агенту стартовый state.json + frame.png.
+const LIVE_BOOT_DELAY := 1.0
+var _live := false
+var _live_dir := ""
+var _live_poll_acc := 0.0
+## Команда выполняется (этот кадр опрос пропускаем: один cmd.json за раз).
+var _live_busy := false
+## id последней выполненной команды: повторную не исполняем.
+var _live_last_id := 0
+var _live_booted := false
+
 
 func _ready() -> void:
 	var args := _collect_args()
-	if not args.has("test-driver") or DisplayServer.get_name() == "headless":
+	var live_raw := String(args.get("live-dir", ""))
+	if DisplayServer.get_name() == "headless":
+		set_process(false)
+		return
+	if not args.has("test-driver") and live_raw.is_empty():
 		set_process(false)
 		return
 	_active = true
 	# Работаем и на паузе (PauseMenu ставит get_tree().paused): иначе не сработают --quit-after, сценарий и снимки.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_start_msec = Time.get_ticks_msec()
-	_shot_every = float(args.get("shot-every", "3"))
+	_live = not live_raw.is_empty()
+	_live_dir = _resolve_live_dir(live_raw)
+	if args.has("shot-every"):
+		_shot_every = float(args["shot-every"])
+	elif _live:
+		# В live-режиме кадр отдаём по команде (shot=true), а не по таймеру.
+		_shot_every = 0.0
 	_quit_after = float(args.get("quit-after", "-1"))
-	_shots_dir = _resolve_shots_dir(String(args.get("shots-dir", "")))
+	if args.has("shots-dir"):
+		_shots_dir = _resolve_shots_dir(String(args["shots-dir"]))
+	elif _live:
+		_shots_dir = _live_dir
+	else:
+		_shots_dir = _resolve_shots_dir("")
 	_has_script = args.has("script")
 	if _has_script:
 		_load_script(String(args["script"]))
 	RenderingServer.frame_post_draw.connect(_flush_shots)
 	get_tree().node_added.connect(_on_node_added)
-	_log("старт: shots=%s, every=%.2f, steps=%d, quit_after=%.2f" % [_shots_dir, _shot_every, _steps.size(), _quit_after])
+	_log("старт: shots=%s, every=%.2f, steps=%d, quit_after=%.2f, live=%s" % [_shots_dir, _shot_every, _steps.size(), _quit_after, _live_dir if _live else "нет"])
 
 
 func _process(_delta: float) -> void:
@@ -66,12 +106,14 @@ func _process(_delta: float) -> void:
 	_check_overlays()
 	_check_vehicle()
 	_run_steps()
+	if _live:
+		_run_live(real_delta)
 	if _finishing:
 		return
 	if _quit_after >= 0.0:
 		if _elapsed >= _quit_after:
 			_finish()
-	elif _has_script and _step_index >= _steps.size():
+	elif _has_script and not _live and _step_index >= _steps.size():
 		_finish()
 
 
@@ -97,6 +139,16 @@ func _resolve_shots_dir(raw: String) -> String:
 	if dir.is_empty():
 		var t := Time.get_datetime_dict_from_system()
 		dir = "res://screenshots/%04d-%02d-%02d_%02d-%02d-%02d" % [t.year, t.month, t.day, t.hour, t.minute, t.second]
+	if dir.begins_with("res://") or dir.begins_with("user://"):
+		dir = ProjectSettings.globalize_path(dir)
+	DirAccess.make_dir_recursive_absolute(dir)
+	return dir
+
+
+func _resolve_live_dir(raw: String) -> String:
+	if raw.is_empty():
+		return ""
+	var dir := raw
 	if dir.begins_with("res://") or dir.begins_with("user://"):
 		dir = ProjectSettings.globalize_path(dir)
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -272,3 +324,452 @@ func _log(text: String) -> void:
 	if f != null:
 		f.store_string("\n".join(_log_lines) + "\n")
 		f.close()
+
+
+# ---------------------------------------------------------------------------
+# Live-режим: файловый IPC (cmd.json → действия → state.json / frame.png)
+# ---------------------------------------------------------------------------
+
+func _run_live(real_delta: float) -> void:
+	if not _live_busy:
+		_live_poll_acc += real_delta
+		if _live_poll_acc >= LIVE_POLL_INTERVAL:
+			_live_poll_acc = 0.0
+			_poll_live()
+	if _live_booted or _live_busy or _elapsed < LIVE_BOOT_DELAY:
+		return
+	_live_booted = true
+	_live_busy = true
+	_live_boot_snapshot()
+
+
+## Стартовый экран для агента: сразу state.json (id 0) и frame.png.
+func _live_boot_snapshot() -> void:
+	await RenderingServer.frame_post_draw
+	var shot_path := _save_live_frame()
+	_write_live_state(0, shot_path)
+	_live_busy = false
+	_log("live: стартовый снимок отдан")
+
+
+func _poll_live() -> void:
+	var cmd_path := _live_dir.path_join("cmd.json")
+	if not FileAccess.file_exists(cmd_path):
+		return
+	var raw := FileAccess.get_file_as_string(cmd_path)
+	# Забираем файл сразу: даже если команда битая, второй раз её не читаем.
+	DirAccess.remove_absolute(cmd_path)
+	var parsed: Variant = JSON.parse_string(raw)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_log("live: cmd.json не JSON-объект — пропуск")
+		return
+	var cmd: Dictionary = parsed
+	var id := int(cmd.get("id", 0))
+	if id != 0 and id <= _live_last_id:
+		_log("live: команда id=%d уже выполнена — пропуск" % id)
+		return
+	_live_last_id = id
+	_live_busy = true
+	var actions: Variant = cmd.get("actions", [])
+	var count := 0
+	if typeof(actions) == TYPE_ARRAY:
+		count = (actions as Array).size()
+	_log("live: команда id=%d, действий %d" % [id, count])
+	_live_run_command(cmd)
+
+
+func _live_run_command(cmd: Dictionary) -> void:
+	var actions: Variant = cmd.get("actions", [])
+	if typeof(actions) == TYPE_ARRAY:
+		for raw in actions:
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var quit_requested: bool = await _live_do_action(raw)
+			if quit_requested:
+				_live_busy = false
+				return
+	var extra := maxf(float(cmd.get("wait", 0.0)), 0.0)
+	if extra > 0.0:
+		await _live_sleep(extra)
+	var shot_path := ""
+	if bool(cmd.get("shot", false)):
+		await RenderingServer.frame_post_draw
+		shot_path = _save_live_frame()
+	_write_live_state(_live_last_id, shot_path)
+	_live_busy = false
+
+
+## Одно действие команды. Возвращает true, если игра уже закрывается (quit).
+func _live_do_action(action: Dictionary) -> bool:
+	var type := String(action.get("type", action.get("action", "")))
+	match type:
+		"press":
+			_live_key(String(action.get("key", "")), true)
+		"release":
+			_live_key(String(action.get("key", "")), false)
+		"hold":
+			_live_key(String(action.get("key", "")), true)
+			await _live_sleep(maxf(float(action.get("duration", 0.1)), 0.0))
+			_live_key(String(action.get("key", "")), false)
+		"mouse_move":
+			_live_mouse_move(Vector2(float(action.get("dx", 0.0)), float(action.get("dy", 0.0))))
+		"click":
+			_live_click(int(action.get("button", 1)), get_viewport().get_mouse_position())
+			await get_tree().process_frame
+		"click_at":
+			var pos := Vector2(float(action.get("x", 0.0)), float(action.get("y", 0.0)))
+			await _live_click_at(pos, int(action.get("button", 1)))
+		"drag":
+			var from := Vector2(float(action.get("x1", 0.0)), float(action.get("y1", 0.0)))
+			var to := Vector2(float(action.get("x2", 0.0)), float(action.get("y2", 0.0)))
+			await _live_drag(from, to, float(action.get("duration", 0.4)), int(action.get("button", 1)))
+		"wait":
+			await _live_sleep(maxf(float(action.get("duration", 0.1)), 0.0))
+		"text":
+			_live_text(String(action.get("value", "")))
+			await get_tree().process_frame
+		"quit":
+			_log("live: quit")
+			_write_live_state(_live_last_id, "")
+			get_tree().quit(0)
+			return true
+		_:
+			_log("live: неизвестное действие '%s'" % type)
+	return false
+
+
+func _live_key(key_name: String, pressed: bool) -> void:
+	var godot_name := "Escape" if key_name == "Esc" else key_name
+	var code := OS.find_keycode_from_string(godot_name)
+	if code == KEY_NONE:
+		_log("live: неизвестная клавиша '%s'" % key_name)
+		return
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	ev.echo = false
+	Input.parse_input_event(ev)
+	_log("ввод: %s %s" % [key_name, "нажата" if pressed else "отпущена"])
+
+
+func _live_mouse_move(dv: Vector2) -> void:
+	var mv := InputEventMouseMotion.new()
+	mv.relative = dv
+	mv.position = get_viewport().get_mouse_position() + dv
+	Input.parse_input_event(mv)
+	_log("ввод: мышь сдвиг (%d, %d)" % [int(dv.x), int(dv.y)])
+
+
+## Движение мыши в точку экрана (позиция + relative, плюс warp_mouse).
+func _live_motion_to(pos: Vector2, held_button: int = 0) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = pos
+	motion.global_position = pos
+	motion.relative = pos - get_viewport().get_mouse_position()
+	if held_button > 0:
+		motion.button_mask = 1 << (held_button - 1)
+	Input.parse_input_event(motion)
+
+
+func _live_button(button: int, pressed: bool, pos: Vector2) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.button_mask = (1 << (button - 1)) if pressed else 0
+	ev.position = pos
+	ev.global_position = pos
+	Input.parse_input_event(ev)
+
+
+func _live_click(button: int, pos: Vector2) -> void:
+	_live_button(button, true, pos)
+	_live_button(button, false, pos)
+	_log("ввод: клик кнопкой %d в (%d, %d)" % [button, int(pos.x), int(pos.y)])
+
+
+## Клик в точку экрана: motion → warp_mouse → кадр → down → кадр → up.
+func _live_click_at(pos: Vector2, button: int) -> void:
+	get_viewport().warp_mouse(pos)
+	_live_motion_to(pos)
+	await get_tree().process_frame
+	_live_button(button, true, pos)
+	await get_tree().process_frame
+	_live_button(button, false, pos)
+	await get_tree().process_frame
+	_log("ввод: клик кнопкой %d в (%d, %d)" % [button, int(pos.x), int(pos.y)])
+
+
+## Плавное перетаскивание: press в start, шаги motion по времени, release в end.
+func _live_drag(from: Vector2, to: Vector2, duration: float, button: int) -> void:
+	get_viewport().warp_mouse(from)
+	_live_motion_to(from)
+	await get_tree().process_frame
+	_live_button(button, true, from)
+	await get_tree().process_frame
+	var total_ms := int(maxf(duration, 0.05) * 1000.0)
+	var started := Time.get_ticks_msec()
+	var guard := 0
+	while true:
+		var t := clampf(float(Time.get_ticks_msec() - started) / float(total_ms), 0.0, 1.0)
+		var pos := from.lerp(to, t)
+		get_viewport().warp_mouse(pos)
+		_live_motion_to(pos, button)
+		if t >= 1.0 or guard >= 600:
+			break
+		guard += 1
+		await get_tree().process_frame
+	_live_button(button, false, to)
+	await get_tree().process_frame
+	_log("ввод: перетаскивание (%d, %d) → (%d, %d), %.2f с" % [int(from.x), int(from.y), int(to.x), int(to.y), duration])
+
+
+## Текст в фокусный LineEdit: только key-события с unicode (не трогаем методы UI).
+func _live_text(value: String) -> void:
+	for i in value.length():
+		var down := InputEventKey.new()
+		down.unicode = value.unicode_at(i)
+		down.pressed = true
+		down.echo = false
+		Input.parse_input_event(down)
+		var up := InputEventKey.new()
+		up.pressed = false
+		up.echo = false
+		Input.parse_input_event(up)
+	_log("ввод: текст '%s' (%d симв.)" % [value, value.length()])
+
+
+## Пауза по реальному времени без блокировки кадра.
+func _live_sleep(seconds: float) -> void:
+	if seconds <= 0.0:
+		await get_tree().process_frame
+		return
+	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+
+
+func _save_live_frame() -> String:
+	var image := get_viewport().get_texture().get_image()
+	if image == null:
+		_log("live: кадр не получен")
+		return ""
+	var path := _live_dir.path_join("frame.png")
+	var tmp := path + ".tmp.png"
+	if image.save_png(tmp) == OK:
+		DirAccess.remove_absolute(path)
+		if DirAccess.rename_absolute(tmp, path) == OK:
+			return path
+		DirAccess.remove_absolute(tmp)
+	var err := image.save_png(path)
+	if err != OK:
+		_log("live: ошибка сохранения кадра: %d" % err)
+		return ""
+	return path
+
+
+func _write_live_state(id: int, shot_path: String) -> void:
+	var data := _build_live_state(id, shot_path)
+	var text := JSON.stringify(data)
+	var path := _live_dir.path_join("state.json")
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		_log("live: state.json не открылся на запись: %d" % FileAccess.get_open_error())
+		return
+	f.store_string(text)
+	f.close()
+	DirAccess.remove_absolute(path)
+	if DirAccess.rename_absolute(tmp, path) != OK:
+		var direct := FileAccess.open(path, FileAccess.WRITE)
+		if direct != null:
+			direct.store_string(text)
+			direct.close()
+
+
+## Только чтение состояния: ничего в игре не меняем.
+func _build_live_state(id: int, shot_path: String) -> Dictionary:
+	var data := {
+		"id": id,
+		"time_s": snappedf(_elapsed, 0.001),
+		"scene": _live_scene_name(),
+		"mouse_mode": _live_mouse_mode(),
+		"player": _live_player_state(),
+		"prompt": _live_prompt_text(),
+		"money": 0,
+		"debt": 0,
+		"quest": "",
+		"overlays": _live_overlays_state(),
+		"truck": _live_truck_state(),
+		"shot": shot_path,
+	}
+	var world := get_node_or_null("/root/WorldState")
+	var step := ""
+	if world != null:
+		var money: Variant = world.get("money")
+		if typeof(money) == TYPE_INT or typeof(money) == TYPE_FLOAT:
+			data["money"] = int(money)
+		var debt: Variant = world.get("debt")
+		if typeof(debt) == TYPE_INT or typeof(debt) == TYPE_FLOAT:
+			data["debt"] = int(debt)
+		var raw_step: Variant = world.get("quest_step")
+		if typeof(raw_step) == TYPE_STRING:
+			step = String(raw_step)
+	data["quest"] = step
+	var story := get_node_or_null("/root/Story")
+	if story != null and story.has_method("get_quest_text"):
+		var text: Variant = story.call("get_quest_text", step)
+		if typeof(text) == TYPE_STRING and not String(text).is_empty():
+			data["quest"] = String(text)
+	return data
+
+
+func _live_scene_name() -> String:
+	var tree := get_tree()
+	if tree == null:
+		return ""
+	var scene := tree.current_scene
+	if scene == null:
+		return ""
+	if not scene.scene_file_path.is_empty():
+		return scene.scene_file_path.get_file()
+	return String(scene.name)
+
+
+func _live_mouse_mode() -> String:
+	match Input.mouse_mode:
+		Input.MOUSE_MODE_CAPTURED:
+			return "captured"
+		Input.MOUSE_MODE_VISIBLE:
+			return "visible"
+		_:
+			return "other"
+
+
+func _find_player() -> Node:
+	var tree := get_tree()
+	if tree == null:
+		return null
+	var player := tree.get_first_node_in_group("player")
+	if player == null:
+		var root := tree.root
+		if root != null:
+			player = root.find_child("Player", true, false)
+	return player
+
+
+func _live_player_state() -> Dictionary:
+	var player := _find_player()
+	if player == null or not (player is Node3D):
+		return {}
+	var body := player as Node3D
+	var pitch := 0.0
+	var head: Variant = player.get("head")
+	if head is Node3D:
+		pitch = rad_to_deg((head as Node3D).rotation.x)
+	var carry := ""
+	var comp: Variant = player.get("carry")
+	if comp != null and is_instance_valid(comp):
+		var held: Variant = comp.get("carried_item_id")
+		if typeof(held) == TYPE_STRING:
+			carry = String(held)
+		if carry.is_empty() and comp.has_method("is_carrying") and bool(comp.call("is_carrying")):
+			if comp.has_method("get_carried_display_name"):
+				carry = String(comp.call("get_carried_display_name"))
+	var pos := body.global_position
+	return {
+		"pos": [snappedf(pos.x, 0.001), snappedf(pos.y, 0.001), snappedf(pos.z, 0.001)],
+		"yaw_deg": snappedf(wrapf(rad_to_deg(body.rotation.y), -180.0, 180.0), 0.01),
+		"pitch_deg": snappedf(wrapf(pitch, -180.0, 180.0), 0.01),
+		"carry": carry,
+	}
+
+
+## Подсказка из HUD, а если её нет — из текущего интерактива под прицелом.
+func _live_prompt_text() -> String:
+	var tree := get_tree()
+	if tree == null:
+		return ""
+	var hud := tree.get_first_node_in_group("hud")
+	if hud != null:
+		var label: Variant = hud.get("prompt_label")
+		if label is Label:
+			var text := (label as Label).text.strip_edges()
+			if not text.is_empty():
+				return text
+	var player := _find_player()
+	if player == null:
+		return ""
+	var target: Variant = null
+	if player.has_method("get_focus_target"):
+		target = player.call("get_focus_target")
+	else:
+		target = player.get("focus_target")
+	if target == null or not is_instance_valid(target) or not target.has_method("get_prompt"):
+		return ""
+	return String(target.call("get_prompt", player)).strip_edges()
+
+
+func _live_overlays_state() -> Dictionary:
+	var state := {
+		"intro": false,
+		"dialog": false,
+		"shop": false,
+		"craft": false,
+		"debt": false,
+		"inventory": false,
+		"pause": false,
+		"minigame": false,
+	}
+	var tree := get_tree()
+	if tree == null:
+		return state
+	for node in tree.get_nodes_in_group(MinigameBase.OVERLAY_GROUP):
+		if not (node is MinigameBase) or not (node as MinigameBase).is_open():
+			continue
+		if node is DialogUi:
+			state["dialog"] = true
+		elif node is ShopUi:
+			state["shop"] = true
+		elif node is CraftUi:
+			state["craft"] = true
+		elif _node_script_ends_with(node, "debt_ui.gd"):
+			state["debt"] = true
+		else:
+			state["minigame"] = true
+	var hud := tree.get_first_node_in_group("hud")
+	if hud != null and hud.has_method("is_inventory_open"):
+		state["inventory"] = bool(hud.call("is_inventory_open"))
+		var intro: Variant = hud.get("_intro_ui")
+		if intro != null and is_instance_valid(intro) and intro is CanvasItem:
+			state["intro"] = (intro as CanvasItem).visible
+	for node in tree.get_nodes_in_group("pause_menu"):
+		if node is CanvasItem and (node as CanvasItem).visible:
+			state["pause"] = true
+			break
+	return state
+
+
+func _node_script_ends_with(node: Node, file_name: String) -> bool:
+	var script: Variant = node.get_script()
+	if script is Script:
+		var path := (script as Script).resource_path
+		return path.ends_with("/" + file_name) or path == file_name
+	return false
+
+
+func _live_truck_state() -> Dictionary:
+	var data := {"visible": false, "has_keys": false, "is_driven": false}
+	var tree := get_tree()
+	if tree == null:
+		return data
+	if not is_instance_valid(_truck):
+		_truck = tree.get_first_node_in_group("pickup_truck")
+	if _truck == null:
+		return data
+	data["visible"] = bool(_truck.get("visible"))
+	if _truck.has_method("has_keys"):
+		data["has_keys"] = bool(_truck.call("has_keys"))
+	if _truck.has_method("is_driven"):
+		data["is_driven"] = bool(_truck.call("is_driven"))
+	return data

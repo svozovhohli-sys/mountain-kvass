@@ -155,7 +155,20 @@ const YARD_DECOR: Array = [
 	["res://assets/models/nature/village/barrel.glb", Vector3(9.25, 0.0, -9.15), -35.0, 2.30],
 	["res://assets/models/nature/village/box.glb", Vector3(8.95, 0.0, -8.35), 24.0, 2.40],
 ]
-const SHOP_CENTER := Vector3(6.0, 0.0, 55.0)
+## Пеньки и группы валунов на открытой поляне (вне троп, дороги и построек).
+const MEADOW_STUMPS: Array = [
+	Vector2(17.4, -9.0), Vector2(19.0, -13.6), Vector2(-17.6, -9.4), Vector2(-18.4, 8.2),
+	Vector2(-9.0, 17.0), Vector2(12.6, 30.0),
+]
+const MEADOW_BOULDERS: Array = [
+	Vector2(18.6, -4.2), Vector2(15.4, -15.4), Vector2(-17.0, -13.0), Vector2(-13.0, 13.4),
+	Vector2(-7.5, 31.0),
+]
+
+## Лавка переехала к тоннелю (x 55, было 6). z = 54.5: передний край киоска
+## (вынос козырька 1.14 м) — 55.64, то есть у кромки северной обочины (56).
+## Полотно дороги 56..62, поэтому глубже к дороге ставить нельзя.
+const SHOP_CENTER := Vector3(55.0, 0.0, 54.5)
 ## Портал тоннеля на концах дороги: подножие хребта (R = 92) пересекает полотно
 ## (z = 59) на x ≈ ±70.5, поэтому проём ставим на x = ±70, а каменную обделку
 ## уводим на 2.3 м в глубь склона. Иначе дорога просто «влезала» в гору.
@@ -379,6 +392,7 @@ const VEGETATION_BLOCK_RECTS: Array = [
 	Vector4(8.1, -9.9, 9.7, -7.9),    # бочки и ящик у открытого фронта сарая
 	Vector4(11.7, 15.2, 25.3, 21.8),
 	Vector4(2.8, 53.6, 9.4, 58.6),
+	Vector4(52.5, 52.8, 57.5, 55.4),   # киоск лавки у тоннеля (северная обочина)
 	Vector4(-13.3, -0.6, -5.9, 0.6),
 	Vector4(-5.4, 6.8, -3.8, 8.4),
 	Vector4(-6.9, 4.5, -5.5, 5.9),     # Баба Нина у забора огорода
@@ -415,6 +429,10 @@ const FLOWER_CLUSTERS: Array = [
 	Vector2(1.8, -14.6), Vector2(-7.2, -15.4), Vector2(12.4, -16.2), Vector2(-15.0, -24.8),
 	Vector2(1.2, 19.6), Vector2(4.4, 27.0), Vector2(2.6, 41.0),
 	Vector2(2.2, 47.0), Vector2(6.2, 46.4),
+	# Поляна перед лесом.
+	Vector2(17.0, -7.0), Vector2(16.4, -12.6), Vector2(20.2, -10.4), Vector2(-17.8, -11.0),
+	Vector2(-17.2, 6.4), Vector2(-11.0, 15.2), Vector2(-8.0, 24.0), Vector2(10.4, 27.0),
+	Vector2(14.6, -3.4),
 ]
 
 ## Кустики: вдоль заборов, у берегов ручья, за мастерской и возле лавки.
@@ -427,6 +445,12 @@ const BUSH_AREAS: Array = [
 	[Vector2(18.5, 23.2), Vector2(12.0, 2.2), 4],
 	[Vector2(6.0, 51.4), Vector2(12.0, 4.0), 4],
 	[Vector2(6.6, 7.2), Vector2(3.0, 2.0), 2],
+	# Поляна перед лесом.
+	[Vector2(18.5, -10.0), Vector2(5.0, 10.0), 6],
+	[Vector2(-18.0, -9.0), Vector2(4.0, 8.0), 5],
+	[Vector2(-13.0, 16.0), Vector2(9.0, 7.0), 6],
+	[Vector2(-9.0, 29.0), Vector2(10.0, 9.0), 5],
+	[Vector2(14.0, 28.0), Vector2(7.0, 8.0), 4],
 ]
 
 ## Камни: берега ручья (южный/северный) и обочины дороги; склоны гор — кольцом.
@@ -435,6 +459,10 @@ const ROCK_AREAS: Array = [
 	[Vector2(0.0, -17.4), Vector2(52.0, 3.4), 8],
 	[Vector2(0.0, 62.6), Vector2(60.0, 1.6), 5],
 	[Vector2(0.0, 55.4), Vector2(60.0, 1.4), 4],
+	# Поляна перед лесом.
+	[Vector2(17.6, -12.0), Vector2(4.0, 12.0), 4],
+	[Vector2(-18.0, -6.0), Vector2(3.0, 12.0), 3],
+	[Vector2(-12.0, 20.0), Vector2(10.0, 10.0), 4],
 ]
 
 # --- Лес / горы ---
@@ -552,10 +580,11 @@ const TREE_CLEAR_CIRCLES: Array = [
 ## грибам и травам — без случайных перекосов.
 const FORAGE_SEED := 51877
 const FORAGE_TARGET := 14
-## Кольцо чуть уже лесного (TREE_MIN_RADIUS..TREE_MAX_RADIUS): сбор стоит
-## рядом со стволами, но не на голой кромке луга у подножия хребта.
-const FORAGE_MIN_RADIUS := 24.0
-const FORAGE_MAX_RADIUS := 52.0
+## Зона сбора целиком за ручьём (x_min, z_min, x_max, z_max): чтобы набрать
+## даров, нужно перейти мостик.
+const FORAGE_AREA := Vector4(-32.0, -52.0, 32.0, -24.8)
+## Просвет до камней и кустов: точку не должно закрывать.
+const FORAGE_PROP_CLEARANCE := 1.0
 ## Минимальная дистанция между точками: игрок собирает их по одной, и они
 ## не сливаются в один куст.
 const FORAGE_SPACING := 5.5
@@ -582,6 +611,8 @@ var _ground_faces := PackedVector3Array()
 ## Позиции стволов (x, z), уже поставленных лесом: по ним точки сбора не
 ## прячутся в коре. Заполняется в _build_forest, читается в _build_forage.
 var _forest_trunks: Array[Vector2] = []
+## Позиции кустов и камней (x, z): точки сбора в них не прячутся.
+var _ground_props: Array[Vector2] = []
 ## Уже уложенные полотна дорожек (2D-прямоугольники + ступень высоты): по ним
 ## считается, кому какую высоту дать, чтобы не было копланарных граней.
 var _path_rects: Array[Dictionary] = []
@@ -623,6 +654,7 @@ func _ready() -> void:
 	_build_stream()
 	# Поляна за ручьём ставится в батчи статики, поэтому до _commit_batches.
 	_build_campfire_clearing()
+	_build_meadow_accents()
 	_build_stepan_yard()
 	_build_road_and_shop()
 	_build_road_tunnels()
@@ -741,18 +773,32 @@ func _setup_materials() -> void:
 	_materials["trim"] = _material(Color(0.82, 0.78, 0.68), 0.9, 0.0)
 	for key in ["log", "log_light", "gable", "roof", "roof_green", "trim"]:
 		(_materials[key] as StandardMaterial3D).metallic_specular = 0.08
-	# Камень: рельеф сколов приглушён до 0.5, оттенок чуть тёплый — валуны и
-	# обделка тоннеля читаются лоу-поли массой, а не фотоскалой.
+	# Камень: рельеф сколов приглушён до 0.5, множитель — светлый серо-
+	# коричневый. Раньше он был почти белым (0.99, 0.96, 0.91), и тёмная
+	# фототекстура Rock030 (в среднем #4f4d45) под тёплым солнцем читалась
+	# терракотой, а у костра — оранжевыми «кирпичами». Теперь albedo поднят
+	# до #6d6958: валуны остаются природным камнем в любом свете.
 	_materials["stone"] = _material(
-		Color(0.99, 0.96, 0.91), 0.97, 0.0,
+		Color(1.34, 1.32, 1.26), 0.97, 0.0,
 		stone_pbr[0], stone_pbr[1], 0.5, stone_pbr[2]
 	)
-	# Тёмный камень: тот же набор, но с тёмным множителем — обделка тоннеля
-	# уходит в тень, а снаружи портал остаётся светлым камнем.
+	# Тёмный камень: тот же набор, но темнее — обделка тоннеля уходит в тень.
+	# Раньше множитель 0.50 давал albedo #24211a, то есть почти чёрные камни:
+	# в кольце кострища каждый третий валун выглядел провалом. Теперь #4a463c —
+	# тёмно-серый, но по-прежнему тёмный камень.
 	_materials["stone_dark"] = _material(
-		Color(0.50, 0.46, 0.42), 0.97, 0.0,
+		Color(0.94, 0.92, 0.90), 0.97, 0.0,
 		stone_pbr[0], stone_pbr[1], 0.5, stone_pbr[2]
 	)
+	# Слабая самоподсветка камня: на закате и в тени у костра верхняя грань
+	# валуна получала только тёмное небо и проваливалась в чёрное. 0.07 энергии
+	# оставляют камень тёмно-серым даже без единого источника, а днём добавка
+	# (≈0.02 линейных) на глаз не видна.
+	for key in ["stone", "stone_dark"]:
+		var rock: StandardMaterial3D = _materials[key]
+		rock.emission_enabled = true
+		rock.emission = Color(0.62, 0.64, 0.60)
+		rock.emission_energy_multiplier = 0.07
 	# Природные поверхности и дерево не должны блестеть пластиком: у травы,
 	# земли, брёвен и камня мягкий матовый отклик (ресерч RV There Yet), а
 	# зеркалит в долине только вода. Roughness 0.95–0.97 почти гасит зеркальную
@@ -1439,9 +1485,12 @@ func _build_house() -> void:
 	# Перемычка над дверью
 	_block("wood_dark", Vector3(1.25, 2.6, HOUSE_FRONT_Z), Vector3(1.3, 0.8, WALL_T),
 		0.0, 0.0, 0.0, true)
-	# Дверные стойки
-	_block("wood_dark", Vector3(0.6, 1.1, HOUSE_FRONT_Z), Vector3(0.07, 2.2, 0.24))
-	_block("wood_dark", Vector3(1.9, 1.1, HOUSE_FRONT_Z), Vector3(0.07, 2.2, 0.24))
+	# Дверные стойки: выступают из брёвен на 2 см (без копланарных граней),
+	# наличник лежит ещё на 2 см дальше.
+	_block("wood_dark", Vector3(0.6, 1.1, HOUSE_FRONT_Z), Vector3(0.08, 2.2, 0.27))
+	_block("wood_dark", Vector3(1.9, 1.1, HOUSE_FRONT_Z), Vector3(0.08, 2.2, 0.27))
+	# Порог: низ утоплен в землю (щели под дверью нет), без коллайдера.
+	_block("wood_dark", Vector3(1.25, 0.026, HOUSE_FRONT_Z), Vector3(1.28, 0.092, 0.30))
 
 	# Окна в передней стене
 	for window_x in [-2.2, 3.4]:
@@ -1481,7 +1530,10 @@ func _build_house() -> void:
 	_foundation(Vector3(1.9, 0.0, HOUSE_FRONT_Z), Vector3(4.15, 0.0, HOUSE_FRONT_Z))
 	_foundation(Vector3(-4.15, 0.0, HOUSE_BACK_Z), Vector3(4.15, 0.0, HOUSE_BACK_Z))
 	for side_x in [-HOUSE_HALF_W, HOUSE_HALF_W]:
-		_foundation(Vector3(side_x, 0.0, HOUSE_BACK_Z), Vector3(side_x, 0.0, HOUSE_FRONT_Z))
+		# Боковые куски упираются в передний и задний, а не накладываются на них:
+		# общие верх и торец в углу мерцали (z-fighting).
+		_foundation(Vector3(side_x, 0.0, HOUSE_BACK_Z + 0.15),
+			Vector3(side_x, 0.0, HOUSE_FRONT_Z - 0.15))
 
 	# Двускатная крыша с толщиной, свесами, коньком и фронтонами.
 	_gable_roof(Vector3.ZERO, 8.0, 7.0, WALL_H, ROOF_RISE, "roof")
@@ -1849,40 +1901,105 @@ func _fence_line(a: Vector3, b: Vector3) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_shed() -> void:
-	var center := SHED_CENTER
-	# Пол
-	_block("wood", center + Vector3(0.0, 0.03, 0.0), Vector3(6.0, 0.06, 5.0))
-	# Три стены, фронт открыт в сторону дома (+Z)
-	_block("wood", center + Vector3(0.0, 1.4, -2.4), Vector3(6.0, 2.8, 0.2), 0.0, 0.0, 0.0, true)
-	_block("wood", center + Vector3(-2.9, 1.4, 0.0), Vector3(0.2, 2.8, 5.0), 0.0, 0.0, 0.0, true)
-	_block("wood", center + Vector3(2.9, 1.4, 0.0), Vector3(0.2, 2.8, 5.0), 0.0, 0.0, 0.0, true)
-	# Односкатная крыша: скат поднят к фронту (+Z).
-	var roof_y := 2.98
-	var roof_pitch := -5.0
-	var roof_thick := 0.16
-	var roof_tilt := deg_to_rad(roof_pitch)
-	_block("roof_green", center + Vector3(0.0, roof_y, 0.0),
-		Vector3(6.8, roof_thick, 5.8), 0.0, roof_pitch, 0.0)
-	# Столбы по фронту. Из-за подъёма ската нижняя плоскость кровли над передним
-	# углом выше верха стены на ~0.31 м: прежние столбы высотой 2.8 м не
-	# доставали до неё, и крыша «левитировала» над открытым углом (Снимок 22).
-	# Столбы доводим ровно до низа кровли, считая ту же плоскость, что и
-	# повёрнутая коробка: y = roof_y - (t/2)·cosθ - tanθ·(dz + (t/2)·sinθ),
-	# где dz — смещение угла по Z от центра крыши (2.4 — линия столбов).
-	var roof_under_front := roof_y - roof_thick * 0.5 * cos(roof_tilt) \
-		- tan(roof_tilt) * (2.4 + roof_thick * 0.5 * sin(roof_tilt))
-	# +2 см — столб уходит в толщу кровли, чтобы на стыке не осталось щели.
-	var post_top := roof_under_front + 0.02
-	for side in [-1.0, 1.0]:
-		_block("wood_dark", center + Vector3(side * 2.9, post_top * 0.5, 2.4),
-			Vector3(0.18, post_top, 0.18), 0.0, 0.0, 0.0, true)
-	# Верстак у задней стены — модель из KvassModels ставит сама WorkbenchStation
-	# (узел Stations/Workbench в valley.tscn), здесь остаётся только стол с чертежами.
-	_block("wood_light", center + Vector3(1.7, 0.9, -1.7), Vector3(1.4, 0.09, 0.9))
-	_block("wood_dark", center + Vector3(1.7, 1.05, -1.75), Vector3(0.9, 0.7, 0.06), 0.0, 24.0, 0.0)
-	# Пара ящиков
-	_block("wood_light", center + Vector3(-1.7, 0.3, 1.3), Vector3(0.7, 0.6, 0.7), 18.0)
-	_block("wood_light", center + Vector3(-0.9, 0.25, 1.6), Vector3(0.6, 0.5, 0.6), -12.0)
+	var c := SHED_CENTER
+	# Пол (верх 0.06, см. WorkbenchStation.SHED_FLOOR_Y).
+	_block("wood", c + Vector3(0.0, 0.03, 0.0), Vector3(6.0, 0.06, 5.0))
+
+	# Светлая дощатая кровля: один скат, поднят к открытому фронту (+Z).
+	var roof_y := 2.75
+	var pitch := -5.0
+	var slope := tan(deg_to_rad(-pitch))
+	var thick := 0.1
+	var under := roof_y - thick * 0.5 / cos(deg_to_rad(pitch))
+	_block("wood_light", c + Vector3(0.0, roof_y, 0.0), Vector3(6.8, thick, 5.9), 0.0, pitch, 0.0)
+	# Нащельники по стыкам досок и лобовые доски на свесах.
+	for i in 11:
+		_block("wood", c + Vector3(-3.3 + 0.66 * float(i), roof_y + 0.062, 0.0),
+			Vector3(0.05, 0.03, 5.88), 0.0, pitch, 0.0)
+	for dz in [-2.95, 2.95]:
+		_block("wood", c + Vector3(0.0, roof_y + slope * dz, dz), Vector3(6.82, 0.15, 0.06))
+
+	# Ровные стойки по углам и обвязка под кровлей.
+	for x in [-2.85, 2.85]:
+		for z in [-2.35, 2.35]:
+			var top: float = under + slope * z + 0.015
+			_block("wood", c + Vector3(x, top * 0.5, z), Vector3(0.16, top, 0.16),
+				0.0, 0.0, 0.0, true)
+		_block("wood", c + Vector3(x, under - 0.065, 0.0), Vector3(0.12, 0.14, 4.7), 0.0, pitch, 0.0)
+	for z in [-2.35, 2.35]:
+		_block("wood", c + Vector3(0.0, under + slope * z - 0.08, z), Vector3(5.7, 0.14, 0.12))
+
+	# Задняя стена и низкие боковые борта: над бортами открыто, внутри светло.
+	_block("wood_light", c + Vector3(0.0, 1.23, -2.35), Vector3(5.7, 2.34, 0.1),
+		0.0, 0.0, 0.0, true)
+	for i in 8:
+		_block("wood", c + Vector3(-2.45 + 0.7 * float(i), 1.21, -2.295), Vector3(0.04, 2.3, 0.02))
+	for x in [-2.85, 2.85]:
+		_block("wood_light", c + Vector3(x, 0.50, 0.0), Vector3(0.1, 0.88, 4.54),
+			0.0, 0.0, 0.0, true)
+		_block("wood", c + Vector3(x, 0.965, 0.0), Vector3(0.14, 0.05, 4.54))
+
+	# Стол с чертежами у задней стены справа (верх 0.945).
+	_block("wood_light", c + Vector3(1.9, 0.90, -1.87), Vector3(1.4, 0.09, 0.8))
+	for x in [1.28, 2.52]:
+		for z in [-2.19, -1.55]:
+			_block("wood", c + Vector3(x, 0.46, z), Vector3(0.08, 0.8, 0.08))
+
+	# Стеллаж у левого борта под ресурсы (верх полки 0.86). Без коллайдеров:
+	# иначе луч [E] упирался бы в полку, а не в предмет.
+	_block("wood_light", c + Vector3(-2.42, 0.83, -0.4), Vector3(0.72, 0.06, 3.0))
+	_block("wood_light", c + Vector3(-2.42, 0.32, -0.4), Vector3(0.66, 0.05, 2.94))
+	for x in [-2.74, -2.10]:
+		for z in [-1.86, -0.4, 1.06]:
+			_block("wood", c + Vector3(x, 0.43, z), Vector3(0.06, 0.75, 0.06))
+	for z in [-1.4, -0.9, 0.3]:
+		_block("wood", c + Vector3(-2.42, 0.475, z), Vector3(0.4, 0.26, 0.34))
+
+	# Полки на задней стене: банки и ящички.
+	for y in [1.55, 2.0]:
+		_block("wood", c + Vector3(-0.6, y, -2.16), Vector3(2.4, 0.05, 0.28))
+		for i in 4:
+			_jar(c + Vector3(-1.55 + 0.45 * float(i), y + 0.025, -2.16), 0.08, 0.16)
+		_block("wood_light", c + Vector3(0.3, y + 0.125, -2.16), Vector3(0.3, 0.2, 0.22))
+
+	# Фонарь под кровлей (свет добавляет ValleyLife).
+	var hang := under - 0.01
+	_block("metal", c + Vector3(0.0, hang - 0.17, 0.0), Vector3(0.025, 0.36, 0.025))
+	_block("metal", c + Vector3(0.0, hang - 0.36, 0.0), Vector3(0.22, 0.04, 0.22))
+	_ball_block("lamp", c + Vector3(0.0, hang - 0.47, 0.0), Vector3(0.16, 0.2, 0.16))
+
+
+## Пеньки и валуны в пустых местах поляны перед лесом. Уходят в общие батчи
+## статики; кусты и цветы там же сажаются через BUSH_AREAS / FLOWER_CLUSTERS.
+## Пни собраны из двух материалов: кора — «log» (тёплое волокно, как у срубов),
+## торец — «log_light» (светлая древесина). Раньше корпус был тёмным «wood_dark»
+## с дощатой текстурой, а светлый диск сидел внутри на 18% уже корпуса, поэтому
+## пень читался обрезком бочки или колесом.
+func _build_meadow_accents() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7719
+	for at: Vector2 in MEADOW_STUMPS:
+		var y := terrain_height(at.x, at.y)
+		var radius := rng.randf_range(0.20, 0.30)
+		var height := rng.randf_range(0.36, 0.52)
+		var body_top := y + height - 0.06
+		_cyl_block("log", Vector3(at.x, body_top - height * 0.5, at.y), radius, height)
+		# Торец почти во всю ширину пня: снаружи остаётся только кромка коры
+		# (6% радиуса), а верх поднят на 2 мм над корпусом — щели нет, но и
+		# плоскости не спорят за пиксель.
+		_cyl_block("log_light", Vector3(at.x, body_top - 0.012, at.y), radius * 0.94, 0.028)
+		_collide(Vector3(at.x, y + height * 0.5 - 0.06, at.y),
+			Vector3(radius * 1.6, height, radius * 1.6))
+	# Валуны: сплюснутые шары. По Y держим 0.82 от габарита (было 0.70) и даём
+	# наклон до 22° — верх у камня не плоская плита, иначе в сумерках, когда
+	# свет приходит сбоку, он читался чёрной крышкой.
+	for at: Vector2 in MEADOW_BOULDERS:
+		for i in 3:
+			var p := at + Vector2(float(i) * 0.55 - 0.4, float(i % 2) * 0.45)
+			var size := rng.randf_range(0.4, 0.9) if i == 0 else rng.randf_range(0.25, 0.45)
+			_ball_block("stone", Vector3(p.x, terrain_height(p.x, p.y) + size * 0.2, p.y),
+				Vector3(size * 1.25, size * 0.82, size), rng.randf_range(0.0, 180.0),
+				rng.randf_range(-22.0, 22.0))
 
 
 ## Декор двора у сарая: пара бочек и ящик из Kenney Survival Kit (CC0).
@@ -2013,7 +2130,9 @@ func _build_campfire_clearing() -> void:
 	var ground := terrain_height(center.x, center.y)
 
 	# Кострище: девять валунов кольцом. Пятка утоплена в грунт, поворот и
-	# наклон случайные — кольцо не читается «штампованным».
+	# наклон случайные — кольцо не читается «штампованным». По Y камень держит
+	# 0.70–0.88 габарита (было 0.55–0.70): пологая «шайба» с плоским верхом у
+	# огня превращалась в чёрную крышку, потому что свет костра приходит снизу.
 	for i in 9:
 		var angle := TAU * (float(i) + 0.32) / 9.0
 		var radius := CAMP_RING_RADIUS + rng.randf_range(-0.10, 0.22)
@@ -2021,12 +2140,12 @@ func _build_campfire_clearing() -> void:
 		var pz := center.y + sin(angle) * radius
 		var size := rng.randf_range(0.34, 0.50)
 		_ball_block("stone" if i % 3 != 0 else "stone_dark",
-			Vector3(px, terrain_height(px, pz) + size * 0.28, pz),
+			Vector3(px, terrain_height(px, pz) + size * 0.26, pz),
 			Vector3(
 				size * rng.randf_range(0.90, 1.30),
-				size * rng.randf_range(0.55, 0.70),
+				size * rng.randf_range(0.70, 0.88),
 				size * rng.randf_range(0.85, 1.15)) * 1.15,
-			rng.randf_range(0.0, 180.0), rng.randf_range(-16.0, 16.0))
+			rng.randf_range(0.0, 180.0), rng.randf_range(-24.0, 24.0))
 
 	# Три полена внахлёст: костёр «сложен», а не воткнут одним бревном.
 	for i in 3:
@@ -2048,7 +2167,9 @@ func _build_campfire_clearing() -> void:
 			0.215, 2.05, yaw)
 
 	# Поленница: три ряда чурок в шахматку, торцы смотрят на костёр. Стоит
-	# справа от входа на поляну, под рукой у скамейки.
+	# справа от входа на поляну, под рукой у скамейки. Корпус — «log» (кора с
+	# волокном), торцы — светлые спилы «log_light»: сложенные чурки должны
+	# читаться дровами, а не тёмными колёсами.
 	var pile := Vector2(3.55, -30.15)
 	# Поленница ~60 см шириной: 2 см запаса вниз, иначе на неровности нижний
 	# ряд чурок повисал бы над травой.
@@ -2057,11 +2178,11 @@ func _build_campfire_clearing() -> void:
 		for col in 4:
 			var offset_z := (float(col) - 1.5) * 0.20 \
 				+ (0.10 if row % 2 == 1 else 0.0)
-			_camp_log("wood_dark",
+			_camp_log("log",
 				Vector3(pile.x, pile_ground + 0.10 + float(row) * 0.17,
 					pile.y + offset_z),
 				0.085, rng.randf_range(0.85, 1.00),
-				90.0 + rng.randf_range(-4.0, 4.0))
+				90.0 + rng.randf_range(-4.0, 4.0), "log_light")
 
 	# Ульи: три короба в ряд на северо-восточной кромке поляны. Днище на низкой
 	# подставке (не гниёт о землю, склон не перекашивает короб), крышка
@@ -2119,12 +2240,27 @@ func _camp_log_point(at: Vector2, yaw_deg: float, length: float,
 ## Лежащее бревно: эталонный цилиндр стоит вдоль Y, поэтому сначала кладём его
 ## на бок (поворот вокруг X на 90°), потом доворачиваем вокруг Y. 12 граней
 ## _unit_cyl со сглаженными нормалями читаются круглым поленом.
+## cut_key не пуст — на торцах появляются светлые спилы (тонкие диски того же
+## диаметра, что и полено, минус кромка коры). Тёмные круглые торцы без спила
+## читались «обрезками бочек» и колёсами.
 func _camp_log(key: String, center: Vector3, radius: float, length: float,
-		yaw_deg := 0.0) -> void:
+		yaw_deg := 0.0, cut_key := "") -> void:
 	var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg)) \
 		* Basis(Vector3.RIGHT, PI * 0.5) \
 		* Basis.from_scale(Vector3(radius * 2.0, length, radius * 2.0))
 	_add(key, _unit_cyl, Transform3D(basis, center))
+	if cut_key == "":
+		return
+	var dir := Vector2(sin(deg_to_rad(yaw_deg)), cos(deg_to_rad(yaw_deg)))
+	var cut_basis := Basis(Vector3.UP, deg_to_rad(yaw_deg)) \
+		* Basis(Vector3.RIGHT, PI * 0.5) \
+		* Basis.from_scale(Vector3(radius * 1.88, 0.012, radius * 1.88))
+	# Спил утоплен на 1 мм внутрь торца: диск и торец не спорят за пиксель,
+	# а кромка коры по кругу остаётся видимой.
+	for side in [-1.0, 1.0]:
+		var at: Vector3 = center \
+			+ Vector3(dir.x, 0.0, dir.y) * (length * 0.5 - 0.007) * float(side)
+		_add(cut_key, _unit_cyl, Transform3D(cut_basis, at))
 
 
 # ---------------------------------------------------------------------------
@@ -2150,15 +2286,21 @@ func _build_stepan_yard() -> void:
 
 	# Навес-мастерская: 12.6 м в ширину — пять станций с шагом 2.7 м
 	# (печь 2.25 м со смещением вправо из-за поленницы, розлив с ящиком тары).
-	# Пол — каменная плита почти вровень с землёй (верх на y = 0.006): модели
-	# станций строятся с основанием на y = 0 и стоят на ней без зазора.
+	# Пол — каменная плита почти вровень с землёй (верх на y = 0.02): модели
+	# станций строятся с основанием на y = 0 и чуть утоплены в неё.
 	var workshop := STEPAN_WORKSHOP
-	_block("stone", workshop + Vector3(0.0, -0.034, 0.0), Vector3(12.6, 0.08, 5.4))
+	# Верх 2 см: на 6 мм плита мерцала с землёй (z-fighting).
+	_block("stone", workshop + Vector3(0.0, -0.02, 0.0), Vector3(12.6, 0.08, 5.4))
 	_block("roof_green", workshop + Vector3(0.0, 2.62, 0.0), Vector3(13.0, 0.16, 5.8), 0.0, -4.0, 0.0)
-	for corner in [Vector3(-6.1, 1.3, -2.3), Vector3(6.1, 1.3, -2.3), Vector3(-6.1, 1.3, 2.3), Vector3(6.1, 1.3, 2.3)]:
-		_block("wood_dark", workshop + corner, Vector3(0.2, 2.6, 0.2), 0.0, 0.0, 0.0, true)
-	# Задняя стенка навеса
-	_block("wood", workshop + Vector3(0.0, 1.2, -2.6), Vector3(12.6, 2.4, 0.16), 0.0, 0.0, 0.0, true)
+	# Высота столбов — по скату (задние ниже передних): раньше задние протыкали
+	# кровлю, а передние не доставали до неё.
+	for side_x in [-6.1, 6.1]:
+		for side_z in [-2.3, 2.3]:
+			var top: float = 2.62 - 0.08 + tan(deg_to_rad(4.0)) * side_z + 0.02
+			_block("wood_dark", workshop + Vector3(side_x, top * 0.5, side_z),
+				Vector3(0.2, top, 0.2), 0.0, 0.0, 0.0, true)
+	# Задняя стенка навеса (чуть уже плиты, верх уходит в кровлю на 2 см).
+	_block("wood", workshop + Vector3(0.0, 1.19, -2.6), Vector3(12.56, 2.38, 0.16), 0.0, 0.0, 0.0, true)
 
 	# Пять станций под навесом: Печь, Котёл, Бочка, Розлив, Стол этикеток.
 	# Шаг 2.7 м — модели станций не пересекаются (было 2.1 м).
@@ -2236,24 +2378,29 @@ func _house(origin: Vector3, size: Vector3, roof_key: String) -> void:
 	for side in [-1.0, 1.0]:
 		_foundation(origin + Vector3(-half_x - 0.15, 0.0, side * half_z),
 			origin + Vector3(half_x + 0.15, 0.0, side * half_z))
-	_foundation(origin + Vector3(half_x, 0.0, -half_z), origin + Vector3(half_x, 0.0, half_z))
+	_foundation(origin + Vector3(half_x, 0.0, -half_z + 0.15),
+		origin + Vector3(half_x, 0.0, half_z - 0.15))
 	# Западная стена — с разрывом под дверь.
-	_foundation(origin + Vector3(-half_x, 0.0, -half_z), origin + Vector3(-half_x, 0.0, -0.5))
-	_foundation(origin + Vector3(-half_x, 0.0, 0.5), origin + Vector3(-half_x, 0.0, half_z))
+	_foundation(origin + Vector3(-half_x, 0.0, -half_z + 0.15), origin + Vector3(-half_x, 0.0, -0.5))
+	_foundation(origin + Vector3(-half_x, 0.0, 0.5), origin + Vector3(-half_x, 0.0, half_z - 0.15))
 
 	# --- Входная дверь: наличники, порог и полотно, отведённое внутрь дома ---
 	# Проём — от пола до перемычки, поэтому дверь настоящая, а не «окно донизу».
 	var door_x := origin.x - half_x
 	var door_top := 2.05
+	# Боковые наличники стоят под верхним встык: общая лицевая грань внахлёст
+	# мерцала бы. Стойки закрывают торцы брёвен в проёме.
 	for side in [-1.0, 1.0]:
-		_block("trim", Vector3(door_x - 0.13, door_top * 0.52,
-			origin.z + side * 0.53), Vector3(0.12, door_top + 0.07, 0.09))
-	_block("trim", Vector3(door_x - 0.13, door_top + 0.02, origin.z),
-		Vector3(0.12, 0.09, 1.15))
-	# Порог: снаружи читается вход, а капсула игрока не спотыкается (6 см).
-	_block("wood_dark", Vector3(door_x, 0.05, origin.z), Vector3(0.26, 0.06, 1.04))
+		_block("trim", Vector3(door_x - 0.13, door_top * 0.5,
+			origin.z + side * 0.54), Vector3(0.12, door_top, 0.09))
+		_block("wood_dark", Vector3(door_x, door_top * 0.5,
+			origin.z + side * 0.5), Vector3(0.27, door_top, 0.08))
+	_block("trim", Vector3(door_x - 0.13, door_top + 0.05, origin.z),
+		Vector3(0.12, 0.10, 1.17))
+	# Порог: низ утоплен в землю, верх 7 см — щели под дверью нет.
+	_block("wood_dark", Vector3(door_x, 0.026, origin.z), Vector3(0.30, 0.092, 1.04))
 	# Полотно откинуто внутрь и стоит вдоль стены — проход остаётся свободным.
-	_block("wood", Vector3(door_x + 0.16, 1.0, origin.z + 1.0), Vector3(0.05, 1.96, 0.9))
+	_block("wood", Vector3(door_x + 0.15, 1.025, origin.z + 0.99), Vector3(0.05, 1.95, 0.9))
 	_block("metal", Vector3(door_x + 0.19, 1.05, origin.z + 0.68), Vector3(0.05, 0.06, 0.1))
 	_block("metal", Vector3(door_x + 0.16, 1.62, origin.z + 0.62), Vector3(0.06, 0.1, 0.06))
 
@@ -2354,10 +2501,15 @@ func _wall_along_z_at(x: float, z_from: float, z_to: float, windows: Array) -> v
 # ---------------------------------------------------------------------------
 
 func _build_road_and_shop() -> void:
-	_block("dirt", Vector3(0.0, 0.02, ROAD_Z), Vector3(170.0, 0.04, 6.0))
-	# Колеи
-	_block("soil", Vector3(0.0, 0.035, ROAD_Z - 1.1), Vector3(170.0, 0.02, 0.35))
-	_block("soil", Vector3(0.0, 0.035, ROAD_Z + 1.1), Vector3(170.0, 0.02, 0.35))
+	# Полотно дороги: верх на 0.008 (8 мм над рельефом-коллайдером y≈0).
+	# Поднимать выше нельзя: физика кладёт низ ящика ровно на террейн (y=0),
+	# и при верхе 0.04 визуал дороги перекрывал нижние 4 см CarryCrate — ящик
+	# «утопал» в текстуре (снимок 77). Совсем вплотную к рельефу тоже нельзя:
+	# две почти копланарные плоскости дают z-fighting, поэтому оставляем 8 мм.
+	_block("dirt", Vector3(0.0, -0.012, ROAD_Z), Vector3(170.0, 0.04, 6.0))
+	# Колеи: как и раньше, на 5 мм выше полотна (верх 0.013).
+	_block("soil", Vector3(0.0, 0.003, ROAD_Z - 1.1), Vector3(170.0, 0.02, 0.35))
+	_block("soil", Vector3(0.0, 0.003, ROAD_Z + 1.1), Vector3(170.0, 0.02, 0.35))
 
 	var shop := SHOP_CENTER
 	# Лавка-киоск из KvassModels: основание на земле, прилавок смотрит на дорогу (+Z).
@@ -2445,9 +2597,11 @@ func _build_paths() -> void:
 		var path: Array = PATH_SEGMENTS[i]
 		_path(path[0], path[1], float(path[2]), i)
 	# Площадка перед лавкой: сшивает тропу с дорогой, поэтому тропинка больше
-	# не обрывается клином в трёх метрах от киоска. Верх на 8 мм выше дорожного
-	# полотна — иначе две плоскости спорят за один пиксель.
-	_block("path", Vector3(SHOP_CENTER.x, 0.036, ROAD_Z - 2.6), Vector3(6.4, 0.024, 4.2))
+	# не обрывается клином в трёх метрах от киоска. Верх (0.020) держим на 12 мм
+	# выше дорожного полотна (0.008), чтобы плоскости не спорили за пиксель, и
+	# минимум на 3 мм выше самого высокого полотна тропы под ней: торец тропы на
+	# дорогу идёт ступенью tier=1, значит его верх — 0.015 + 0.002 = 0.017.
+	_block("path", Vector3(SHOP_CENTER.x, 0.008, ROAD_Z - 2.6), Vector3(6.4, 0.024, 4.2))
 	# Перекрёсток у веранды кладём последним: он подбирает высоту выше всех
 	# полотен, которые под него заходят, и закрывает их угловатые торцы. Так у
 	# крыльца нет ни клиньев травы, ни разорванных углов, ни «обрубков».
@@ -2805,13 +2959,14 @@ func _decor_mesh(entries: Array) -> Mesh:
 		for surface in range(source.get_surface_count()):
 			tool.append_from(source, surface, xform)
 	if material != null:
-		# Копия с rim-ободком: бочки и ящик читаются объёмно на фоне стены
-		# сарая, а исходный материал атласа .glb остаётся нетронутым.
-		var rimmed: Material = material
-		var standard := material as StandardMaterial3D
-		if standard != null:
-			rimmed = _with_rim(standard.duplicate() as StandardMaterial3D)
-		tool.set_material(rimmed)
+		# Свой приглушённый матовый материал на том же атласе: без rim, эмиссии
+		# и блика бочки и ящик не «светятся» в темноте.
+		var muted := _material(Color(0.62, 0.55, 0.47), 0.9, 0.0)
+		muted.metallic_specular = 0.08
+		var source_material := material as BaseMaterial3D
+		if source_material != null:
+			muted.albedo_texture = source_material.albedo_texture
+		tool.set_material(muted)
 	return tool.commit()
 
 
@@ -3000,9 +3155,9 @@ func _build_forage() -> void:
 	# воды и стволов, но в лесном кольце свободного места много.
 	while made < FORAGE_TARGET and attempts < 4000:
 		attempts += 1
-		var angle := rng.randf() * TAU
-		var radius := lerpf(FORAGE_MIN_RADIUS, FORAGE_MAX_RADIUS, sqrt(rng.randf()))
-		var point := Vector2(cos(angle) * radius, sin(angle) * radius)
+		var point := Vector2(
+			rng.randf_range(FORAGE_AREA.x, FORAGE_AREA.z),
+			rng.randf_range(FORAGE_AREA.y, FORAGE_AREA.w))
 		if _forage_blocked(point):
 			continue
 		if _too_close(placed, point, FORAGE_SPACING):
@@ -3014,7 +3169,7 @@ func _build_forage() -> void:
 		made += 1
 
 
-## Свободна ли точка под сбор: не в постройке/огороде, не на дороге, тропинке
+## Свободна ли точка под сбор: за ручьём, не в постройке/лагере, не на тропинке
 ## или в ложбине ручья (те же правила, что у деревьев), выше поверхности воды
 ## и не вплотную к стволу.
 func _forage_blocked(point: Vector2) -> bool:
@@ -3026,6 +3181,9 @@ func _forage_blocked(point: Vector2) -> bool:
 		return true
 	for trunk in _forest_trunks:
 		if point.distance_to(trunk) < FORAGE_TRUNK_CLEARANCE:
+			return true
+	for prop in _ground_props:
+		if point.distance_to(prop) < FORAGE_PROP_CLEARANCE:
 			return true
 	return false
 
@@ -3123,14 +3281,17 @@ func _build_vegetation() -> void:
 		grass_tufts.add_to_group(GRASS_FIELD_GROUP)
 	_add_multimesh(flower_mesh, _flower_transforms(_vegetation_rng(2)),
 		"WildFlowers", holder, false)
-	_add_multimesh(bush_mesh, _bush_transforms(_vegetation_rng(3)),
-		"Bushes", holder, false)
+	var bush_transforms := _bush_transforms(_vegetation_rng(3))
+	_add_multimesh(bush_mesh, bush_transforms, "Bushes", holder, false)
 	var rock_transforms := _rock_transforms(_vegetation_rng(4))
 	_add_multimesh(rock_mesh, rock_transforms, "RiverRocks", holder, false)
 	_rock_colliders("RiverRockColliders", rock_transforms, rock_mesh, holder)
 	var boulder_transforms := _boulder_transforms(_vegetation_rng(5))
 	_add_multimesh(stone_mesh, boulder_transforms, "MountainBoulders", holder, false)
 	_rock_colliders("MountainBoulderColliders", boulder_transforms, stone_mesh, holder)
+	_ground_props.clear()
+	for xform in bush_transforms + rock_transforms + boulder_transforms:
+		_ground_props.append(Vector2(xform.origin.x, xform.origin.z))
 	# Плотность травы зависит от пресета: на «Низких» половина пучков не рисуется.
 	GraphicsSettings.apply_vegetation_density(
 		float(GraphicsSettings.get_preset_config().get("grass_density", 1.0)))

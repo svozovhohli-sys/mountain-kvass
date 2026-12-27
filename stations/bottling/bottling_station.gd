@@ -28,11 +28,14 @@ const AUTO_BOTTLER := "auto_bottler"
 ## Автомат льёт ровно: недолива и пены нет, но и бонуса к качеству тоже.
 const AUTO_QUALITY := "ok"
 
+var _upgrade_visual: Node3D
+
 
 func _ready() -> void:
 	super._ready()
 	# Стол розлива с тазом, воронкой и стойкой бутылок (основание на y = 0).
 	add_child(KvassModels.build_bottling_bench())
+	_setup_upgrade_visual()
 
 
 func get_prompt(_player: Node) -> String:
@@ -167,3 +170,58 @@ func has_batch() -> bool:
 ## true — «Разливочный станок» скрафчен на верстаке (Фаза 2.2).
 func has_auto_bottler() -> bool:
 	return (WorldState.machines_built as Array).has(AUTO_BOTTLER)
+
+
+# ---------------------------------------------------------------------------
+# Визуал апгрейда
+# ---------------------------------------------------------------------------
+
+func _setup_upgrade_visual() -> void:
+	_upgrade_visual = _build_upgrade_visual()
+	add_child(_upgrade_visual)
+	_refresh_upgrade_visual()
+	EventBus.machine_crafted.connect(_on_machine_crafted)
+	EventBus.game_loaded.connect(_refresh_upgrade_visual)
+
+
+func _refresh_upgrade_visual() -> void:
+	_upgrade_visual.visible = has_auto_bottler()
+
+
+func _on_machine_crafted(machine_id: String) -> void:
+	if machine_id == AUTO_BOTTLER:
+		_refresh_upgrade_visual()
+
+
+## Автомат розлива: насос-дозатор, гребёнка с кранами над бутылками,
+## манометр и рычаг. Стоит на свободном правом переднем углу стола.
+func _build_upgrade_visual() -> Node3D:
+	var b := KvassModels.Builder.new()
+	var at := Vector3(0.58, 0.86, 0.16)
+	b.box("iron", at + Vector3(0.0, 0.02, 0.0), Vector3(0.22, 0.04, 0.18))
+	b.cyl("brass", at + Vector3(0.0, 0.17, 0.0), 0.072, 0.072, 0.26, 12)
+	for y: float in [0.06, 0.29]:
+		b.cyl("steel", at + Vector3(0.0, y, 0.0), 0.082, 0.082, 0.025, 12)
+	b.ball("brass", at + Vector3(0.0, 0.31, 0.0), Vector3(0.06, 0.045, 0.06))
+	# Напорная трубка и гребёнка над стойкой бутылок.
+	b.tube("steel", [Vector3(0.58, 1.19, 0.16), Vector3(0.66, 1.34, 0.10),
+		Vector3(0.68, 1.37, -0.14), Vector3(0.60, 1.37, -0.14)], 0.016, 6)
+	b.tube("brass", [Vector3(0.62, 1.37, -0.14), Vector3(0.18, 1.37, -0.14)], 0.02, 8)
+	for i in 4:
+		var x := 0.20 + 0.135 * float(i)
+		b.cyl("brass", Vector3(x, 1.325, -0.14), 0.008, 0.014, 0.07, 6)
+		b.box("red", Vector3(x, 1.40, -0.14), Vector3(0.018, 0.022, 0.05))
+	# Манометр на передней стенке.
+	var face := Vector3(0.58, 1.05, 0.245)
+	b.cyl("steel", face, 0.048, 0.048, 0.03, 12, Vector3(90.0, 0.0, 0.0))
+	b.cyl("paper", face + Vector3(0.0, 0.0, 0.017), 0.038, 0.038, 0.006, 12,
+		Vector3(90.0, 0.0, 0.0))
+	b.beam("red", face + Vector3(0.0, 0.0, 0.023), face + Vector3(0.022, 0.02, 0.023), 0.006)
+	# Рычаг насоса.
+	var knob := at + Vector3(0.20, 0.30, 0.10)
+	b.beam("iron", at + Vector3(0.06, 0.12, 0.02), knob, 0.022)
+	b.ball("red", knob, Vector3(0.032, 0.032, 0.032))
+	# Шланг подачи по столу от таза.
+	b.tube("copper", [Vector3(-0.28, 0.99, 0.18), Vector3(-0.18, 0.88, 0.31),
+		Vector3(0.20, 0.875, 0.33), Vector3(0.50, 0.91, 0.20)], 0.012, 6)
+	return KvassModels._finish(b, "UpgradeVisual")

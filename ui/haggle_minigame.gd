@@ -6,7 +6,8 @@ extends MinigameBase
 ##   красная  — «Покупатель ушёл»: цена минус 15% (сделка всё равно состоится,
 ##              но дешевле — иначе игрок терял бы бутылку без выручки);
 ##   жёлтая   — обычная цена по прейскуранту лавки;
-##   зелёная  — «Выгодная сделка»: плюс 25% к выручке.
+##   зелёная  — «Выгодная сделка»: плюс 25% к выручке. Узкая (≈11% полосы) и
+##              каждый торг стоит в новом случайном месте.
 ##
 ## Мини-игра не трогает деньги и инвентарь: она только считает итоговую цену
 ## и отдаёт её вместе с зоной в finished(result). Лавка (ShopUi) сама
@@ -17,46 +18,39 @@ extends MinigameBase
 
 const BAR_WIDTH := 480.0
 const BAR_HEIGHT := 34.0
-const DEFAULT_SPEED := 0.55
+## Скорость ползунка (полос в секунду). Чем больше — тем труднее попасть.
+const DEFAULT_SPEED := 1.05
+## Прирост скорости за каждый полный проход: ползунок чуть ускоряется.
+const SPEED_STEP := 0.06
+const SPEED_MAX := 1.5
+## Отскок от краёв: доля скорости, которую ползунок сохраняет (1.0 — без потерь).
+const BOUNCE_KEEP := 1.0
 
 const MULT_GOOD := 1.25
 const MULT_OK := 1.0
 const MULT_WALKED := 0.85
 
-## Зоны шкалы: from/to — доли ширины 0..1. Зелёная — по центру: до неё
-## игрок дотягивается осознанно, а не «повезло».
-const ZONES: Array = [
-	{
-		"from": 0.0, "to": 0.14, "value": "walked",
-		"label": "Покупатель ушёл — цена −15%",
-		"color": Color(0.42, 0.18, 0.18, 0.95),
-		"marker_color": Color(0.95, 0.48, 0.42),
-	},
-	{
-		"from": 0.14, "to": 0.36, "value": "ok",
-		"label": "Обычная цена",
-		"color": Color(0.44, 0.38, 0.16, 0.95),
-		"marker_color": Color(0.95, 0.86, 0.5),
-	},
-	{
-		"from": 0.36, "to": 0.56, "value": "good",
-		"label": "Выгодная сделка! +25%",
-		"color": Color(0.20, 0.40, 0.24, 0.95),
-		"marker_color": Color(0.64, 0.95, 0.6),
-	},
-	{
-		"from": 0.56, "to": 0.84, "value": "ok",
-		"label": "Обычная цена",
-		"color": Color(0.44, 0.38, 0.16, 0.95),
-		"marker_color": Color(0.95, 0.86, 0.5),
-	},
-	{
-		"from": 0.84, "to": 1.0, "value": "walked",
-		"label": "Покупатель ушёл — цена −15%",
-		"color": Color(0.42, 0.18, 0.18, 0.95),
-		"marker_color": Color(0.95, 0.48, 0.42),
-	},
-]
+## Ширина зелёной зоны (доля полосы) — 0.11 вместо прежних 0.20.
+const GOOD_WIDTH := 0.11
+## Жёлтая зона по обе стороны от зелёной (прежде — 0.22 и 0.28, теперь уже).
+const OK_WIDTH := 0.16
+## Левый край зелёной зоны берётся случайно в этом диапазоне: жёлтые зоны
+## целиком умещаются на полосе, и зелёная не прилипает к центру.
+const GOOD_MIN_LEFT := 0.20
+const GOOD_MAX_LEFT := 0.69
+
+const COLOR_WALKED := Color(0.42, 0.18, 0.18, 0.95)
+const COLOR_OK := Color(0.44, 0.38, 0.16, 0.95)
+const COLOR_GOOD := Color(0.20, 0.40, 0.24, 0.95)
+const MARKER_WALKED := Color(0.95, 0.48, 0.42)
+const MARKER_OK := Color(0.95, 0.86, 0.5)
+const MARKER_GOOD := Color(0.64, 0.95, 0.6)
+const LABEL_WALKED := "Покупатель ушёл — цена −15%"
+const LABEL_OK := "Обычная цена"
+const LABEL_GOOD := "Выгодная сделка! +25%"
+
+## Текущие зоны шкалы: пересчитываются в каждом торге (`_roll_zones`).
+var ZONES: Array = []
 
 var _title_label: Label
 var _hint_label: Label
@@ -75,6 +69,7 @@ var _direction := 1.0
 var _moving := false
 var _price_named := false
 var _result: Dictionary = {}
+var _rng := RandomNumberGenerator.new()
 
 
 ## Множитель выручки по зоне. Публичный: его же проверяют тесты и лавка.
@@ -94,6 +89,8 @@ static func offer_price(base_price: int, zone: String) -> int:
 
 
 func _ready() -> void:
+	_rng.randomize()
+	_roll_zones()
 	_build_ui()
 	super._ready()
 
@@ -114,8 +111,34 @@ func _open() -> void:
 	_result_label.text = ""
 	_action_button.text = "Назвать цену (Пробел)"
 	_action_button.disabled = false
+	_rng.randomize()
+	_roll_zones()
 	_build_zones()
 	_update_marker()
+
+
+## Новое случайное положение зелёной зоны и жёлтых вокруг неё. Публично
+## видны через `zone_at`; тесты могут задать `_rng.seed` до `open()`.
+func _roll_zones() -> void:
+	var left := _rng.randf_range(GOOD_MIN_LEFT, GOOD_MAX_LEFT)
+	var good_right := left + GOOD_WIDTH
+	var ok_left := maxf(left - OK_WIDTH, 0.0)
+	var ok_right := minf(good_right + OK_WIDTH, 1.0)
+	ZONES = [
+		_zone(0.0, ok_left, "walked", LABEL_WALKED, COLOR_WALKED, MARKER_WALKED),
+		_zone(ok_left, left, "ok", LABEL_OK, COLOR_OK, MARKER_OK),
+		_zone(left, good_right, "good", LABEL_GOOD, COLOR_GOOD, MARKER_GOOD),
+		_zone(good_right, ok_right, "ok", LABEL_OK, COLOR_OK, MARKER_OK),
+		_zone(ok_right, 1.0, "walked", LABEL_WALKED, COLOR_WALKED, MARKER_WALKED),
+	]
+
+
+func _zone(from: float, to: float, value: String, label: String,
+		color: Color, marker: Color) -> Dictionary:
+	return {
+		"from": from, "to": to, "value": value,
+		"label": label, "color": color, "marker_color": marker,
+	}
 
 
 func _close() -> void:
@@ -129,11 +152,18 @@ func _process(delta: float) -> void:
 	if _position >= 1.0:
 		_position = 2.0 - _position
 		_direction = -1.0
+		_on_bounce()
 	elif _position <= 0.0:
 		_position = -_position
 		_direction = 1.0
+		_on_bounce()
 	_position = clampf(_position, 0.0, 1.0)
 	_update_marker()
+
+
+## Отскок от края: ползунок чуть ускоряется, но не выше SPEED_MAX.
+func _on_bounce() -> void:
+	_speed = minf(_speed * BOUNCE_KEEP + SPEED_STEP, SPEED_MAX)
 
 
 func _unhandled_input(event: InputEvent) -> void:

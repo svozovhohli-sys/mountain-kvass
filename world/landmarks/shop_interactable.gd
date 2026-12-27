@@ -7,11 +7,14 @@ extends StationInteractable
 ##
 ## [R] у прилавка — принять груз с пикапа: если в кузове есть товар, лавка
 ## забирает его целиком (оптом +10% за ≥6 бутылок). Кузов и его экономика живут
-## в PickupTruck; лавка только даёт точку сдачи у дороги.
+## в PickupTruck; лавка только даёт точку сдачи у дороги. Пикап должен стоять
+## не дальше SHOP_RANGE (плоская дистанция): иначе [R] просит подогнать машину.
 
 ## Скрипт пикапа грузим явным preload, как остальные узлы: не зависим от кэша
 ## class_name (в чистом клоне .godot/ пуст).
 const PickupTruckScript := preload("res://entities/vehicle/pickup_truck.gd")
+## Радиус сдачи: совпадает с PickupTruck.SHOP_RANGE (8.0 м, плоская дистанция).
+const SHOP_RANGE := 8.0
 
 
 func _build_minigame(_player: Node) -> MinigameBase:
@@ -26,16 +29,25 @@ func price_for_current_batch() -> int:
 
 
 ## [R]: «Принять груз с пикапа». Пусто — груза нет или лавке нечего взять.
+## Пикап далеко — подсказка просит подогнать его к лавке.
 func get_alt_prompt(_player: Node) -> String:
 	var truck := _truck()
 	if truck == null:
 		return ""
-	return String(truck.call("shop_delivery_prompt"))
+	var prompt := String(truck.call("shop_delivery_prompt"))
+	if prompt.is_empty():
+		return ""
+	if not _truck_in_range(truck):
+		return "[R] Принять груз: подгоните пикап к лавке"
+	return prompt
 
 
 func alt_interact(_player: Node) -> void:
 	var truck := _truck()
 	if truck == null:
+		return
+	if not _truck_in_range(truck):
+		EventBus.notification.emit("Подгоните пикап к лавке")
 		return
 	truck.call("deliver_to_shop")
 
@@ -43,3 +55,13 @@ func alt_interact(_player: Node) -> void:
 ## Пикап один на долину и добавляется в группу PickupTruck.TRUCK_GROUP.
 func _truck() -> Node:
 	return get_tree().get_first_node_in_group(PickupTruckScript.TRUCK_GROUP)
+
+
+## Пикап у прилавка: плоская дистанция (высота не важна) не больше SHOP_RANGE.
+func _truck_in_range(truck: Node) -> bool:
+	var node := truck as Node3D
+	if node == null:
+		return false
+	var here := Vector2(node.global_position.x, node.global_position.z)
+	var shop := Vector2(global_position.x, global_position.z)
+	return here.distance_to(shop) <= SHOP_RANGE

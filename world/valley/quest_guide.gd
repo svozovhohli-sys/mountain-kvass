@@ -19,8 +19,9 @@ extends Node3D
 ## Как часто пересобирать дорожку (секунды). 0.1 = 10 раз в секунду.
 const REFRESH_INTERVAL := 0.1
 ## Тиков в дорожке. Шаг подбирается под дистанцию, поэтому линия всегда
-## доходит от игрока до цели, а не обрывается на полпути.
-const TICK_COUNT := 40
+## доходит от игрока до цели, а не обрывается на полпути. 24 хватает при
+## MAX_TICK_SPACING: короче — меньше draw-работы на слабом ноутбуке.
+const TICK_COUNT := 24
 const MIN_TICK_SPACING := 0.55
 const MAX_TICK_SPACING := 1.6
 ## Тики лежат чуть выше полотна тропинок (0.048) и дороги (0.04): иначе на
@@ -52,6 +53,21 @@ const WORKBENCH_POSITION := Vector3(10.4, 0.0, -13.9)
 const WORKBENCH_HEIGHT := 3.8
 const SHOP_POSITION := Vector3(6.0, 0.0, 56.5)
 const SHOP_HEIGHT := 2.6
+## Жители из ValleyBuilder (BABA_NINA_POSITION / MASTER_IGNAT_POSITION).
+const NINA_POSITION := Vector3(-6.2, 0.0, 5.2)
+const NINA_HEIGHT := 2.0
+const IGNAT_POSITION := Vector3(16.0, 0.0, 14.2)
+const IGNAT_HEIGHT := 2.1
+## Страница тетради за станками у дома Степана (valley.gd →
+## NOTEBOOK_PAGE_POSITION). Если узел уже в дереве, точку берём у него, а это
+## значение — фолбэк до его появления и в тестах без сцены долины.
+const NOTEBOOK_PAGE_FALLBACK_POSITION := Vector3(11.4, 0.0, -16.1)
+const NOTEBOOK_PAGE_HEIGHT := 1.2
+## Группа узла страницы (NotebookPageScript.NOTEBOOK_GROUP).
+const NOTEBOOK_PAGE_GROUP := "notebook_page"
+
+## Флаги, которые нужны только гиду (в Story их нет).
+const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
 
 var _marker: MeshInstance3D
 var _line: MultiMeshInstance3D
@@ -200,23 +216,58 @@ func _tick_material() -> StandardMaterial3D:
 # Обновление цели
 # ---------------------------------------------------------------------------
 
-## Веха -> мировая точка. Пустой словарь — цель не показываем (финал,
-## свободная игра и незнакомые шаги).
+## Веха -> мировая точка. Ромб — только для учебных целей (первые шаги
+## знакомства с хозяйством, уроки Нины и Игната, страница тетради). Долговой
+## этап (pay_debt), финал и свободная игра маркер не показывают: игрок платит
+## сам. Исключение — Степан или страница тетради, если они ждут игрока.
+## Пустой словарь — цель не показываем.
 func _resolve_target() -> Dictionary:
 	var step := String(WorldState.quest_step)
 	if step == Story.STEP_FREEPLAY or step == Story.STEP_ENDING:
 		return {}
+	# Акт I: тетрадь найдена, Степан ждёт, чтобы её принять.
+	if _flag(Story.FLAG_NOTEBOOK_FOUND) and not _flag(Story.FLAG_ACT1_DONE):
+		return _stepan_target()
+	# Степан отправил за страницей тетради, а её ещё нет.
+	if _flag(FLAG_SENT_FOR_PAGE) and not _flag(Story.FLAG_NOTEBOOK_FOUND):
+		return _notebook_page_target()
+	if step == Story.STEP_PAY_DEBT:
+		return {}
 	if step == Story.STEP_INTRO or step == Story.STEP_STEPAN_REWARD:
-		return {"position": STEPAN_POSITION, "height": STEPAN_HEIGHT}
+		return _stepan_target()
 	if step == Story.STEP_GROW_RYE:
 		return {"position": PLOT_POSITION, "height": PLOT_HEIGHT}
 	if step == Story.STEP_FIRST_SALE:
-		return {"position": BREW_POSITION, "height": BREW_HEIGHT}
-	if step == Story.STEP_FIRST_MACHINE or step == Story.STEP_AUTOMATE:
-		return {"position": WORKBENCH_POSITION, "height": WORKBENCH_HEIGHT}
-	if step == Story.STEP_PAY_DEBT:
 		return {"position": SHOP_POSITION, "height": SHOP_HEIGHT}
+	if step == Story.STEP_FIRST_MACHINE or step == Story.STEP_AUTOMATE:
+		# После награды: уроки Нины и Игната, затем верстак.
+		if not _flag(Story.FLAG_NINA_QUEST_DONE):
+			return {"position": NINA_POSITION, "height": NINA_HEIGHT}
+		if not _flag(Story.FLAG_IGNAT_QUEST_DONE):
+			return {"position": IGNAT_POSITION, "height": IGNAT_HEIGHT}
+		return {"position": WORKBENCH_POSITION, "height": WORKBENCH_HEIGHT}
 	return {}
+
+
+func _stepan_target() -> Dictionary:
+	return {"position": STEPAN_POSITION, "height": STEPAN_HEIGHT}
+
+
+## Цель — страница тетради. Узел мог ещё не появиться (valley.gd создаёт его
+## отложенно), поэтому без него берём фолбэк-координату из valley.gd.
+func _notebook_page_target() -> Dictionary:
+	var tree := get_tree()
+	var page: Node3D = null
+	if tree != null:
+		page = tree.get_first_node_in_group(NOTEBOOK_PAGE_GROUP) as Node3D
+	if page != null:
+		var point := page.global_position
+		return {"position": Vector3(point.x, 0.0, point.z), "height": NOTEBOOK_PAGE_HEIGHT}
+	return {"position": NOTEBOOK_PAGE_FALLBACK_POSITION, "height": NOTEBOOK_PAGE_HEIGHT}
+
+
+func _flag(flag: String) -> bool:
+	return bool(WorldState.quest_flags.get(flag, false))
 
 
 func _refresh() -> void:

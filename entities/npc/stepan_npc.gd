@@ -28,14 +28,16 @@ const DebtUiScript := preload("res://ui/debt_ui.gd")
 const FLAG_INTRO := "stepan_intro_done"
 const FLAG_REWARD := "stepan_reward_paid"
 const FLAG_FIRST_SALE := "first_sale_done"
+## Степан отправил игрока искать страницу тетради (после 10 000 ₽, до находки).
+const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
 
+## Завязка: долг в миллион — старый кредит прежнего хозяина хутора, долина —
+## далеко от банков, квас — самый быстрый честный заработок. Дальше — шаги.
 const INTRO_LINES: Array[String] = [
-	"А, сосед! Долг-то за тобой, а земля стоит пустая. Начнём с малого.",
-	"Грядки за домом, шесть штук. Семена у тебя уже есть — посади и полей.",
-	"Вода — в колодце во дворе или в ручье за огородом, мостик найдёшь. Ведро тяжёлое, но вода — половина кваса.",
-	"Соберёшь рожь — неси в печь на моей мастерской: обжарка, потом котёл, потом бочка.",
-	"Дальше розлив и стол этикеток. Этикетку рисуешь сам, для души — на цену она не влияет.",
-	"Готовые бутылки — в лавку у дороги. Продашь первую — зайди, у меня для тебя найдётся.",
+	"А, сосед! Миллион долга за хутором — это старый кредит прежнего хозяина. Тебе его оставили, и разгребать тебе.",
+	"Долина тихая и далеко от банков. Здесь никто не спросит, откуда у тебя рюкзак, — зато и отсиживаться не выйдет.",
+	"Квас — самый быстрый честный заработок: вода, рожь и время. Жара идёт, а долг ждать не станет.",
+	"Грядки за домом, шесть штук. Семена есть — посади и полей из колодца или ручья. Потом печь, котёл, бочка, продажа.",
 ]
 
 const REMINDER_LINES: Array[String] = [
@@ -52,8 +54,22 @@ const REWARD_LINES: Array[String] = [
 	"А долг гаси частями. Деньги неси мне — нажми [R] рядом со мной, я передам кредиторам. Лавка тоже принимает.",
 ]
 
+## Подсказки после награды: только ближайшие дела — доска заказов, тара и
+## этикетки. Дальние затеи (дары за мостом, котёл, транспорт) игрок узнаёт сам.
+const NUDGE_LINES: Array[String] = [
+	"Смотри дальше. Доска заказов в лавке: сдашь заказ — +50% к цене. Это самый быстрый способ поднять выручку.",
+	"Бутылки складывай в ящик у мастерской, а этикетки печатай на столе этикеток под навесом — без них в лавку не возьмут.",
+	"Загляни к соседям, когда управишься: у каждого в долине своё хозяйство и свой разговор.",
+]
+
+## Один раз после награды: доска заказов в лавке и бонус +50% за сданный заказ.
+const CONTRACTS_LINES: Array[String] = [
+	"Кстати. В лавке висит доска заказов: ярмарка, столовая, дачники — каждый хочет свою бутылку.",
+	"Сдашь заказ — получишь надбавку, +50% к цене. Заказы обновляются каждый день, так что заглядывай.",
+]
+
 const FIRST_MACHINE_LINES: Array[String] = [
-	"Верстак в сарае, чертёж у тебя. Собери первый станок — хоть штамп, хоть тачку.",
+	"Верстак в сарае, чертёж у тебя. Собери первый станок — начни со штампа.",
 	"Станок — это не роскошь, а время. Пока руки заняты, голова должна думать о следующей партии.",
 	"Материалы: берёза, сосна, лом, ткань, верёвка. Всё в сарае лежит.",
 ]
@@ -92,6 +108,12 @@ const NOTEBOOK_LINES: Array[String] = [
 	"(перестаёт строгать) Где взял?.. «М. Хлеб, вода, время». Матвеева.",
 	"Значит, кому-то надо было. Убери тетрадку от сырости.",
 	"И вари по первой странице — по остальным тебе рано.",
+]
+
+## Игрок выплатил 10 000 ₽, но тетрадь ещё не найдена: Степан шлёт за страницей.
+const PAGE_SEARCH_LINES: Array[String] = [
+	"Ты: «Степан Ильич, я набрал 10 000 ₽. Ты говорил про тетрадь — что дальше?»",
+	"Страница не у меня. Поищи её за станками, у стены мастерской, или под брёвнами у дома. Найдёшь — приходи, тогда и поговорим.",
 ]
 
 ## Тёплая реплика Степана при первом разговоре после закрытия акта (II–V).
@@ -153,11 +175,22 @@ func interact(player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(FLAG_REWARD, false)):
 		_grant_reward()
 		lines = REWARD_LINES.duplicate()
+		lines.append_array(NUDGE_LINES)
 	elif bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
 		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
+		WorldState.quest_flags[Story.FLAG_STEPAN_QUEST_DONE] = true
+		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
 		lines = NOTEBOOK_LINES.duplicate()
+	elif not bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
+			and WorldState.debt_paid() >= Story.ACT1_PAYMENT:
+		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = true
+		lines = PAGE_SEARCH_LINES.duplicate()
+	elif bool(WorldState.quest_flags.get(FLAG_REWARD, false)) \
+			and not bool(WorldState.quest_flags.get(Story.FLAG_CONTRACTS_LESSON, false)):
+		WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
+		lines = CONTRACTS_LINES.duplicate()
 	elif _pending_act_flag() != "":
 		var act_flag := _pending_act_flag()
 		WorldState.quest_flags[act_flag + ACT_GREETED_SUFFIX] = true

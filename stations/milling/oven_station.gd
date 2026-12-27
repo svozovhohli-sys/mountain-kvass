@@ -37,12 +37,15 @@ const RESULT_ROAST := {
 	"over": "dark",
 }
 
+var _upgrade_visual: Node3D
+
 
 func _ready() -> void:
 	super._ready()
 	# Готовая low-poly печь из KvassModels: основание на y = 0, лицом в +Z.
 	add_child(KvassModels.build_oven())
 	_add_flue_and_smoke()
+	_setup_upgrade_visual()
 
 
 ## Труба печи в модели заканчивается на 2.3 м — под навесом мастерской. Добавляем
@@ -126,3 +129,51 @@ func roast(roast_mode: String) -> bool:
 ## true — «Сухарорезка» скрафчена на верстаке (Фаза 2.2).
 func has_bread_cutter() -> bool:
 	return (WorldState.machines_built as Array).has(BREAD_CUTTER)
+
+
+# ---------------------------------------------------------------------------
+# Визуал апгрейда
+# ---------------------------------------------------------------------------
+
+func _setup_upgrade_visual() -> void:
+	_upgrade_visual = _build_upgrade_visual()
+	add_child(_upgrade_visual)
+	_refresh_upgrade_visual()
+	EventBus.machine_crafted.connect(_on_machine_crafted)
+	EventBus.game_loaded.connect(_refresh_upgrade_visual)
+
+
+func _refresh_upgrade_visual() -> void:
+	_upgrade_visual.visible = has_bread_cutter()
+
+
+func _on_machine_crafted(machine_id: String) -> void:
+	if machine_id == BREAD_CUTTER:
+		_refresh_upgrade_visual()
+
+
+## Сухарорезка: столик перед печью слева, доска с ножом-гильотиной и ломти.
+func _build_upgrade_visual() -> Node3D:
+	var b := KvassModels.Builder.new()
+	var at := Vector3(-0.72, 0.0, 0.90)
+	for x: float in [-0.25, 0.25]:
+		for z: float in [-0.12, 0.12]:
+			b.box("dark", at + Vector3(x, 0.33, z), Vector3(0.05, 0.66, 0.05))
+	b.box("oak", at + Vector3(0.0, 0.68, 0.0), Vector3(0.62, 0.05, 0.36))
+	b.box("birch", at + Vector3(0.0, 0.72, 0.0), Vector3(0.52, 0.03, 0.28))
+	# Шарнирная стойка, приподнятый нож и ручка на конце.
+	var hinge := at + Vector3(-0.22, 0.81, 0.0)
+	var tip := hinge + Vector3(0.40, 0.17, 0.0)
+	b.box("iron", at + Vector3(-0.22, 0.775, 0.0), Vector3(0.05, 0.09, 0.07))
+	b.cyl("brass", hinge, 0.022, 0.022, 0.10, 8, Vector3(90.0, 0.0, 0.0))
+	var tilt := Vector3(0.0, 0.0, rad_to_deg(atan2(0.17, 0.40)))
+	b.box("steel", (hinge + tip) * 0.5, Vector3(0.44, 0.085, 0.012), tilt)
+	b.box("iron", (hinge + tip) * 0.5 + Vector3(-0.018, 0.042, 0.0),
+		Vector3(0.44, 0.022, 0.022), tilt)
+	b.beam("dark", tip, tip + Vector3(0.12, 0.05, 0.0), 0.04)
+	# Буханка под ножом и готовые ломти.
+	b.box("bread", at + Vector3(-0.06, 0.775, 0.0), Vector3(0.18, 0.08, 0.11))
+	for i in 3:
+		b.box("bread", at + Vector3(0.09 + 0.05 * float(i), 0.772, 0.02),
+			Vector3(0.025, 0.08, 0.11), Vector3(0.0, 8.0 * float(i), -14.0 * float(i + 1)))
+	return KvassModels._finish(b, "UpgradeVisual")

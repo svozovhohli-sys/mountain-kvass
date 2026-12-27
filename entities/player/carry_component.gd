@@ -49,6 +49,12 @@ func _ready() -> void:
 	_visual.top_level = true
 	_visual.visible = false
 	add_child(_visual)
+	EventBus.label_saved.connect(_on_label_saved)
+
+
+func _exit_tree() -> void:
+	if EventBus.label_saved.is_connected(_on_label_saved):
+		EventBus.label_saved.disconnect(_on_label_saved)
 
 
 func _process(delta: float) -> void:
@@ -246,11 +252,20 @@ func get_camera_roll() -> float:
 
 ## Модель выбирается по item_id и живёт в HeldItemModels: тот же код для руки,
 ## мира и ящика, чтобы предмет не менял облик при подборе. Смена мгновенная.
-func _build_visual(item_id: String) -> void:
+func _build_visual(item_id: String, label_id: String = "") -> void:
 	for child in _visual.get_children():
 		_visual.remove_child(child)
 		child.queue_free()
 
-	var model := HeldItemModelsScript.build(item_id)
+	var model := HeldItemModelsScript.build(item_id, label_id)
 	_visual.add_child(model)
+
+
+## Этикетка сохранена: если в руках бутылка с этикеткой, пересобираем модель сразу.
+func _on_label_saved(label_id: String) -> void:
+	if not is_carrying():
+		return
+	if not HeldItemModelsScript.BOTTLE_COLORS.has(carried_item_id) or carried_item_id == "empty_bottle":
+		return
+	_build_visual(carried_item_id, label_id)
 

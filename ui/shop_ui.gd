@@ -31,6 +31,19 @@ extends MinigameBase
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
+## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
+const TRUCK_GROUP := "pickup_truck"
+const SHOP_POINT := Vector3(55.0, 0.0, 54.5)
+const TRUCK_SHOP_REACH := 8.0
+
+## Постоянные покупатели. speed — темп ползунка торга (чем больше, тем он быстрее
+## и тем труднее попасть в зелёную зону).
+const CLIENTS := [
+	{"name": "Купец Захар", "speed": 1.30, "note": "торгуется жёстко, ползунок летает"},
+	{"name": "Соседка Глафира", "speed": 0.95, "note": "не спешит и любит выгодные сделки"},
+	{"name": "Путник Тимофей", "speed": 1.15, "note": "с дороги, берёт что есть, но считает"},
+	{"name": "Трактирщик Мирон", "speed": 1.05, "note": "берёт оптом, торгуется по-деловому"},
+]
 
 const BOTTLE := "bottle_kvass_classic"
 const OKROSHKA_BOTTLE := "bottle_kvass_okroshka"
@@ -99,7 +112,12 @@ var _infusion_flow: HFlowContainer
 var _equipment_flow: HFlowContainer
 var _market_grid: GridContainer
 var _status_label: Label
+var _truck_sell_button: Button = null
 var _haggle: MinigameBase = null
+## Индекс текущего покупателя в CLIENTS; меняется после каждой сделки торга.
+var _client_index := 0
+## Заголовок вкладки «Заказы»: в нём показываем число доступных заказов.
+var _orders_title: Label = null
 
 
 func _ready() -> void:
@@ -402,6 +420,47 @@ func pay_debt(amount: int) -> void:
 	_rebuild()
 
 
+## Продажа груза из кузова пикапа, если он у лавки. Возвращает true при успешной сдаче.
+func sell_truck_cargo() -> bool:
+	if _haggle != null:
+		return false
+	var truck := _find_truck()
+	if truck == null or not _truck_at_shop(truck):
+		_set_status("Подгоните пикап к лавке")
+		_rebuild()
+		return false
+	var report: Dictionary = truck.call("deliver_to_shop")
+	if bool(report.get("ok", false)):
+		_set_status("Сдано из кузова: %d шт. на %d ₽" % [int(report.get("units", 0)), int(report.get("total", 0))])
+	_rebuild()
+	return bool(report.get("ok", false))
+
+
+func _find_truck() -> Node:
+	return get_tree().get_first_node_in_group(TRUCK_GROUP)
+
+
+func _truck_at_shop(truck: Node) -> bool:
+	var node := truck as Node3D
+	if node == null:
+		return false
+	var flat_pos := Vector3(node.global_position.x, 0.0, node.global_position.z)
+	var flat_shop := Vector3(SHOP_POINT.x, 0.0, SHOP_POINT.z)
+	return flat_pos.distance_to(flat_shop) <= TRUCK_SHOP_REACH
+
+
+func _refresh_truck_sell_button() -> void:
+	if _truck_sell_button == null:
+		return
+	var truck := _find_truck()
+	var count := 0
+	if truck != null and _truck_at_shop(truck):
+		count = int(truck.call("sellable_count"))
+	_truck_sell_button.visible = count > 0
+	_truck_sell_button.text = "Продать груз из кузова (%d шт.)" % count
+	_truck_sell_button.disabled = _haggle != null
+
+
 ## Публичная: сдать заказ долины (деньги, списание товара и флаги — в ValleyContracts).
 func deliver_contract(contract_id: String) -> bool:
 	if _haggle != null:
@@ -427,7 +486,7 @@ func deliver_contract(contract_id: String) -> bool:
 # ---------------------------------------------------------------------------
 
 ## Открывает мини-игру торга для проданной бутылки. Публичная: её дёргает UI.
-func start_haggle(item_id: String, base_price: int) -> void:
+func start_haggle(item_id: String, base_price: int, speed := HaggleScript.DEFAULT_SPEED) -> void:
 	if _haggle != null:
 		return
 	if WorldState.get_item_count(item_id) <= 0:
@@ -445,31 +504,42 @@ func start_haggle(item_id: String, base_price: int) -> void:
 	game.tree_exited.connect(_on_haggle_tree_exited)
 	game.open({
 		"base_price": base_price,
-		"title": "Торг за квас",
+		"speed": speed,
+		"title": "Торг: %s" % String(_current_client().get("name", "покупатель")),
 		"hint": "Останови ползунок в зелёной зоне — покупатель даст +25% к цене.",
 	})
 
 
+## Текущий покупатель (для карточек продажи и темпа торга).
+func _current_client() -> Dictionary:
+	return CLIENTS[_client_index % CLIENTS.size()]
+
+
+func _haggle_speed() -> float:
+	return float(_current_client().get("speed", HaggleScript.DEFAULT_SPEED))
+
+
 func sell_bottle_haggled() -> void:
-	start_haggle(BOTTLE, bottle_price())
+	start_haggle(BOTTLE, bottle_price(), _haggle_speed())
 
 
 func sell_okroshka_haggled() -> void:
-	start_haggle(OKROSHKA_BOTTLE, okroshka_price())
+	start_haggle(OKROSHKA_BOTTLE, okroshka_price(), _haggle_speed())
 
 
 func sell_berry_haggled() -> void:
-	start_haggle(BERRY_BOTTLE, berry_price())
+	start_haggle(BERRY_BOTTLE, berry_price(), _haggle_speed())
 
 
 func sell_herbal_haggled() -> void:
-	start_haggle(HERBAL_BOTTLE, herbal_price())
+	start_haggle(HERBAL_BOTTLE, herbal_price(), _haggle_speed())
 
 
 func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
 	var paid := int(result.get("price", 0))
 	var zone := String(result.get("zone", "ok"))
 	_drop_haggle()
+	_client_index = (_client_index + 1) % CLIENTS.size()
 	if not _consume(item_id, 1):
 		_set_status("Товар закончился — сделка не состоялась")
 		_rebuild()
@@ -588,9 +658,9 @@ func _build_ui() -> void:
 	_sell_flow.add_theme_constant_override("v_separation", 8)
 	content.add_child(_sell_flow)
 
-	_add_section(
+	_orders_title = _add_section(
 		content,
-		"Заказы долины",
+		"Заказы (+50%)",
 		"Соседи просят квас и лесные дары к сроку: за срочность платят на 35–50% больше."
 	)
 
@@ -640,6 +710,12 @@ func _build_ui() -> void:
 	_equipment_flow.add_theme_constant_override("v_separation", 8)
 	content.add_child(_equipment_flow)
 
+	_add_section(content, "Пикап у лавки", "Груз из кузова продаётся здесь же, если пикап рядом.")
+	_truck_sell_button = Button.new()
+	_truck_sell_button.custom_minimum_size = Vector2(300, 30)
+	_truck_sell_button.pressed.connect(sell_truck_cargo)
+	content.add_child(_truck_sell_button)
+
 	_add_section(content, "Долг кредитору", "Платить можно частями.")
 
 	var debt_row := HBoxContainer.new()
@@ -671,20 +747,22 @@ func _build_ui() -> void:
 	box.add_child(close_button)
 
 
-func _add_section(parent: Node, text: String, hint: String = "") -> void:
+## Заголовок секции; возвращает Label заголовка, чтобы менять подпись на лету.
+func _add_section(parent: Node, text: String, hint: String = "") -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", 15)
 	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.68))
 	parent.add_child(label)
 	if hint.is_empty():
-		return
+		return label
 	var note := Label.new()
 	note.text = hint
 	note.add_theme_font_size_override("font_size", 11)
 	note.add_theme_color_override("font_color", Color(0.7, 0.73, 0.67))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(note)
+	return label
 
 
 func _rebuild() -> void:
@@ -698,6 +776,7 @@ func _rebuild() -> void:
 	_clear_children(_equipment_flow)
 
 	_money_label.text = "В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
+	_refresh_truck_sell_button()
 
 	if _sell_hint_label != null:
 		if has_self_checkout():
@@ -792,6 +871,14 @@ func _add_sell_card(
 	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(subtitle, 11, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+	if haggle_action.is_valid() and not has_self_checkout():
+		var client := _current_client()
+		info.add_child(_make_label(
+			"Покупатель: %s — %s" % [String(client.get("name", "")), String(client.get("note", ""))],
+			11,
+			Color(0.86, 0.8, 0.52),
+			true
+		))
 
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 4)
@@ -806,7 +893,7 @@ func _add_sell_card(
 		sell.text = "Продать"
 		sell.pressed.connect(sell_action)
 	else:
-		sell.text = "Продать (через торг)"
+		sell.text = "Продать"
 		sell.pressed.connect(haggle_action)
 	buttons.add_child(sell)
 
@@ -827,6 +914,8 @@ func _render_contracts() -> void:
 		return
 	ValleyContractsScript.ensure_daily(WorldState.day)
 	var contracts: Array = ValleyContractsScript.active()
+	if _orders_title != null:
+		_orders_title.text = "Заказы (+50%%) · доступно: %d" % contracts.size()
 	if contracts.is_empty():
 		_contracts_flow.add_child(_make_label(
 			"На сегодня заказов нет — соседи принесут новые завтра.",

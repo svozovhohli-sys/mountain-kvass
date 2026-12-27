@@ -10,8 +10,14 @@ extends Control
 @onready var low_button: Button = $Panel/Margin/VBox/PresetRow/LowButton
 @onready var medium_button: Button = $Panel/Margin/VBox/PresetRow/MediumButton
 @onready var high_button: Button = $Panel/Margin/VBox/PresetRow/HighButton
+@onready var ultra_button: Button = $Panel/Margin/VBox/PresetRow/UltraButton
 @onready var vsync_button: Button = $Panel/Margin/VBox/VsyncButton
 @onready var quit_button: Button = $Panel/Margin/VBox/QuitButton
+
+## Подсказка на заблокированных пресетах: на GL Compatibility High/Ultra
+## молча игнорируются (SDFGI/SSIL/volumetric), поэтому кнопки выключены
+## с явным объяснением (GRAPHICS_PLAN §1.9, §8.4).
+const RENDERER_LOCKED_TOOLTIP := "Нужен Forward+ (Vulkan)"
 
 
 func _ready() -> void:
@@ -22,6 +28,7 @@ func _ready() -> void:
 	low_button.pressed.connect(_on_preset_pressed.bind("low"))
 	medium_button.pressed.connect(_on_preset_pressed.bind("medium"))
 	high_button.pressed.connect(_on_preset_pressed.bind("high"))
+	ultra_button.pressed.connect(_on_preset_pressed.bind("ultra"))
 	vsync_button.pressed.connect(_on_vsync_pressed)
 	quit_button.pressed.connect(_on_quit_pressed)
 	hide()
@@ -133,9 +140,19 @@ func _sync_buttons() -> void:
 	load_button.disabled = not SaveManager.slot_exists(1)
 
 	var preset := GraphicsSettings.get_preset()
-	low_button.disabled = preset == "low"
-	medium_button.disabled = preset == "medium"
-	high_button.disabled = preset == "high"
+	# High/Ultra существуют только на Forward+ (Vulkan): на GL кнопки выключены
+	# с подсказкой, а активная кнопка тоже disabled — она показывает текущий выбор.
+	var available := GraphicsSettings.get_available_presets()
+	_sync_preset_button(low_button, "low", preset, available)
+	_sync_preset_button(medium_button, "medium", preset, available)
+	_sync_preset_button(high_button, "high", preset, available)
+	_sync_preset_button(ultra_button, "ultra", preset, available)
+
+
+func _sync_preset_button(button: Button, preset_name: String, current: String, available: Array[String]) -> void:
+	var is_available := available.has(preset_name)
+	button.disabled = not is_available or current == preset_name
+	button.tooltip_text = "" if is_available else RENDERER_LOCKED_TOOLTIP
 
 
 func _set_player_locked(locked: bool) -> void:

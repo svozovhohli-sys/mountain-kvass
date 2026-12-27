@@ -15,6 +15,9 @@ const PERF_REFRESH_INTERVAL := 0.25
 
 ## Финальный экран грузим явным preload — без зависимости от кэша class_name.
 const EndingUiScript := preload("res://ui/ending_ui.gd")
+const IntroOverlayScript := preload("res://ui/intro_overlay.gd")
+const MinimapScript := preload("res://ui/minimap.gd")
+const DebtUiScript := preload("res://ui/debt_ui.gd")
 const InventoryIcons := preload("res://ui/inventory_icons.gd")
 const INVENTORY_CELL_SIZE := Vector2(116, 124)
 const INVENTORY_ICON_SIZE := Vector2(64, 64)
@@ -27,6 +30,8 @@ const INVENTORY_HINT := "ЛКМ — взять в руку | Tab / I / Esc — �
 @onready var time_label: Label = $Root/StatsBox/TimeLabel
 @onready var money_label: Label = $Root/StatsBox/MoneyLabel
 @onready var debt_label: Label = $Root/StatsBox/DebtLabel
+@onready var debt_stage_label: Label = $Root/StatsBox/DebtStageLabel
+@onready var debt_total_label: Label = $Root/StatsBox/DebtTotalLabel
 @onready var perf_box: PanelContainer = $Root/PerfBox
 @onready var fps_label: Label = $Root/PerfBox/Margin/Lines/FpsLabel
 @onready var ms_label: Label = $Root/PerfBox/Margin/Lines/MsLabel
@@ -47,12 +52,19 @@ var _inventory_open := false
 var _perf_timer := 0.0
 var _last_carried_text := ""
 var _ending_ui: Control = null
+var _intro_ui: Control = null
+var _minimap: Control = null
+var _loaded_save := false
 
 
 func _ready() -> void:
 	add_to_group("hud")
 	perf_box.visible = true
 	fade_rect.visible = false
+
+	_minimap = MinimapScript.new() as Control
+	_minimap.name = "Minimap"
+	$Root.add_child(_minimap)
 
 	EventBus.notification.connect(_on_notification)
 	EventBus.inventory_changed.connect(_refresh_inventory)
@@ -69,6 +81,7 @@ func _ready() -> void:
 	carried_label.text = ""
 	# Сейв мог быть загружен до появления HUD — финал проверяем и на старте.
 	_maybe_show_ending.call_deferred()
+	_maybe_show_intro.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -132,6 +145,22 @@ func _refresh_stats() -> void:
 	day_label.text = "День %d" % WorldState.day
 	money_label.text = "Деньги: %s ₽" % _format_money(WorldState.money)
 	debt_label.text = "Долг: %s ₽" % _format_money(WorldState.debt)
+	_refresh_debt_stage()
+
+
+## Этап рассрочки и общий долг. Пороги — из Story.DEBT_STAGES (через хелпер окна долга).
+func _refresh_debt_stage() -> void:
+	var stages: Array = Story.DEBT_STAGES if Story != null else []
+	var info: Dictionary = DebtUiScript.compute_stage_info(WorldState.debt_paid(), stages)
+	if int(info["target"]) <= 0:
+		debt_stage_label.text = "Все этапы рассрочки пройдены"
+	else:
+		debt_stage_label.text = "Этап %d: %s / %s ₽" % [
+			int(info["index"]),
+			_format_money(int(info["paid"])),
+			_format_money(int(info["target"])),
+		]
+	debt_total_label.text = "Всего долг: %s ₽" % _format_money(WorldState.DEFAULT_DEBT)
 
 
 func _format_money(value: int) -> String:
@@ -295,10 +324,39 @@ func _on_ending_ready() -> void:
 
 
 func _on_game_loaded() -> void:
+	_loaded_save = true
 	_refresh_stats()
 	_refresh_quest()
 	_refresh_inventory()
 	_maybe_show_ending.call_deferred()
+	# Загрузка сейва прерывает вступление, если оно ещё шло (без отметки «просмотрено»).
+	if _intro_ui != null:
+		_intro_ui.queue_free()
+		_intro_ui = null
+		_set_player_input_locked(false)
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Вступление — только при Новой игре: день 1, ничего не выплачено, флаг не стоит.
+func _maybe_show_intro() -> void:
+	if _intro_ui != null or _loaded_save:
+		return
+	if bool(WorldState.quest_flags.get(IntroOverlayScript.FLAG_INTRO_SEEN, false)):
+		return
+	if WorldState.day != 1 or WorldState.debt_paid() > 0:
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	var ui := IntroOverlayScript.new() as Control
+	ui.name = "IntroOverlay"
+	$Root.add_child(ui)
+	ui.call("open")
+	_intro_ui = ui
+	ui.connect("tree_exited", _on_intro_closed)
+
+
+func _on_intro_closed() -> void:
+	_intro_ui = null
 
 
 func _maybe_show_ending() -> void:

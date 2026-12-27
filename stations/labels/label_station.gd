@@ -8,42 +8,36 @@ extends StationInteractable
 ##
 ## Скрафченный «Штамп этикеток» (machine_id = label_stamp) даёт [R]:
 ## мгновенно копирует активную этикетку на партию готовых бутылок — это
-## автоматизация времени, не качества (DESIGN.md §4.7).
+## автоматизация времени, не качества (DESIGN.md §4.7). Визуал штампа —
+## отдельная нода UpgradeVisual (ручной пресс на столе), видна только при
+## собранном штампе.
 ##
 ## Партию задаёт ИНВЕНТАРЬ, а не превью: штампуется min(BOTTLE_COUNT, реально
 ## готовых бутылок кваса). Нет бутылок — нет штамповки (иначе стол клеил
 ## этикетки на воздух).
 ##
-## После штампа готовые бутылки физично «вылетают» из-под штампа и падают вокруг
-## стола (PhysProp, радиус ~1 м, лёгкий импульс). Это визуал: инвентарь остаётся
-## источником правды, в headless пропы не спавнятся.
+## Штамп НЕ спавнит бутылки на полу: инвентарь остаётся единственным источником
+## правды, никаких фейковых или неподбираемых дубликатов и никакого дюпа.
 
 const BOTTLE_COUNT := 3
 const BOTTLE_IDS: Array[String] = ["bottle_kvass_classic", "bottle_kvass_okroshka"]
 
-## Физичный выброс готовых бутылок после штампа: бутылки «вылетают» из-под
-## штампа и падают вокруг стола в радиусе ~1 м (PhysProp, RigidBody3D).
-## Инвентарь остаётся источником правды (контракт лавки и тестов не меняется),
-## поэтому пропы — только визуал: рейкаст игрока их не видит и [E] они не
-## предлагают. В headless (тесты, сервер) ничего не спавним.
-const SCATTER_RADIUS := 1.0
-const SCATTER_MIN_RADIUS := 0.45
-const SCATTER_HEIGHT := 0.95
-const SCATTER_IMPULSE := 0.9
-## Сколько декоративных бутылок держим у стола: старые убираем, чтобы не копить.
-const MAX_SCATTERED := 12
-const SCATTER_HOLDER := "StampedBottles"
+## Ручной пресс-штамп: стоит на столе справа-спереди, не перекрывая превью-бутылки
+## (они на x = -0.32..0.32, z = 0) и краску/кружку (z < -0.2).
+const UPGRADE_POS := Vector3(-0.52, 0.85, 0.16)
 
 var _label_materials: Array[StandardMaterial3D] = []
 var _bottles_root: Node3D
-var _scattered_serial := 0
+var _upgrade_visual: Node3D
 
 
 func _ready() -> void:
 	super._ready()
 	_build_table()
 	_build_bottles()
+	_build_upgrade_visual()
 	EventBus.label_saved.connect(_on_label_saved)
+	EventBus.machine_crafted.connect(_on_machine_crafted)
 	if not String(WorldState.active_label_id).is_empty():
 		_apply_label(WorldState.active_label_id, BOTTLE_COUNT)
 
@@ -51,6 +45,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if EventBus.label_saved.is_connected(_on_label_saved):
 		EventBus.label_saved.disconnect(_on_label_saved)
+	if EventBus.machine_crafted.is_connected(_on_machine_crafted):
+		EventBus.machine_crafted.disconnect(_on_machine_crafted)
 
 
 func get_prompt(_player: Node) -> String:
@@ -91,7 +87,6 @@ func alt_interact(player: Node) -> void:
 		"station_id": station_id,
 		"data": {"state": "stamped", "payload": {"label_id": label_id, "count": count}},
 	})
-	_scatter_bottles(count)
 	EventBus.notification.emit("Штамп: этикетка размножена на %d шт." % count)
 
 
@@ -107,70 +102,100 @@ func ready_bottle_count(player: Node = null) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Физичный выброс готовых бутылок (визуал штампа)
+# Визуал штампа (UpgradeVisual): ручной пресс с металлическим основанием
 # ---------------------------------------------------------------------------
 
-## Разбросать `count` бутылок вокруг стола. Инвентарь не трогаем: пропы только
-## показывают, что партия ушла со стола, и сами убираются при переполнении.
-func _scatter_bottles(count: int) -> void:
-	if count <= 0 or MinigameBase.is_headless():
-		return
-	var holder := _scatter_holder()
-	if holder == null:
-		return
-	var ids := _ready_bottle_ids(count)
-	for index in range(count):
-		_trim_scattered(holder)
-		var prop := PhysProp.new()
-		prop.item_id = ids[index] if index < ids.size() else BOTTLE_IDS[0]
-		_scattered_serial += 1
-		prop.name = "StampedBottle%d" % _scattered_serial
-		holder.add_child(prop)
-		# Только визуал: рейкаст игрока (mask 1) проп не увидит и [E] не предложит.
-		prop.remove_from_group(PhysProp.GROUP)
-		prop.collision_layer = 0
-		var angle := TAU * (float(index) + randf() * 0.5) / float(count)
-		var radius := randf_range(SCATTER_MIN_RADIUS, SCATTER_RADIUS)
-		prop.global_position = to_global(
-			Vector3(cos(angle) * radius, SCATTER_HEIGHT, sin(angle) * radius)
-		)
-		# Лёгкий толчок от стола: бутылки разлетаются и падают на пол.
-		prop.apply_central_impulse(
-			Vector3(cos(angle), 0.6, sin(angle)) * SCATTER_IMPULSE * prop.mass
-		)
-		prop.apply_torque_impulse(
-			Vector3(randf_range(-0.02, 0.02), randf_range(-0.02, 0.02), randf_range(-0.02, 0.02))
-		)
+func _build_upgrade_visual() -> void:
+	_upgrade_visual = Node3D.new()
+	_upgrade_visual.name = "UpgradeVisual"
+	_upgrade_visual.position = UPGRADE_POS
+	_upgrade_visual.visible = _has_stamp()
+	add_child(_upgrade_visual)
+
+	var steel := _upgrade_material(Color(0.55, 0.57, 0.6), 0.85, 0.35)
+	var dark := _upgrade_material(Color(0.22, 0.22, 0.24), 0.9, 0.5)
+	var birch := _upgrade_material(Color(0.78, 0.62, 0.42), 0.8, 0.0)
+	var paper := _upgrade_material(Color(0.96, 0.95, 0.9), 0.95, 0.0)
+	var ink := _upgrade_material(Color(0.7, 0.12, 0.1), 0.95, 0.0)
+
+	# Металлическое основание.
+	_upgrade_box(_upgrade_visual, Vector3(0.14, 0.012, 0.14), Vector3(0.0, 0.006, 0.0), steel)
+	# Стопка чистых этикеток под штампом.
+	for i in 4:
+		_upgrade_box(_upgrade_visual, Vector3(0.10, 0.004, 0.08),
+			Vector3(0.0, 0.014 + 0.004 * float(i), -0.01), paper)
+	# Подушечка с краской на передней кромке основания.
+	_upgrade_box(_upgrade_visual, Vector3(0.06, 0.008, 0.03), Vector3(0.0, 0.016, 0.05), ink)
+	# Две стойки и поперечина рамы.
+	for x: float in [-0.05, 0.05]:
+		_upgrade_cylinder(_upgrade_visual, 0.007, 0.104, Vector3(x, 0.064, -0.05), steel)
+	_upgrade_box(_upgrade_visual, Vector3(0.12, 0.012, 0.02), Vector3(0.0, 0.116, -0.05), dark)
+	# Штемпельная головка и шток.
+	_upgrade_cylinder(_upgrade_visual, 0.008, 0.074, Vector3(0.0, 0.079, -0.01), steel)
+	_upgrade_box(_upgrade_visual, Vector3(0.09, 0.012, 0.07), Vector3(0.0, 0.036, -0.01), dark)
+	# Рычаг с деревянной ручкой.
+	_upgrade_beam(_upgrade_visual, Vector3(0.0, 0.116, -0.05), Vector3(0.0, 0.165, 0.06), 0.008, steel)
+	var handle := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.014
+	sphere.height = 0.028
+	handle.mesh = sphere
+	handle.material_override = birch
+	handle.position = Vector3(0.0, 0.165, 0.06)
+	_upgrade_visual.add_child(handle)
 
 
-## Какие бутылки разлетаются: сначала классика, потом окрошечный — как в лавке.
-func _ready_bottle_ids(count: int) -> Array[String]:
-	var out: Array[String] = []
-	for item_id in BOTTLE_IDS:
-		var left := WorldState.get_item_count(item_id)
-		for _i in range(left):
-			if out.size() >= count:
-				return out
-			out.append(item_id)
-	return out
+func _upgrade_material(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mat.metallic = metallic
+	return mat
 
 
-func _scatter_holder() -> Node3D:
-	var existing := get_node_or_null(SCATTER_HOLDER) as Node3D
-	if existing != null:
-		return existing
-	var holder := Node3D.new()
-	holder.name = SCATTER_HOLDER
-	add_child(holder)
-	return holder
+func _upgrade_box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = at
+	parent.add_child(mi)
 
 
-## Держим у стола не больше MAX_SCATTERED пропов: старые убираем.
-func _trim_scattered(holder: Node3D) -> void:
-	while holder.get_child_count() >= MAX_SCATTERED:
-		var oldest := holder.get_child(0)
-		holder.remove_child(oldest)
-		oldest.queue_free()
+func _upgrade_cylinder(parent: Node3D, radius: float, height: float, at: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = at
+	parent.add_child(mi)
+
+
+## Тонкая балка от from до to (цилиндр, ориентированный по отрезку).
+func _upgrade_beam(parent: Node3D, from: Vector3, to: Vector3, radius: float, mat: Material) -> void:
+	var delta := to - from
+	var up := delta.normalized()
+	var ref := Vector3.RIGHT if absf(up.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var x_axis := ref.cross(up).normalized()
+	var z_axis := x_axis.cross(up).normalized()
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = delta.length()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.transform = Transform3D(Basis(x_axis, up, z_axis), (from + to) * 0.5)
+	parent.add_child(mi)
+
+
+func _on_machine_crafted(_machine_id: String) -> void:
+	if _upgrade_visual != null:
+		_upgrade_visual.visible = _has_stamp()
 
 
 # ---------------------------------------------------------------------------

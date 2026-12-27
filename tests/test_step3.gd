@@ -421,7 +421,19 @@ func _test_cycle() -> void:
 	var bread_pickup := _node("Stations/BlueprintBreadCutter")
 	bread_pickup.call("interact", _player)
 	_check((_world.blueprints_known as Array).has("bread_cutter"), "подобран чертёж сухарорезки")
+	# Сюжетный гейт (required_flag = "act1_done"): пока Акт I не закрыт, чертёж
+	# разливочного станка скрыт в мире и не подбирается.
 	var bottler_pickup := _node("Stations/BlueprintAutoBottler")
+	_check(not bool(_world.quest_flags.get("act1_done", false)),
+		"к этому моменту Акт I ещё не закрыт")
+	_check(not bottler_pickup.visible, "без act1_done чертёж разливочного станка скрыт")
+	_check_eq(String(bottler_pickup.call("get_prompt", _player)), "",
+		"без act1_done чертёж разливочного станка не предлагает [E]")
+	bottler_pickup.call("interact", _player)
+	_check(not (_world.blueprints_known as Array).has("auto_bottler"),
+		"без act1_done чертёж разливочного станка не подбирается")
+	# Акт I закрыт — гейт снят, чертёж подбирается как раньше.
+	_world.quest_flags["act1_done"] = true
 	bottler_pickup.call("interact", _player)
 	_check((_world.blueprints_known as Array).has("auto_bottler"), "подобран чертёж разливочного станка")
 
@@ -467,14 +479,14 @@ func _test_cycle() -> void:
 		craft_ui.call("cancel")
 		await process_frame
 
-	# --- Эффект мешалки: охлаждение сусла втрое быстрее -------------------
+	# --- Мешалка не ускоряет остывание: охлаждение одинаковое с ней и без неё ---
 	_world.batch_quality["wort_temp"] = 90.0
 	boiler.call("tick_cooling", 10.0)
 	var fast_temp := float(boiler.call("wort_temp"))
-	_check(is_equal_approx(fast_temp, 66.0),
-		"с мешалкой 10 с охлаждают 90 -> %.0f °C" % fast_temp)
-	_check(String(boiler.call("get_prompt", _player)).contains("Мешалка"),
-		"подсказка котла сообщает, что мешалка работает")
+	_check(is_equal_approx(fast_temp, 82.0),
+		"с мешалкой 10 с охлаждают 90 -> %.0f °C (без ускорения)" % fast_temp)
+	_check(String(boiler.call("get_prompt", _player)).contains("вручную"),
+		"подсказка котла: остудить вручную, мешалка не охлаждает")
 
 	_world.machines_built.erase("auto_stirrer")
 	_world.batch_quality["wort_temp"] = 90.0
@@ -483,8 +495,8 @@ func _test_cycle() -> void:
 	_check(is_equal_approx(slow_temp, 82.0),
 		"без мешалки те же 10 с дают 90 -> %.0f °C" % slow_temp)
 	_world.machines_built.append("auto_stirrer")
-	_check(is_equal_approx((90.0 - fast_temp) / (90.0 - slow_temp), 3.0),
-		"мешалка ускоряет охлаждение ровно в 3 раза")
+	_check(is_equal_approx(fast_temp, slow_temp),
+		"мешалка не меняет скорость остывания")
 	_check(bool(boiler.call("has_auto_stirrer")), "котёл видит собранную мешалку")
 	_world.batch_quality.erase("wort_temp")
 

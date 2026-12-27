@@ -145,12 +145,12 @@ transform = Transform3D(-0.173648, 0, -0.984808, 0, 1, 0, 0.984808, 0, -0.173648
 script = ExtResource("16_stepan")
 
 [node name="Shop" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0, 56.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 55, 0, 54.5)
 script = ExtResource("17_shop")
 station_id = "shop_shop_01"
 station_name = "Торговать"
-collider_size = Vector3(4, 1.2, 0.9)
-collider_offset_y = 0.6
+collider_size = Vector3(2.9, 2.2, 1.9)
+collider_offset_y = 1.1
 
 [node name="Workbench" type="StaticBody3D" parent="Stations"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.4, 0, -13.9)
@@ -161,53 +161,55 @@ collider_size = Vector3(1.95, 1, 0.85)
 collider_offset_y = 0.5
 
 [node name="BlueprintPickup" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.7, 0.9, -13.7)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.9, 0.9, -13.85)
 script = ExtResource("19_blueprint")
 machine_id = "handcart"
 display_name = "тачка"
 
 [node name="BlueprintBreadCutter" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.3, 0.62, -10.7)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.58, 0.815, -11.25)
 script = ExtResource("19_blueprint")
 machine_id = "bread_cutter"
 display_name = "сухарорезка"
+required_flag = "first_sale_done"
 
 [node name="BlueprintAutoBottler" type="StaticBody3D" parent="Stations"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.6, 0, 17.4)
 script = ExtResource("19_blueprint")
 machine_id = "auto_bottler"
 display_name = "разливочный станок"
+required_flag = "act1_done"
 
 [node name="ResourceBirch" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.9, 0, -9.6)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 13.35, 0.065, -10.4)
 script = ExtResource("20_resource")
 item_id = "birch_wood"
 qty = 2
 display_name = "берёзовые брёвна"
 
 [node name="ResourcePine" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.1, 0, -9.8)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 13.35, 0.065, -11.7)
 script = ExtResource("20_resource")
 item_id = "pine_wood"
 qty = 3
 display_name = "сосновые брёвна"
 
 [node name="ResourceScrap" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.3, 0, -9.4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.95, 0.065, -10.4)
 script = ExtResource("20_resource")
 item_id = "scrap_metal"
 qty = 4
 display_name = "куча лома"
 
 [node name="ResourceCloth" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.9, 0, -10.5)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.65, 0.865, -13.3)
 script = ExtResource("20_resource")
 item_id = "cloth"
 qty = 1
 display_name = "мешок ткани"
 
 [node name="ResourceRope" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.3, 0, -10.6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.55, 0.865, -12.3)
 script = ExtResource("20_resource")
 item_id = "rope"
 qty = 1

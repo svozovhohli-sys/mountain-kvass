@@ -74,6 +74,12 @@ const LAMP_MAX_ENERGY := 1.4
 const LAMP_RANGE := 9.0
 const LAMP_RESPONSE := 4.0
 const LAMP_VISIBLE_ENERGY := 0.01
+## Фонарь в сарае-мастерской (под лампой из ValleyBuilder._build_shed). Горит и
+## днём вполсилы: под навесом тень, а верстак и полки должны читаться.
+const SHED_LIGHT_POSITION := Vector3(11.0, 2.1, -12.0)
+const SHED_DAY_ENERGY := 0.35
+const SHED_NIGHT_ENERGY := 1.2
+const SHED_LIGHT_RANGE := 6.0
 
 @export var porch_light_position: Vector3 = DEFAULT_PORCH_LIGHT
 @export var shop_light_position: Vector3 = DEFAULT_SHOP_LIGHT
@@ -88,6 +94,7 @@ var _garden_fireflies: CPUParticles3D
 var _firefly_material: StandardMaterial3D
 var _porch_light: OmniLight3D
 var _shop_light: OmniLight3D
+var _shed_light: OmniLight3D
 
 var _cloud_x: PackedFloat32Array = PackedFloat32Array()
 var _cloud_y: PackedFloat32Array = PackedFloat32Array()
@@ -471,6 +478,8 @@ func _firefly_ramp() -> Gradient:
 func _build_lights() -> void:
 	_porch_light = _make_lamp("PorchLight", porch_light_position)
 	_shop_light = _make_lamp("ShopLight", shop_light_position)
+	_shed_light = _make_lamp("ShedLight", SHED_LIGHT_POSITION)
+	_shed_light.omni_range = SHED_LIGHT_RANGE
 
 
 func _make_lamp(node_name: String, at: Vector3) -> OmniLight3D:
@@ -519,6 +528,10 @@ func _apply_visual_state() -> void:
 	if _shop_light != null:
 		_shop_light.light_energy = _lamp_energy
 		_shop_light.visible = _lamp_energy > LAMP_VISIBLE_ENERGY
+	if _shed_light != null:
+		_shed_light.light_energy = lerpf(SHED_DAY_ENERGY, SHED_NIGHT_ENERGY,
+			_lamp_energy / LAMP_MAX_ENERGY)
+		_shed_light.visible = true
 
 	if _firefly_material != null:
 		var color := _firefly_material.albedo_color

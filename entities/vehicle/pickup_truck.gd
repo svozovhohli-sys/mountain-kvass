@@ -9,8 +9,12 @@ extends InteractableBase
 ##   [E]         — погрузить 1 шт. (из рук, иначе первый подходящий из инвентаря)
 ##   [Shift+E]   — погрузить всё выбранного вида (бутылки/дары) разом
 ##   [F]         — сесть за руль (рядом с машиной) и выйти обратно
-##   [R]         — рейс в лавку: продать весь товар из кузова
-##   [Shift+R]   — выгрузить кузов обратно в инвентарь
+##   [R]         — выгрузить кузов обратно в инвентарь
+##
+## Продажа — только у прилавка лавки (ShopInteractable), пикап должен стоять в
+## радиусе SHOP_RANGE. Сесть за руль можно, только если Игнат уже отдал машину
+## (act1_done + truck_unlocked) и руки пусты. Пока флагов нет, пикапа во дворе
+## нет вовсе: не видно, коллайдеры выключены, подсказок нет (_sync_availability).
 ##
 ## Грузятся только «товарные» предметы: бутылки кваса/уксуса и лесные дары
 ## (теги bottle / sale / forage). Плюс ящик кваса, если он лежит в инвентаре.
@@ -110,6 +114,9 @@ const OBSTACLE_MASK := 1 | 4
 
 # --- Езда ---
 const ENTER_RANGE := 3.8
+## Текст для прямого вызова can_enter()/get_prompt(), пока машины у игрока нет:
+## Игнат отдаёт сам пикап, а не ключи.
+const UNLOCK_HINT := "Пикап появится после 10 000 ₽ и разговора с Игнатом"
 const GROUND_OFFSET := 0.02
 ## Высадка: сначала у двери водителя (слева, машина смотрит в -Z), затем
 ## у пассажирской, позади борта и перед бампером — первое свободное место.
@@ -146,14 +153,24 @@ const DRIVE_MAX_X := 62.0
 const DRIVE_MIN_Z := -52.0
 const DRIVE_MAX_Z := 76.0
 
-## Визуал груза: до стольких коробок показываем в кузове, остальное — счётчиком.
+## Визуал груза: до стольких единиц показываем в кузове, остальное — счётчиком.
 const MAX_VISUALS := 8
 const CARGO_SLOT_XS: Array[float] = [-0.55, -0.18, 0.19, 0.56]
 const CARGO_SLOT_ZS: Array[float] = [0.80, 1.50]
 const CARGO_Y := 1.19
+## Верх доски платформы (ход 1.01 + толщина 0.04): на него встают бутылки.
+const CARGO_FLOOR_Y := 1.03
+## Бутылка стоит вертикально: диаметр 12 см, высота 30 см (как в руках ~ 26 см).
+const BOTTLE_SCALE := Vector3(0.12, 0.30, 0.12)
+## Этикетка — чуть толще стекла и короче: видна полоской по центру бутылки.
+const LABEL_SCALE := Vector3(0.136, 0.13, 0.136)
+## Прочий товар (дары, тара) — коробки.
 const CARGO_SCALE := Vector3(0.30, 0.30, 0.30)
+## Радиус сдачи товара лавке: пикап должен стоять не дальше (плоско, м) от прилавка.
+const SHOP_RANGE := 8.0
 
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+const HeldItemModelsScript := preload("res://entities/player/held_item_models.gd")
 const ShopUiScript := preload("res://ui/shop_ui.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const PackingDozenScript := preload("res://ui/minigames/packing_dozen_minigame.gd")
@@ -175,8 +192,10 @@ const ROAD_RECT := Vector4(-86.0, 52.0, 86.0, 69.0)
 ## Единицы груза в порядке погрузки. Дубликаты — это и есть «стопка».
 var items: Array[String] = []
 
+## Бутылки (стекло цвета сорта), их этикетки и прочий товар — три слоя MultiMesh.
 var _cargo_multimesh: MultiMesh
-var _cargo_instance: MultiMeshInstance3D
+var _cargo_label_mm: MultiMesh
+var _cargo_goods_mm: MultiMesh
 var _counter: Label3D
 var _packing: MinigameBase = null
 ## Звук пикапа (двигатель, качение, тормоз, дверь, погрузка). Узел создаётся в _ready.
@@ -206,6 +225,11 @@ var _sprung: Dictionary = {}
 var _headlights: Dictionary = {}
 var _query_shapes: Array = []
 
+## Доступность машины: до разговора с Игнатом её во дворе нет (см. _sync_availability).
+var _availability_on := false
+## Первая синхронизация применяется всегда, даже если состояние «как по умолчанию».
+var _availability_applied := false
+
 
 func _ready() -> void:
 	super._ready()
@@ -222,12 +246,44 @@ func _ready() -> void:
 	_sound = PickupSoundScript.new()
 	_sound.name = "Sound"
 	add_child(_sound)
-	for node_name in ["Body", "Glass", "CabinRounds", "CargoCounter", "CargoVisual", "SteeringWheel"]:
+	for node_name in ["Body", "Glass", "CabinRounds", "CargoCounter", "CargoVisual",
+			"CargoLabel", "CargoGoods", "SteeringWheel"]:
 		var node := get_node_or_null(NodePath(node_name)) as Node3D
 		if node != null:
 			_sprung[node] = node.transform
 	_refresh_cargo()
 	_update_wheels()
+	# Ключи/флаги могут прийти сигналом (разговор, загрузка сейва) или правкой
+	# quest_flags напрямую (тест): _physics_process ловит второе, сигналы — первое.
+	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.game_loaded.connect(_sync_availability)
+	_sync_availability()
+
+
+# ---------------------------------------------------------------------------
+# Доступность: пикап отдаёт Игнат, а не стоит во дворе с первого дня
+# ---------------------------------------------------------------------------
+
+## Синхронизирует видимость и физику с has_keys(). Пока ключей нет, машины во
+## дворе словно нет: её не видно, коллайдеры выключены, подсказки пусты. Как
+## только флаги выставлены (разговор с Игнатом, сейв или тест) — всё включается
+## сразу, без перезагрузки сцены.
+func _sync_availability() -> void:
+	var unlocked := has_keys()
+	if _availability_applied and unlocked == _availability_on:
+		return
+	_availability_applied = true
+	_availability_on = unlocked
+	visible = unlocked
+	# set_deferred: смена disabled может прийти из _physics_process, где менять
+	# состояние коллизий на месте нельзя.
+	for child in get_children():
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).set_deferred("disabled", not unlocked)
+
+
+func _on_state_changed(_topic: String) -> void:
+	_sync_availability()
 
 
 # ---------------------------------------------------------------------------
@@ -239,14 +295,38 @@ func is_driven() -> bool:
 	return _driver != null and is_instance_valid(_driver)
 
 
-## Может ли этот игрок сесть: машина свободна и он стоит рядом.
+## Есть ли у игрока ключи от пикапа: нужен акт I и разговор с Игнатом.
+## Пока false — машины во дворе нет (см. _sync_availability).
+func has_keys() -> bool:
+	return bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)) \
+			and bool(WorldState.quest_flags.get(Story.FLAG_TRUCK_UNLOCKED, false))
+
+
+## Может ли этот игрок сесть: машина свободна, он стоит рядом, есть ключи и
+## руки пусты.
 func can_enter(player: Node) -> bool:
 	if is_driven() or player == null or not is_instance_valid(player):
 		return false
 	var body := player as Node3D
 	if body == null:
 		return false
-	return body.global_position.distance_to(global_position) <= ENTER_RANGE
+	if body.global_position.distance_to(global_position) > ENTER_RANGE:
+		return false
+	# Машину отдаёт механик Игнат (флаг ставится при первом разговоре, после 10 000 ₽).
+	# Пока машины нет, подсказки нет — но при прямом вызове объясняем, что к чему.
+	if not has_keys():
+		EventBus.notification.emit(UNLOCK_HINT)
+		return false
+	# В руках любой предмет мешает сесть: ящик теряется при посадке, остальное
+	# тоже некуда деть за рулём.
+	if _crate_in_hands(player) != null:
+		EventBus.notification.emit("Сначала поставьте ящик [F] или загрузите [E]")
+		return false
+	var carry := _carry_of(player)
+	if carry != null and bool(carry.call("is_carrying")):
+		EventBus.notification.emit("Сначала уберите предмет [F]")
+		return false
+	return true
 
 
 ## [F] рядом с машиной: сажаем игрока. false — уже занято/далеко.
@@ -319,6 +399,9 @@ func _find_exit_point() -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
+	# Флаги могут поменяться без сигнала (сейв, тест): ловим смену здесь.
+	if not _availability_applied or has_keys() != _availability_on:
+		_sync_availability()
 	if _driver == null:
 		return
 	if not is_instance_valid(_driver):
@@ -609,13 +692,15 @@ func load_from_player(player: Node) -> bool:
 		EventBus.notification.emit("Кузов полон (%d/%d)" % [items.size(), MAX_ITEMS])
 		return false
 
+	var crate := _crate_in_hands(player)
+	if crate != null:
+		return _load_crate(crate) > 0
+
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
 		var held := String(carry.get("carried_item_id"))
-		var meta: Variant = carry.get("carried_meta")
-		var is_world_object := meta is Dictionary and bool((meta as Dictionary).get("world_object", false))
-		if not is_loadable(held) or is_world_object or held == CRATE_ID:
-			EventBus.notification.emit("В кузов грузят квас, заготовки и лесные дары")
+		if not _is_hand_loadable(held):
+			EventBus.notification.emit("Этот предмет нельзя положить в кузов")
 			return false
 		carry.call("consume_carried")
 		items.append(held)
@@ -646,19 +731,21 @@ func load_from_player(player: Node) -> bool:
 func load_all_from_player(player: Node) -> int:
 	var moved := 0
 
+	var crate := _crate_in_hands(player)
+	if crate != null:
+		return _load_crate(crate)
+
 	var carry := _carry_of(player)
 	var target_id := ""
 	if carry != null and bool(carry.call("is_carrying")):
 		var held := String(carry.get("carried_item_id"))
-		var meta: Variant = carry.get("carried_meta")
-		var is_world_object := meta is Dictionary and bool((meta as Dictionary).get("world_object", false))
-		if is_loadable(held) and not is_world_object and held != CRATE_ID:
+		if _is_hand_loadable(held):
 			carry.call("consume_carried")
 			items.append(held)
 			moved += 1
 			target_id = held
 		else:
-			EventBus.notification.emit("В кузов грузят квас, заготовки и лесные дары")
+			EventBus.notification.emit("Этот предмет нельзя положить в кузов")
 			return 0
 
 	if target_id.is_empty():
@@ -681,7 +768,49 @@ func load_all_from_player(player: Node) -> int:
 	return moved
 
 
-## [Shift+R]: вернуть весь кузов в инвентарь. Возвращает число выгруженных.
+## Любой предмет из рук можно положить в кузов (кроме самого ящика — его
+## обрабатывает _load_crate).
+func _is_hand_loadable(item_id: String) -> bool:
+	return not item_id.is_empty() and Ids.is_valid_id(item_id) and item_id != CRATE_ID
+
+
+## Ящик с квасом, который игрок держит в руках (или null).
+func _crate_in_hands(player: Node) -> CarryCrate:
+	var carry := _carry_of(player)
+	if carry == null or not bool(carry.call("is_carrying")):
+		return null
+	if String(carry.get("carried_item_id")) != CRATE_ID:
+		return null
+	for node in get_tree().get_nodes_in_group(CarryCrate.CRATE_GROUP):
+		var crate := node as CarryCrate
+		if crate != null and crate.carried and crate.get("_carrier") == player:
+			return crate
+	return null
+
+
+## Переносит содержимое ящика в кузов, пока влезает. Ящик остаётся в руках.
+## Возвращает число перенесённых единиц.
+func _load_crate(crate: CarryCrate) -> int:
+	if crate.items.is_empty():
+		EventBus.notification.emit("Ящик пуст")
+		return 0
+	var moved := 0
+	while not is_full() and not crate.items.is_empty():
+		var item_id := crate.take_item()
+		items.append(item_id)
+		moved += 1
+	_refresh_cargo()
+	if moved > 0:
+		_sound_call("play_cargo", [CARGO_SOUND_POS])
+		EventBus.notification.emit("Из ящика в кузов: ×%d (всего %d/%d)" % [
+			moved, items.size(), MAX_ITEMS,
+		])
+	if not crate.items.is_empty():
+		EventBus.notification.emit("Кузов полон — в ящике осталось %d" % crate.items.size())
+	return moved
+
+
+## Вернуть весь кузов в инвентарь. Возвращает число выгруженных.
 func unload_all(_player: Node = null) -> int:
 	if items.is_empty():
 		EventBus.notification.emit("Кузов пуст")
@@ -875,33 +1004,44 @@ func deliver_to_market() -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func get_prompt(player: Node) -> String:
+	# Пикапа ещё нет во дворе — и подсказки нет (см. _sync_availability).
+	if not has_keys():
+		return ""
 	var count := "%d/%d" % [items.size(), MAX_ITEMS]
 	if is_driven():
 		return ""
 	# Короткая строка без названия предмета: длинная подсказка с «Пустая бутылка»
 	# занимала пол-экрана. Подробности (что именно грузится) видно по счётчику.
-	var can_load := false
+	var held := ""
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
-		var held := String(carry.get("carried_item_id"))
+		held = String(carry.get("carried_item_id"))
+	var can_load := false
+	if not held.is_empty():
 		can_load = is_loadable(held) and held != CRATE_ID
 	if not can_load:
 		can_load = not _pick_inventory_item().is_empty()
-	if can_load:
-		return "[E] Погрузить груз (%s) · [F] Сесть" % count
-	return "[E] Груз (%s) · [F] Сесть" % count
+	var load := "[E] Погрузить груз (%s)" % count if can_load else "[E] Груз (%s)" % count
+	# С ношей в руках «[F] Сесть» — обманка: can_enter всё равно откажет. Вместо неё
+	# коротко говорим, что сделать с предметом (те же слова, что и в уведомлении).
+	if not held.is_empty():
+		if held == CRATE_ID:
+			return "%s · Сначала поставьте ящик [F] или загрузите [E]" % load
+		return "%s · Сначала уберите предмет [F]" % load
+	var seat := "[F] Сесть" if has_keys() else UNLOCK_HINT
+	return "%s · %s" % [load, seat]
 
 
+## [R] у пикапа — только выгрузка кузова в инвентарь. Продажи здесь нет:
+## товар сдаётся лавке у прилавка (ShopInteractable).
 func get_alt_prompt(_player: Node) -> String:
 	if items.is_empty():
 		return ""
-	if sellable_count() <= 0:
-		return "[R] Выгрузить кузов (%d шт.)" % items.size()
-	var text := "[R] Рейс в лавку: продать %d шт." % sellable_count()
-	if bottle_units() >= WHOLESALE_MIN_BOTTLES:
-		text += " (+10% за опт)"
-	text += "   [Shift+R] выгрузить"
-	return text
+	return "[R] Выгрузить кузов (%d шт.)" % items.size()
+
+
+func alt_interact(player: Node) -> void:
+	unload_all(player)
 
 
 func interact(player: Node) -> void:
@@ -956,18 +1096,6 @@ func _release_packing() -> void:
 		if is_instance_valid(_packing):
 			_packing.queue_free()
 		_packing = null
-
-
-func alt_interact(player: Node) -> void:
-	if items.is_empty():
-		EventBus.notification.emit("Кузов пуст — везти нечего")
-		return
-	# Shift — выгрузить обратно; без Shift — рейс. Если лавке нечего предложить,
-	# [R] честно выгружает кузов, а не молчит.
-	if Input.is_key_pressed(KEY_SHIFT) or _sell_plan().is_empty():
-		unload_all(player)
-		return
-	deliver_to_shop()
 
 
 # ---------------------------------------------------------------------------
@@ -1393,22 +1521,50 @@ func _cyl_transform(pos: Vector3, size: Vector3, euler_deg: Vector3) -> Transfor
 	return Transform3D(basis, pos)
 
 
+## Груз в кузове: бутылки — стеклянный цилиндр цвета сорта с этикеткой поверх,
+## прочее (дары, тара, ящик) — коробки. Три MultiMesh-слоя, все пустые на старте.
 func _build_cargo_layer() -> void:
+	var bottle_cylinder := CylinderMesh.new()
+	bottle_cylinder.top_radius = 0.5
+	bottle_cylinder.bottom_radius = 0.5
+	bottle_cylinder.height = 1.0
+	bottle_cylinder.radial_segments = 12
+	bottle_cylinder.rings = 1
+
 	_cargo_multimesh = MultiMesh.new()
 	_cargo_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_cargo_multimesh.use_colors = true
+	_cargo_multimesh.mesh = bottle_cylinder
+	_cargo_multimesh.instance_count = 0
+	add_child(_cargo_layer_instance("CargoVisual", _cargo_multimesh, _vertex_color_material()))
+
+	# Этикетка — бумажный цилиндр чуть толще стекла, на весь цвет бутылки один материал.
+	_cargo_label_mm = MultiMesh.new()
+	_cargo_label_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_cargo_label_mm.mesh = bottle_cylinder
+	_cargo_label_mm.instance_count = 0
+	add_child(_cargo_layer_instance("CargoLabel", _cargo_label_mm,
+		PhysProp.label_material(String(WorldState.active_label_id), CREAM)))
+
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
-	_cargo_multimesh.mesh = box
-	_cargo_multimesh.instance_count = 0
+	_cargo_goods_mm = MultiMesh.new()
+	_cargo_goods_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_cargo_goods_mm.use_colors = true
+	_cargo_goods_mm.mesh = box
+	_cargo_goods_mm.instance_count = 0
+	add_child(_cargo_layer_instance("CargoGoods", _cargo_goods_mm, _vertex_color_material()))
 
-	_cargo_instance = MultiMeshInstance3D.new()
-	_cargo_instance.name = "CargoVisual"
-	_cargo_instance.multimesh = _cargo_multimesh
-	_cargo_instance.material_override = _vertex_color_material()
-	_cargo_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cargo_instance.custom_aabb = AABB(Vector3(-1.0, 0.9, 0.2), Vector3(2.0, 0.7, 2.0))
-	add_child(_cargo_instance)
+
+func _cargo_layer_instance(node_name: String, multimesh: MultiMesh,
+		material: Material) -> MultiMeshInstance3D:
+	var instance := MultiMeshInstance3D.new()
+	instance.name = node_name
+	instance.multimesh = multimesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.custom_aabb = AABB(Vector3(-1.0, 0.9, 0.2), Vector3(2.0, 0.7, 2.0))
+	return instance
 
 
 ## Две коробки под силуэт: корпус и кабина. Вторая пара (с поднятым низом)
@@ -1440,37 +1596,59 @@ func _add_box(node_name: String, size: Vector3, center: Vector3) -> void:
 ## Пересобрать стопку груза и счётчик. Вызывается только при изменениях.
 func _refresh_cargo() -> void:
 	if _cargo_multimesh != null:
+		# Видимые единицы идут по одной сетке слотов; бутылки и прочее делят сетку,
+		# поэтому каждая единица получает свой слот и не налезает на соседа.
 		var visible_count := mini(items.size(), MAX_VISUALS)
-		_cargo_multimesh.instance_count = visible_count
+		var bottle_count := 0
+		var goods_count := 0
 		for index in visible_count:
+			if _is_bottle_item(items[index]):
+				bottle_count += 1
+			else:
+				goods_count += 1
+		_cargo_multimesh.instance_count = bottle_count
+		_cargo_label_mm.instance_count = bottle_count
+		_cargo_goods_mm.instance_count = goods_count
+		var bottle_index := 0
+		var goods_index := 0
+		for index in visible_count:
+			var item_id := items[index]
 			var slot := index % (CARGO_SLOT_XS.size() * CARGO_SLOT_ZS.size())
 			var column := slot % CARGO_SLOT_XS.size()
 			var row := floori(float(slot) / float(CARGO_SLOT_XS.size()))
-			var offset := Vector3(CARGO_SLOT_XS[column], CARGO_Y, CARGO_SLOT_ZS[row])
-			var scale := CARGO_SCALE
-			if index >= MAX_VISUALS - 1 and items.size() > MAX_VISUALS:
-				scale *= 1.15
-			_cargo_multimesh.set_instance_transform(
-				index, Transform3D(Basis.from_scale(scale), offset))
-			_cargo_multimesh.set_instance_color(index, _cargo_color(items[index]))
+			var x := CARGO_SLOT_XS[column]
+			var z := CARGO_SLOT_ZS[row]
+			if _is_bottle_item(item_id):
+				var center := Vector3(x, CARGO_FLOOR_Y + BOTTLE_SCALE.y * 0.5, z)
+				_cargo_multimesh.set_instance_transform(
+					bottle_index, Transform3D(Basis.from_scale(BOTTLE_SCALE), center))
+				_cargo_multimesh.set_instance_color(bottle_index, _cargo_color(item_id))
+				_cargo_label_mm.set_instance_transform(
+					bottle_index, Transform3D(Basis.from_scale(LABEL_SCALE), center))
+				bottle_index += 1
+			else:
+				var scale := CARGO_SCALE
+				if index >= MAX_VISUALS - 1 and items.size() > MAX_VISUALS:
+					scale *= 1.15
+				_cargo_goods_mm.set_instance_transform(
+					goods_index, Transform3D(Basis.from_scale(scale), Vector3(x, CARGO_Y, z)))
+				_cargo_goods_mm.set_instance_color(goods_index, _cargo_color(item_id))
+				goods_index += 1
 	if _counter != null:
 		_counter.text = "КУЗОВ %d/%d" % [items.size(), MAX_ITEMS]
 
 
+## Бутылка (готовый квас, уксус, пустая тара) — рисуем стеклом, а не коробкой.
+func _is_bottle_item(item_id: String) -> bool:
+	return item_id.begins_with("bottle_kvass_") or item_id == "vinegar_kvass" \
+			or item_id == "empty_bottle"
+
+
+## Цвет стекла по сорту — тот же, что у бутылки в руках (HeldItemModels).
 func _cargo_color(item_id: String) -> Color:
+	if HeldItemModelsScript.BOTTLE_COLORS.has(item_id):
+		return HeldItemModelsScript.BOTTLE_COLORS[item_id][0]
 	match item_id:
-		"bottle_kvass_classic":
-			return Color(0.32, 0.58, 0.32)
-		"bottle_kvass_okroshka":
-			return Color(0.80, 0.62, 0.24)
-		"bottle_kvass_berry":
-			return Color(0.56, 0.18, 0.30)
-		"bottle_kvass_herbal":
-			return Color(0.36, 0.52, 0.28)
-		"vinegar_kvass":
-			return Color(0.50, 0.30, 0.18)
-		"empty_bottle":
-			return Color(0.70, 0.76, 0.80)
 		"forest_berries":
 			return Color(0.68, 0.15, 0.22)
 		"forest_mushrooms":

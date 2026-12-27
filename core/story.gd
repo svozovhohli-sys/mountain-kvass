@@ -42,9 +42,19 @@ const FLAG_NINA_MET := "nina_met"
 const FLAG_IGNAT_MET := "ignat_met"
 const FLAG_ACT1_LETTER_10K := "act1_letter_10k_shown"
 const FLAG_NOTEBOOK_FOUND := "notebook_found"
+## Степан отправил игрока искать 3D-страницу тетради за сараем (флаг ставит
+## check_act1_finale; сам notebook_found ставит подбор страницы в мире).
+const FLAG_STEPAN_SENT_FOR_PAGE := "stepan_sent_for_page"
 const FLAG_ACT1_DONE := "act1_done"
 ## Порог платежа, после которого тетрадь деда становится доступна (или первый заказ + первый станок).
 const ACT1_PAYMENT := 10_000
+
+## Учебные флаги поверх вех (не меняют цепочку вех, только разовые уроки у жителей):
+## Нина — дары леса (ягоды/травы для кваса); Степан/Нина/Игнат — доска заказов (+50%);
+## Игнат — ключи от пикапа: [E] кузов, [F] сесть, ящики и тоннель в лавку.
+const FLAG_FORAGE_LESSON := "forage_lesson_done"
+const FLAG_CONTRACTS_LESSON := "contracts_lesson_done"
+const FLAG_TRUCK_UNLOCKED := "truck_unlocked"
 
 ## Акт II: лесопилка, погреб, хутор, итог акта (docs/STORY_50H.md, часть 3).
 const FLAG_SAWMILL_CLEARED := "sawmill_cleared"
@@ -94,9 +104,13 @@ const AUTOMATION_MACHINES: Array[String] = [
 	"auto_stirrer", "bread_cutter", "auto_bottler",
 ]
 
-## Пороги долга. paid — сколько уже выплачено; flag не даёт письму повториться.
+## Этапы рассрочки (цели для игрока): сколько нужно выплатить до следующего этапа.
+## Текст цели и HUD берут текущий этап из get_debt_stage_info().
+const DEBT_STAGES := [10_000, 50_000, 250_000, 500_000, 1_000_000]
+
+## Пороги писем кредитора. paid — сколько уже выплачено; flag не даёт письму повториться.
 ## Тон писем — часть сюжета: от казённого «во избежание мер» к почти человеческому.
-const DEBT_STAGES := [
+const DEBT_LETTERS := [
 	{
 		"paid": 10_000,
 		"flag": "debt_stage_10k",
@@ -195,25 +209,51 @@ func set_step(step_id: String) -> void:
 func get_quest_text(step_id: String) -> String:
 	match step_id:
 		STEP_INTRO:
-			return "поговорить с Дедом Степаном"
+			return "поговорить с Дедом Степаном [E]"
 		STEP_GROW_RYE:
-			return "посадить рожь и полить её из колодца или ручья"
+			return "посадить рожь на грядке и полить её [E] из колодца или ручья; удобрение — [R] на грядке; когда созреет — собрать"
 		STEP_FIRST_SALE:
-			return "сварить квас из первой ржи и продать бутылку в лавке у дороги"
+			return "сварить квас из первой ржи: выпечка сухарей → варка → охлаждение → брожение → розлив в бутылку; этикетка и ящик — у верстака; продай бутылку в лавке у дороги (торг [E]; доска заказов даёт +50%)"
 		STEP_STEPAN_REWARD:
-			return "вернуться к Деду Степану за наградой"
+			return "вернуться к Деду Степану за наградой [E]; платёж по долгу — [R]"
 		STEP_FIRST_MACHINE:
-			return "собрать первый станок на верстаке в сарае"
+			return "собрать первый станок на верстаке в сарае: [E] у верстака, рецепт по чертежу"
 		STEP_AUTOMATE:
-			return "собрать станки автоматизации: мешалку, сухаререзку или разливочный"
+			return "собрать станки автоматизации: мешалку, сухаререзку или разливочный — варка и розлив пойдут сами"
 		STEP_PAY_DEBT:
-			return "погасить долг: осталось %s ₽ — платежи у Степана [R] или в лавке" % _format_money(WorldState.debt)
+			var info := get_debt_stage_info()
+			return "Этап %d: выплатить %s ₽ (осталось %s ₽; платёж у Степана [R] или в лавке)" % [
+				int(info["stage"]),
+				_format_money(int(info["target"])),
+				_format_money(int(info["remaining"])),
+			]
 		STEP_ENDING:
 			return "долг закрыт — решить, кем ты стал"
 		STEP_FREEPLAY:
 			return "свободная игра: жить в долине и варить квас"
 		_:
 			return step_id.replace("_", " ")
+
+
+## Текущий этап рассрочки по WorldState.debt_paid(). Этап — номер (с 1) первого
+## порога из DEBT_STAGES, который ещё не взят; после последнего — последний.
+## Возвращает {stage, target, paid, remaining, label}.
+func get_debt_stage_info() -> Dictionary:
+	var paid := WorldState.debt_paid()
+	var index := DEBT_STAGES.size() - 1
+	for i in DEBT_STAGES.size():
+		if paid < int(DEBT_STAGES[i]):
+			index = i
+			break
+	var target := int(DEBT_STAGES[index])
+	var stage := index + 1
+	return {
+		"stage": stage,
+		"target": target,
+		"paid": paid,
+		"remaining": maxi(0, target - paid),
+		"label": "Этап %d: %s ₽" % [stage, _format_money(target)],
+	}
 
 
 ## Следующая цель после первой продажи и награды Степана: сначала станок,
@@ -311,6 +351,19 @@ func is_remote_market_open() -> bool:
 func is_school_ending_unlocked() -> bool:
 	if _flag(FLAG_SCHOOL_UNLOCKED):
 		return true
+	return _school_conditions_met()
+
+
+## Ставит school_unlocked, как только выполнены условия школы. Флаг попадает в сейв,
+## так что концовка не теряется после загрузки. Вызывается из refresh() и при крафте станка.
+func refresh_school_unlock() -> void:
+	if _flag(FLAG_SCHOOL_UNLOCKED):
+		return
+	if _school_conditions_met():
+		WorldState.quest_flags[FLAG_SCHOOL_UNLOCKED] = true
+
+
+func _school_conditions_met() -> bool:
 	if not (_flag(FLAG_STEPAN_QUEST_DONE) and _flag(FLAG_NINA_QUEST_DONE) and _flag(FLAG_IGNAT_QUEST_DONE)):
 		return false
 	for machine_id in MAIN_MACHINES:
@@ -319,15 +372,22 @@ func is_school_ending_unlocked() -> bool:
 	return true
 
 
-## Однократно открывает тетрадь деда: выплачено >= 10 000 ₽ ИЛИ сдан первый заказ и собран первый станок.
+## Однократно отправляет игрока за страницей тетради: выплачено >= 10 000 ₽
+## ИЛИ сдан первый заказ и собран первый станок. Сам notebook_found здесь НЕ
+## ставится: страницу игрок находит в мире (world/landmarks/notebook_page.gd),
+## и уже подбор ставит флаг.
 func check_act1_finale() -> void:
 	if bool(WorldState.quest_flags.get(FLAG_NOTEBOOK_FOUND, false)):
+		return
+	if bool(WorldState.quest_flags.get(FLAG_STEPAN_SENT_FOR_PAGE, false)):
 		return
 	var first_order := int(WorldState.quest_flags.get(FLAG_CONTRACTS_DONE, 0)) >= 1
 	var first_machine := not WorldState.machines_built.is_empty()
 	if WorldState.debt_paid() < ACT1_PAYMENT and not (first_order and first_machine):
 		return
-	WorldState.quest_flags[FLAG_NOTEBOOK_FOUND] = true
+	# Дед идёт звать к 3D-странице тетради: флаг держит цель поиска в сейве,
+	# а notebook_found выставит сама страница, когда игрок её подберёт.
+	WorldState.quest_flags[FLAG_STEPAN_SENT_FOR_PAGE] = true
 	EventBus.notification.emit("Дед Степан ждёт во дворе — хочет показать старую тетрадь.")
 
 
@@ -342,6 +402,7 @@ func refresh() -> void:
 		_advance_after_rye()
 	_check_debt_progress()
 	check_act1_finale()
+	refresh_school_unlock()
 	if is_ending_ready():
 		_offer_ending()
 
@@ -445,6 +506,7 @@ func _on_day_changed(day: int, _time_of_day: float) -> void:
 
 
 func _on_machine_crafted(machine_id: String) -> void:
+	refresh_school_unlock()
 	var step := String(WorldState.quest_step)
 	if step == STEP_FIRST_MACHINE:
 		if AUTOMATION_MACHINES.has(machine_id):
@@ -471,7 +533,7 @@ func _on_contract_completed(_contract_id: String, _reward: int) -> void:
 ## Письма на порогах долга: каждое — один раз, флаг хранится в сейве.
 func _check_debt_progress() -> void:
 	var paid := WorldState.debt_paid()
-	for stage in DEBT_STAGES:
+	for stage in DEBT_LETTERS:
 		if paid < int(stage["paid"]):
 			continue
 		var flag := String(stage["flag"])

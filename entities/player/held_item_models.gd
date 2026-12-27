@@ -32,7 +32,13 @@ const PHYS_PROP_IDS: Array[String] = [
 	"rope", "cloth", "scrap_metal", "pine_wood", "birch_wood",
 ]
 
-const SACK_IDS: Array[String] = ["rye_grain", "rye_seeds", "rye_flour", "fertilizer"]
+## Жидкие заготовки из бочки: id -> цвет кваса в ведре.
+const KVASS_BUCKET_COLORS := {
+	"fermented_kvass": Color(0.46, 0.21, 0.04),
+	"fermented_kvass_okroshka": Color(0.62, 0.36, 0.08),
+}
+
+const SACK_IDS: Array[String] = ["rye_seeds", "rye_flour", "fertilizer"]
 
 ## Группа узла поверхности жидкости: по ней HeldItemAnchor находит, что плескать.
 const SLOSH_GROUP := "held_slosh"
@@ -41,16 +47,21 @@ const SLOSH_NODE_NAME := "SloshPivot"
 
 
 ## Готовая модель предмета в руках. Пустой id — пустой узел (руки пусты).
-static func build(item_id: String) -> Node3D:
+## label_id — этикетка для бутылки; пусто — берётся активная (WorldState.active_label_id).
+static func build(item_id: String, label_id: String = "") -> Node3D:
 	var root := Node3D.new()
 	root.name = "HeldModel"
 	if item_id.is_empty():
 		return root
 
 	if BOTTLE_COLORS.has(item_id):
-		_bottle(root, item_id)
+		_bottle(root, item_id, label_id)
 	elif item_id == "water_bucket" or item_id == "wort_bucket":
 		_bucket(root, item_id == "wort_bucket")
+	elif KVASS_BUCKET_COLORS.has(item_id):
+		_bucket_kvass(root, KVASS_BUCKET_COLORS[item_id])
+	elif item_id == "rye_grain":
+		_rye_sheaf(root)
 	elif item_id == "kvass_crate":
 		_crate(root)
 	elif SACK_IDS.has(item_id):
@@ -81,10 +92,12 @@ static func build(item_id: String) -> Node3D:
 # ---------------------------------------------------------------------------
 
 ## Бутылка: та же процедурная модель, что на полках, с перекраской под сорт.
-static func _bottle(root: Node3D, item_id: String) -> void:
+## Этикетка — активная PNG из LabelStore; без неё — бумажный цвет сорта.
+static func _bottle(root: Node3D, item_id: String, label_id: String) -> void:
 	var spec: Array = BOTTLE_COLORS[item_id]
 	var bottle := KvassModels.build_kvass_bottle(item_id != "empty_bottle")
 	bottle.name = "Bottle"
+	var label := label_id if not label_id.is_empty() else String(WorldState.active_label_id)
 	for child in bottle.get_children():
 		var instance := child as MeshInstance3D
 		if instance == null:
@@ -93,7 +106,7 @@ static func _bottle(root: Node3D, item_id: String) -> void:
 			"AmberGlass":
 				instance.material_override = _material(spec[0], 0.2, 0.08)
 			"LabelMesh":
-				instance.material_override = _material(spec[1], 0.9)
+				instance.material_override = PhysProp.label_material(label, spec[1])
 	root.add_child(bottle)
 
 
@@ -143,7 +156,140 @@ static func _bucket(root: Node3D, is_wort: bool) -> void:
 		Color(0.5, 0.52, 0.52), 0.35, 0.7)
 
 
-## Ящик для бутылок: дно, борта, угловые стойки и верхний обод.
+## Перебродивший квас: деревянное ведро с обручами и дужкой, янтарь и пена.
+## Жидкость с пеной висят на SloshPivot — плещутся так же, как вода.
+static func _bucket_kvass(root: Node3D, fill: Color) -> void:
+	var wood := Color(0.55, 0.35, 0.17)
+	var iron := Color(0.56, 0.58, 0.60)
+	var foam := Color(0.96, 0.89, 0.70)
+	var r_bottom := 0.108
+	var r_top := 0.132
+	var wall_height := 0.23
+	var half := wall_height * 0.5
+
+	var wall := _cylinder_custom(root, Vector3.ZERO, r_top, r_bottom, wall_height,
+		_material(wood, 0.85), Vector3.ZERO, false, false, true)
+	wall.name = "BucketWall"
+	_cylinder_custom(root, Vector3(0.0, -half + 0.007, 0.0), r_bottom, r_bottom, 0.014,
+		_material(wood.darkened(0.25), 0.9))
+
+	# Стыки клёпок.
+	for i in 8:
+		var angle := TAU * (float(i) + 0.5) / 8.0
+		var dir := Vector3(sin(angle), 0.0, cos(angle))
+		_segment(root, dir * r_bottom + Vector3(0.0, -half, 0.0),
+			dir * r_top + Vector3(0.0, half, 0.0), 0.0035, wood.darkened(0.35), 0.9)
+
+	# Два обруча, чуть шире стенки на своей высоте.
+	for y: float in [-0.07, 0.065]:
+		var low := lerpf(r_bottom, r_top, (y - 0.011 + half) / wall_height) + 0.005
+		var high := lerpf(r_bottom, r_top, (y + 0.011 + half) / wall_height) + 0.005
+		_cylinder_custom(root, Vector3(0.0, y, 0.0), high, low, 0.022,
+			_material(iron, 0.4, 0.6), Vector3.ZERO, false, false, true)
+
+	var pivot := Node3D.new()
+	pivot.name = SLOSH_NODE_NAME
+	pivot.position = Vector3(0.0, half - 0.028, 0.0)
+	pivot.add_to_group(SLOSH_GROUP)
+	root.add_child(pivot)
+	var surface := _cylinder_custom(pivot, Vector3(0.0, -0.012, 0.0), 0.118, 0.118, 0.024,
+		_liquid_material(fill))
+	surface.name = "WaterSurface"
+	# Шапка пены: плоская подушка и пузыри, по краю виден янтарь.
+	_cylinder_custom(pivot, Vector3(0.0, 0.009, 0.0), 0.082, 0.098, 0.018,
+		_material(foam, 0.95))
+	# x, z, радиус пузыря.
+	for spec: Vector3 in [Vector3(0.0, 0.0, 0.038), Vector3(0.048, 0.012, 0.030),
+			Vector3(-0.046, 0.026, 0.028), Vector3(-0.030, -0.048, 0.032),
+			Vector3(0.028, -0.050, 0.024), Vector3(0.012, 0.055, 0.026)]:
+		_sphere(pivot, Vector3(spec.x, 0.018, spec.y),
+			Vector3(spec.z, spec.z * 0.6, spec.z), foam.lightened(0.15), 0.95)
+
+	# Металлическая дужка дугой от ушка до ушка и деревянная ручка на ней.
+	var previous := Vector3(-r_top - 0.006, half - 0.02, 0.0)
+	for i in range(1, 9):
+		var a := PI * float(i) / 8.0
+		var point := Vector3(-cos(a) * (r_top + 0.006), half - 0.02 + sin(a) * 0.125, 0.0)
+		_segment(root, previous, point, 0.0065, iron, 0.4)
+		previous = point
+	_cylinder(root, Vector3(0.0, half + 0.105, 0.0), 0.016, 0.016, 0.075,
+		wood.lightened(0.2), 0.85, 0.0, Vector3(0.0, 0.0, 90.0))
+	for side: float in [-1.0, 1.0]:
+		_box(root, Vector3(0.018, 0.038, 0.034),
+			Vector3(side * (r_top + 0.002), half - 0.02, 0.0), iron, 0.4, 0.6)
+	_merge_by_material(pivot)
+	_merge_by_material(root)
+
+
+## Зерно ржи: снопик золотистых колосьев, перевязанный бечёвкой.
+static func _rye_sheaf(root: Node3D) -> void:
+	var straw := Color(0.80, 0.64, 0.28)
+	var grain := Color(0.93, 0.71, 0.24)
+	var awn := Color(0.98, 0.85, 0.48)
+	var twine := Color(0.45, 0.30, 0.16)
+	var waist := Vector3(0.0, 0.09, 0.0)
+	for i in 7:
+		var angle := TAU * float(i - 1) / 6.0
+		var spread := 0.0 if i == 0 else 1.0
+		var side := Vector3(sin(angle), 0.0, cos(angle)) * spread
+		var foot := side * 0.036
+		var neck := waist + side * 0.052 + Vector3(0.0, 0.10 + 0.022 * float(i % 3), 0.0)
+		var tie_point := waist + side * 0.011
+		_segment(root, foot, tie_point, 0.0048, straw.darkened(0.08 * float(i % 2)), 0.9)
+		_segment(root, tie_point, neck, 0.0045, straw, 0.9)
+		var axis := (neck - tie_point).normalized()
+		var across := axis.cross(Vector3(cos(angle), 0.0, -sin(angle))).normalized()
+		var turn := Basis(Quaternion(Vector3.UP, axis))
+		for k in 6:
+			var shift := 1.0 if k % 2 == 0 else -1.0
+			var at := neck + axis * (0.013 * float(k)) + across * shift * 0.0075
+			_sphere(root, at, Vector3.ONE, grain.lightened(0.05 * float(k % 3)), 0.75)
+			var kernel := root.get_child(root.get_child_count() - 1) as Node3D
+			kernel.basis = turn * Basis.from_scale(Vector3(0.0095, 0.017, 0.0095))
+			if k % 2 == 1 or k == 4:
+				_segment(root, at, at + axis * 0.06 + across * shift * 0.022, 0.0016, awn, 0.8)
+		_segment(root, neck + axis * 0.07, neck + axis * 0.13, 0.0016, awn, 0.8)
+	# Бечёвка: два витка и свисающие хвостики.
+	_cylinder(root, waist, 0.024, 0.024, 0.014, twine, 0.95)
+	_cylinder(root, waist + Vector3(0.0, 0.018, 0.0), 0.025, 0.025, 0.012,
+		twine.lightened(0.12), 0.95)
+	_sphere(root, waist + Vector3(0.0, 0.008, 0.027), Vector3(0.009, 0.009, 0.007), twine, 0.95)
+	for x: float in [-1.0, 1.0]:
+		_segment(root, waist + Vector3(0.0, 0.008, 0.028),
+			waist + Vector3(x * 0.024, -0.038, 0.042), 0.0032, twine, 0.95)
+	_merge_by_material(root)
+
+
+## Склеивает прямые меш-детали с одинаковым материалом: один draw call на цвет,
+## а не на каждое зёрнышко или клёпку. Одиночные детали остаются как есть.
+static func _merge_by_material(parent: Node3D) -> void:
+	var groups := {}
+	for child in parent.get_children():
+		var instance := child as MeshInstance3D
+		if instance == null:
+			continue
+		var material := instance.material_override as StandardMaterial3D
+		var key := [material.albedo_color, material.roughness, material.metallic,
+			material.cull_mode]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(instance)
+	for parts: Array in groups.values():
+		if parts.size() < 2:
+			continue
+		var tool := SurfaceTool.new()
+		for part: MeshInstance3D in parts:
+			tool.append_from(part.mesh, 0, part.transform)
+		var merged := MeshInstance3D.new()
+		merged.mesh = tool.commit()
+		merged.material_override = parts[0].material_override
+		parent.add_child(merged)
+		for part: MeshInstance3D in parts:
+			parent.remove_child(part)
+			part.free()
+
+
+## Ящик для бутылок: дно, борта из двух реек, угловые стойки и перегородки.
 static func _crate(root: Node3D) -> void:
 	var light := Color(0.62, 0.47, 0.30)
 	var dark := Color(0.44, 0.31, 0.19)
@@ -151,18 +297,20 @@ static func _crate(root: Node3D) -> void:
 	var half := 0.17
 	_box(root, Vector3(half * 2.0, 0.03, half * 2.0), Vector3(0.0, 0.015, 0.0), light, 0.9)
 	for side: float in [-1.0, 1.0]:
-		_box(root, Vector3(0.024, 0.15, half * 2.0),
-			Vector3(side * (half - 0.012), 0.09, 0.0), light, 0.9)
-		_box(root, Vector3(half * 2.0, 0.15, 0.024),
-			Vector3(0.0, 0.09, side * (half - 0.012)), light, 0.9)
+		for level: float in [0.064, 0.150]:
+			var board := light if level < 0.1 else edge
+			_box(root, Vector3(0.022, 0.064, half * 2.0),
+				Vector3(side * (half - 0.011), level, 0.0), board, 0.9)
+			_box(root, Vector3(half * 2.0 - 0.044, 0.064, 0.022),
+				Vector3(0.0, level, side * (half - 0.011)), board, 0.9)
 		for other: float in [-1.0, 1.0]:
 			_box(root, Vector3(0.04, 0.21, 0.04),
 				Vector3(side * (half - 0.02), 0.105, other * (half - 0.02)), dark, 0.9)
-	_box(root, Vector3(half * 2.0 - 0.02, 0.022, 0.03), Vector3(0.0, 0.185, 0.0), edge, 0.9)
-	_box(root, Vector3(0.03, 0.022, half * 2.0 - 0.02), Vector3(0.0, 0.185, 0.0), edge, 0.9)
+	_box(root, Vector3(half * 2.0 - 0.02, 0.022, 0.03), Vector3(0.0, 0.14, 0.0), dark, 0.9)
+	_box(root, Vector3(0.03, 0.022, half * 2.0 - 0.02), Vector3(0.0, 0.14, 0.0), dark, 0.9)
 
 
-## Мешок (зерно/семена/мука/удобрение): сужающееся тело, перевязь и горка сверху.
+## Мешок (семена/мука/удобрение): сужающееся тело, перевязь и горка сверху.
 static func _sack(root: Node3D, item_id: String) -> void:
 	var bag := Color(0.72, 0.64, 0.47)
 	var band := Color(0.55, 0.45, 0.30)

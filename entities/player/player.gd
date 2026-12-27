@@ -37,6 +37,12 @@ var driving_vehicle: Node = null
 ## На каком расстоянии от центра машины [F] сажает за руль.
 const VEHICLE_ENTER_RANGE := 3.8
 const VEHICLE_GROUP := "pickup_truck"
+## id ручного ящика (data/items/kvass_crate.tres): в руках он блокирует посадку,
+## но ставится/грузится отдельными действиями, а не «сбросом ноши».
+const CARRY_CRATE_ID := "kvass_crate"
+## Собранная деревянная тачка (data/machines/handcart.tres): пока она есть в
+## WorldState.machines_built, тяжёлую ношу везёт она — штрафа скорости нет.
+const HANDCART_MACHINE_ID := "handcart"
 var _saved_collision_layer := 0
 var _saved_collision_mask := 0
 
@@ -116,7 +122,7 @@ func _physics_process(delta: float) -> void:
 	_sprinting = not input_locked \
 			and direction.length_squared() > 0.0001 \
 			and Input.is_action_pressed("sprint") \
-			and not carry.is_carrying_heavy()
+			and (has_handcart() or not carry.is_carrying_heavy())
 
 	var target_speed := _target_speed()
 	var accel := GROUND_ACCEL if is_on_floor() else AIR_ACCEL
@@ -140,7 +146,17 @@ func _target_speed() -> float:
 	# Бег с тяжёлой ношей недоступен — вес должен чувствоваться, а не прощаться.
 	# _sprinting уже учитывает направление, Shift и ношу (см. _physics_process).
 	var speed := RUN_SPEED if _sprinting else WALK_SPEED
+	# Собранная тачка снимает штраф ноши: вес везёт она, а не спина
+	# (множитель 0.75 живёт в CarryComponent и остаётся там для «ручного» переноса).
+	if has_handcart():
+		return speed
 	return speed * carry.get_speed_multiplier()
+
+
+## Есть ли у игрока собранная деревянная тачка. Пока она есть, тяжёлые предметы
+## (включая ящик с бутылками) не замедляют ходьбу и не запрещают бег.
+func has_handcart() -> bool:
+	return WorldState.machines_built.has(HANDCART_MACHINE_ID)
 
 
 func _input(event: InputEvent) -> void:
@@ -177,6 +193,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _try_enter_vehicle():
 			get_viewport().set_input_as_handled()
 			return
+		# Любой предмет в руках у машины: [F] не сажает за руль и не выкидывает
+		# ношу — только короткая подсказка. Сам предмет остаётся в руках.
+		if _vehicle_in_reach() != null and carry.is_carrying():
+			_notify_hands_block_vehicle()
+			get_viewport().set_input_as_handled()
+			return
 		carry.drop_carry()
 		return
 	if focus_target == null or not is_instance_valid(focus_target):
@@ -190,11 +212,22 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## [F] рядом с машиной: пробуем сесть. true — посадили (событие поглощено).
+## С предметом в руках не садимся никогда — сначала подсказка
+## (_notify_hands_block_vehicle), чтобы ноша не потерялась при посадке.
 func _try_enter_vehicle() -> bool:
 	var target := _vehicle_in_reach()
-	if target == null:
+	if target == null or carry.is_carrying():
 		return false
 	return bool(target.call("try_enter", self))
+
+
+## Короткая подсказка вместо посадки: ящик сначала ставят или грузят в кузов,
+## любой другой предмет — просто убирают из рук. Предмет при этом не ломается.
+func _notify_hands_block_vehicle() -> void:
+	if String(carry.carried_item_id) == CARRY_CRATE_ID:
+		EventBus.notification.emit("Сначала поставьте ящик [F] или загрузите [E]")
+	else:
+		EventBus.notification.emit("Сначала уберите предмет [F]")
 
 
 ## Кого сажать: сначала цель под прицелом, иначе ближайшая машина в радиусе.

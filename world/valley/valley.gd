@@ -50,6 +50,21 @@ const WellScript := preload("res://world/landmarks/well_interactable.gd")
 const MailboxScript := preload("res://world/landmarks/mailbox_interactable.gd")
 ## Координаты совпадают с моделью ящика в ValleyBuilder (x=8.9, z=ROAD_Z-3.5).
 const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
+## Страница тетради на камне за задней стеной сарая (ValleyBuilder.SHED_CENTER =
+## (11, 0, -12), задняя стена на z = -14.4). Точка на ровной земле в плоской зоне
+## долины (terrain_height = 0), в 1.7 м за стеной, вне тропы и посадок травы.
+const NotebookPageScript := preload("res://world/landmarks/notebook_page.gd")
+const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
+## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
+## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
+## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
+## 11, 0, -12; фронт на z = -9.5). Планировка проверена: в (10.2, -8.8) земля
+## проседает под тропой к сараю (terrain_height -0.08 у одного колеса и 0.0 у
+## другого), поэтому тачка стоит справа от тропы, где terrain_height = 0 по
+## всему пятну. До передней стойки сарая (13.85, -9.65) ~0.3 м, бочки и ящик
+## декора левее (x <= 9.3), тропа на x ~10.9, NPC далеко — ничего не задето.
+const HandcartPropScript := preload("res://world/landmarks/handcart_prop.gd")
+const HANDCART_PROP_POSITION := Vector3(12.9, 0.0, -8.8)
 ## Завал на лесопилке (Акт II): узел без модели, поэтому позиция — своя, на
 ## опушке за ручьём.
 const SawmillRubbleScript := preload("res://world/landmarks/sawmill_rubble_interactable.gd")
@@ -235,6 +250,8 @@ func _ready() -> void:
 	_ensure_valley_life()
 	_ensure_well()
 	_ensure_mailbox()
+	_ensure_notebook_page()
+	_ensure_handcart_prop()
 	_ensure_sawmill_rubble()
 	_ensure_remote_market()
 	_ensure_quest_guide()
@@ -359,6 +376,52 @@ func _ensure_mailbox() -> void:
 		holder = self
 	holder.add_child(mailbox)
 	mailbox.global_position = MAILBOX_POSITION
+
+
+# ---------------------------------------------------------------------------
+# Страница тетради
+# ---------------------------------------------------------------------------
+
+## Интерактивная страница тетради на камне за сараем. Модель у узла своя, поэтому
+## здесь только точка спавна. Идемпотентно, как и ящик: если страницу добавят в
+## valley.tscn, второй не будет. Высота — по terrain_height, как у остальных
+## наземных интерактивов (в плоской зоне это просто y = 0).
+func _ensure_notebook_page() -> void:
+	if get_tree().get_first_node_in_group(NotebookPageScript.NOTEBOOK_GROUP) != null:
+		return
+	for node in get_tree().get_nodes_in_group(InteractableBase.GROUP):
+		if node is Node3D \
+				and (node as Node3D).global_position.distance_to(NOTEBOOK_PAGE_POSITION) < 1.5:
+			return
+
+	var page := NotebookPageScript.new()
+	page.name = "NotebookPage"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(page)
+	page.global_position = _carry_ground_point(NOTEBOOK_PAGE_POSITION, 0.0)
+
+
+## Деревянная тачка у входа в сарай. Как и страница тетради, узел создаётся
+## здесь, а не в valley.tscn: сцена остаётся без лишних зависимостей, а
+## headless-тесты видят ту же долину. Видимость и коллизию узел решает сам по
+## WorldState.machines_built, поэтому до крафта он невидим и не мешает.
+## Идемпотентно по группе HandcartPropScript.HANDCART_GROUP.
+func _ensure_handcart_prop() -> void:
+	if get_tree().get_first_node_in_group(HandcartPropScript.HANDCART_GROUP) != null:
+		return
+	var cart: Node3D = HandcartPropScript.new()
+	if cart == null:
+		return
+	cart.name = "HandcartProp"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	holder.add_child(cart)
+	# Колёса и ножка стоят на земле, поэтому подъём нулевой: лишний сантиметр
+	# оставил бы тачку висеть над травой.
+	cart.global_position = _carry_ground_point(HANDCART_PROP_POSITION, 0.0)
 
 
 ## Завал на лесопилке: мини-игра «Завал» по [E]. Идемпотентен, как и ящик.

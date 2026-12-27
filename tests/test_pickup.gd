@@ -53,7 +53,7 @@ func _init() -> void:
 	_test_loading()
 	_test_unloading()
 	_test_wholesale()
-	_test_shop_counter()
+	await _test_shop_counter()
 	await _test_driving()
 	await _test_remote_market()
 
@@ -71,6 +71,16 @@ func _test_present() -> void:
 	_check(_truck != null, "в долине появился Stations/PickupTruck")
 	if _truck == null:
 		return
+	# Игнат отдаёт игроку саму машину: до Акта I и разговора пикапа во дворе нет.
+	_world.quest_flags.erase("act1_done")
+	_world.quest_flags.erase("truck_unlocked")
+	_truck.call("_sync_availability")
+	_check(not (_truck as Node3D).visible, "без ключей Игната машины во дворе не видно")
+	_check(String(_truck.call("get_prompt", _player)).is_empty(),
+		"без ключей пикап не предлагает взаимодействия")
+	# Дальше — как будто разговор с Игнатом уже был.
+	_grant_keys()
+	_check((_truck as Node3D).visible, "после разговора с Игнатом машина появляется сразу")
 	_check(_truck is StaticBody3D, "пикап — StaticBody3D (ловится лучом игрока)")
 	_check(_truck.is_in_group("interactable"), "пикап в группе interactable")
 	_check(_truck.get_node_or_null("Collision") is CollisionShape3D, "у пикапа есть коллайдер")
@@ -78,7 +88,7 @@ func _test_present() -> void:
 	_check(_truck.get_node_or_null("CargoCounter") is Label3D, "на борту есть Label3D-счётчик")
 	_check_eq(int(_truck.call("cargo_total")), 0, "кузов пуст на старте")
 	_check(String(_truck.call("get_alt_prompt", _player)).is_empty(),
-		"у пустого пикапа нет [R]-подсказки")
+		"у пустого пикапа нет [R]-подсказки (продажи у машины больше нет)")
 	_check(String(_truck.call("get_prompt", _player)).contains("[E]"),
 		"пикап даёт [E]-подсказку")
 
@@ -86,6 +96,7 @@ func _test_present() -> void:
 func _test_loading() -> void:
 	print("\n[Погрузка в кузов]")
 	_world.reset_new_game()
+	_grant_keys()
 	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 6})
 	_world.apply_intent({"action": "add_item", "item_id": "forest_berries", "qty": 2})
 
@@ -127,6 +138,7 @@ func _test_unloading() -> void:
 func _test_wholesale() -> void:
 	print("\n[Рейс в лавку: опт]")
 	_world.reset_new_game()
+	_grant_keys()
 	# Пять бутылок — ещё не опт: надбавки быть не должно.
 	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 5})
 	_truck.call("load_all_from_player", _player)
@@ -165,28 +177,61 @@ func _test_wholesale() -> void:
 
 
 func _test_shop_counter() -> void:
+	# Асинхронная: ждёт кадры физики (пикап двигаем к прилавку).
 	print("\n[[R] у прилавка лавки]")
-	var shop := _valley.get_node_or_null("Stations/Shop")
+	var shop := _valley.get_node_or_null("Stations/Shop") as Node3D
 	_check(shop != null, "лавка на месте")
 	if shop == null:
 		return
+	# Пикап двигаем к лавке для проверок; в конце возвращаем на стоянку.
+	var parked_transform := (_truck as Node3D).global_transform
 
 	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
 		"у пустого пикапа лавка не предлагает принять груз")
 
 	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 3})
 	_truck.call("load_all_from_player", _player)
+
+	# Пикап далеко от прилавка (больше 8.0 м): продажи нет, деньги не меняются.
+	_truck.global_position = shop.global_position + Vector3(0.0, 0.02, 20.0)
+	_truck.rotation = Vector3.ZERO
+	await _frames(3)
+	var far_prompt := String(shop.call("get_alt_prompt", _player))
+	_check(far_prompt.to_lower().contains("подгоните пикап к лавке"),
+		"далёкий пикап: у прилавка просят подогнать машину: '%s'" % far_prompt)
+	var money_before := int(_world.money)
+	shop.call("alt_interact", _player)
+	_check_eq(int(_world.money), money_before, "продажа у далёкой машины не приносит денег")
+	_check_eq(int(_truck.call("cargo_total")), 3, "при далёком пикапе груз остаётся в кузове")
+
+	# Пикап у прилавка: груз принимается.
+	_truck.global_position = shop.global_position + Vector3(0.0, 0.02, 3.0)
+	await _frames(3)
 	var prompt := String(shop.call("get_alt_prompt", _player))
 	_check(prompt.contains("[R]") and prompt.contains("пикап"),
 		"[R] у прилавка предлагает принять груз с пикапа: '%s'" % prompt)
-
-	var money_before := int(_world.money)
+	money_before = int(_world.money)
 	shop.call("alt_interact", _player)
 	_check(int(_world.money) > money_before, "сдача груза у лавки принесла деньги")
 	_check_eq(int(_truck.call("cargo_total")), 0, "после сдачи кузов пуст")
 	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
 		"пустой кузов больше не предлагается у прилавка")
 
+	# [R] у самого пикапа больше не продаёт: только выгрузка обратно в инвентарь.
+	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 2})
+	_truck.call("load_all_from_player", _player)
+	var truck_prompt := String(_truck.call("get_alt_prompt", _player))
+	_check(truck_prompt.contains("Выгрузить"),
+		"[R] у пикапа предлагает только выгрузку: '%s'" % truck_prompt)
+	money_before = int(_world.money)
+	_truck.call("alt_interact", _player)
+	_check_eq(int(_world.money), money_before, "[R] у пикапа не продаёт товар")
+	_check_eq(int(_truck.call("cargo_total")), 0, "[R] у пикапа выгружает кузов")
+	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 2,
+		"выгруженные бутылки вернулись в инвентарь")
+
+	(_truck as Node3D).global_transform = parked_transform
+	await _frames(3)
 	_world.reset_new_game()
 
 
@@ -194,6 +239,8 @@ func _test_driving() -> void:
 	print("\n[Езда и коллизии]")
 	var truck := _truck as Node3D
 	var player := _player as CharacterBody3D
+	# Машина уже у игрока: коллайдеры должны быть включены для проверок ниже.
+	_grant_keys()
 	await _frames(5)
 	var parked := truck.global_transform
 	_check(float(_truck.call("_penetration", parked)) <= 0.0, "на стоянке машина ни в чём не застряла")
@@ -220,6 +267,35 @@ func _test_driving() -> void:
 	wall.global_position = Vector3(0.0, 1.5, 4.0)
 	await _frames(3)
 
+	# Ключи: нужны акт I (act1_done) И разговор с Игнатом (truck_unlocked).
+	# Литералы флагов, т.к. в --script автолоад Story не виден.
+	_world.quest_flags.erase("truck_unlocked")
+	_world.quest_flags.erase("act1_done")
+	await _frames(2)
+	_check(not truck.visible, "без ключей машины не видно (флаг сменился — синхронизация сама)")
+	_check(String(_truck.call("get_prompt", player)).is_empty(), "без ключей нет подсказки у машины")
+	_check((_truck.get_node("Collision") as CollisionShape3D).disabled,
+		"без ключей коллайдер пикапа выключен")
+	_check(not bool(_truck.call("try_enter", player)), "без ключей от Игната пикап не пускает")
+	_world.quest_flags["truck_unlocked"] = true
+	await _frames(2)
+	_check(not truck.visible, "одного truck_unlocked без act1_done мало — машины нет")
+	_check(not bool(_truck.call("try_enter", player)),
+		"одного truck_unlocked без act1_done мало — пикап не пускает")
+	_world.quest_flags["act1_done"] = true
+	await _frames(2)
+	_check(truck.visible, "ключи выданы — машина появилась сразу")
+	_check(not (_truck.get_node("Collision") as CollisionShape3D).disabled,
+		"с ключами коллайдер пикапа включён")
+
+	# Предмет в руках мешает сесть; после того как руки пусты — пускает.
+	_check(_carry != null, "у игрока есть CarryComponent")
+	if _carry != null:
+		_check(bool(_carry.call("pick_up", "bottle_kvass_classic")), "бутылка взята в руки")
+		_check(not bool(_truck.call("try_enter", player)),
+			"предмет в руках — за руль не сесть")
+		_carry.call("consume_carried")
+	# Фикстура: ключи выданы, как после разговора с механиком.
 	_check(bool(_truck.call("try_enter", player)), "[F] сажает за руль")
 	var start_z := truck.global_position.z
 	Input.action_press("move_forward")
@@ -262,6 +338,7 @@ func _test_remote_market() -> void:
 		return
 
 	_world.reset_new_game()
+	_grant_keys()
 	_check(not bool(story.call("is_remote_market_open")), "рынок закрыт в новой игре")
 	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 4})
 	_truck.call("load_all_from_player", _player)
@@ -304,6 +381,14 @@ func _test_remote_market() -> void:
 	_check_eq(int(_truck.call("cargo_total")), 3, "при отказе по дистанции груз остаётся в кузове")
 
 	_world.reset_new_game()
+
+
+func _grant_keys() -> void:
+	# Игнат отдал машину: оба флага, как после завершения Акта I и разговора.
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["truck_unlocked"] = true
+	if _truck != null:
+		_truck.call("_sync_availability")
 
 
 func _frames(count: int) -> void:

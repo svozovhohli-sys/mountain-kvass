@@ -20,13 +20,22 @@ func _ready() -> void:
 	_build_collision()
 
 
+## Коллайдер повторяет модель ящика из ValleyBuilder: столбик 0.1×1.1×0.1 и
+## корпус 0.42×0.34×0.6 на высоте 1.2. Раньше здесь стояла коробка 0.7×1.8×0.8
+## от самой земли — игрок цеплялся за воздух вокруг ящика. Запас в пару
+## сантиметров оставлен, чтобы луч [E] уверенно ловил и корпус, и стойку.
 func _build_collision() -> void:
+	_add_box("CollisionPost", Vector3(0.16, 1.1, 0.16), Vector3(0.0, 0.55, 0.0))
+	_add_box("Collision", Vector3(0.46, 0.42, 0.64), Vector3(0.0, 1.2, 0.0))
+
+
+func _add_box(node_name: String, size: Vector3, offset: Vector3) -> void:
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(0.7, 1.8, 0.8)
+	shape.size = size
 	var collision := CollisionShape3D.new()
-	collision.name = "Collision"
+	collision.name = node_name
 	collision.shape = shape
-	collision.position = Vector3(0.0, 0.9, 0.0)
+	collision.position = offset
 	add_child(collision)
 
 

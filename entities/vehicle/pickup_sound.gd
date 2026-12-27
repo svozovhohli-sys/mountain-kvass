@@ -17,17 +17,24 @@ const MIX_RATE := 22050.0
 const BUFFER_LENGTH := 0.25
 const MAX_FRAMES_PER_TICK := 2048
 
-const ENGINE_VOLUME_DB := -10.0
-const SFX_VOLUME_DB := -4.0
+const ENGINE_VOLUME_DB := -2.0
+const SFX_VOLUME_DB := -2.0
 const SFX_UNIT_SIZE := 5.0
 const SFX_MAX_DISTANCE := 28.0
 
 ## Двигатель: частота первой гармоники на холостом ходу и на полном газу.
-## Низко и без верхов: гул, а не визг. Гармоники 2–3 дают «тембр» на динамиках.
-const IDLE_HZ := 30.0
-const DRIVE_HZ := 52.0
-const IDLE_LEVEL := 0.07
-const DRIVE_LEVEL := 0.12
+## Низко и без верхов: гул, а не визг. Гармоники 2–4 дают «тембр» на динамиках,
+## которые не воспроизводят инфразвук (30 Гц слышно только на большой колонке).
+const IDLE_HZ := 62.0
+const DRIVE_HZ := 115.0
+const IDLE_LEVEL := 0.18
+const DRIVE_LEVEL := 0.30
+## Тембр: веса 2–4-й гармоник и лёгкое «тарахтение» в такт вспышкам.
+const HARMONIC_2 := 0.45
+const HARMONIC_3 := 0.18
+const HARMONIC_4 := 0.08
+const HARMONIC_SUM := 1.71
+const RATTLE_DEPTH := 0.12
 ## Скорость сглаживания высоты и громкости (1/с): без зиппера при разгоне.
 const SMOOTH_RATE := 5.0
 ## Запуск: стартер крутит ~1 с, гул нарастает; остановка — быстрый спад.
@@ -192,9 +199,11 @@ func _sample(step: float) -> float:
 	_ratio_smooth += (_ratio - _ratio_smooth) * smooth
 
 	_phase = fposmod(_phase + _freq * step, 1.0)
-	var harmonics := sin(TAU * _phase) + sin(TAU * _phase * 2.0) * 0.45 \
-			+ sin(TAU * _phase * 3.0) * 0.18
-	var value := harmonics / 1.63 * _level
+	var harmonics := sin(TAU * _phase) + sin(TAU * _phase * 2.0) * HARMONIC_2 \
+			+ sin(TAU * _phase * 3.0) * HARMONIC_3 + sin(TAU * _phase * 4.0) * HARMONIC_4
+	# «Тарахтение»: лёгкая амплитудная модуляция в такт неровным вспышкам.
+	var rattle := 1.0 - RATTLE_DEPTH * (0.5 - 0.5 * cos(TAU * _phase * 2.0))
+	var value := harmonics / HARMONIC_SUM * _level * rattle
 
 	# Стартер: «ррр» на ~95 Гц с биениями, гаснет к концу прокрутки.
 	if _crank_left > 0.0:
@@ -222,7 +231,7 @@ func _sample(step: float) -> float:
 		value += (sin(_squeal_phase) * 0.8 + sin(_squeal_phase * 2.0) * 0.2) \
 				* SQUEAL_LEVEL * envelope
 
-	return clampf(value, -0.9, 0.9)
+	return clampf(value, -0.95, 0.95)
 
 
 func _ensure_playing() -> void:

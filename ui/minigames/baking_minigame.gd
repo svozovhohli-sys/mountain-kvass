@@ -6,27 +6,29 @@ extends "res://ui/minigames/warm_minigame.gd"
 ## буханка, которая румянеется от бледной к золотистой по мере прогресса.
 ##
 ## Цель: держать жар в тёплой зоне, пока хлеб не пропечётся. В перегреве хлеб
-## понемногу сгорает; раньше времени «Готово» даёт недопечённый хлеб.
+## понемногу сгорает. Игра завершается сама: выпечка дошла до 100% — хлеб готов,
+## ожог достиг единицы — хлеб сгорел.
 ##
-## Результат: value "ok" — хлеб готов/достали; "under" — недопечён (ниже 60%);
-## "over" — сгорел. quality 0..1 честно считается по времени в тёплой зоне.
+## Результат: value "ok" — хлеб пропёкся; "over" — сгорел. quality 0..1 честно
+## считается по времени в тёплой зоне.
 
 const WARM_LO := 0.30
 const WARM_HI := 0.72
-## Скорость прогресса выпечки в тёплой зоне, % в секунду (~40 с до готовности).
-const BAKE_RATE := 2.5
+## Скорость прогресса выпечки в тёплой зоне, % в секунду (~15 с активной игры).
+const BAKE_RATE := 6.0
 ## Перегрев: накопление ожога и его медленное восстановление, в секунду.
-const BURN_RATE := 0.10
-const BURN_RECOVER := 0.04
-## Ниже этой выпечки «Готово» даёт недопечённый хлеб.
-const PULL_MIN := 60.0
+const BURN_RATE := 0.12
+const BURN_RECOVER := 0.06
 ## Топливо: прибавка от полена, затухание, скорость подъёма жара, разгребание.
+## Полено даёт резкий «прыжок» жара, который потом быстро оседает.
 const LOGS_TOTAL := 6
-const LOG_HEAT := 0.30
-const FUEL_DECAY := 0.015
-const HEAT_SPEED := 0.30
-const RAKE_RATE := 0.20
-const POKE_DROP := 0.12
+const LOG_HEAT := 0.36
+const FUEL_DECAY := 0.03
+const HEAT_SPEED := 0.45
+const RAKE_RATE := 0.26
+const POKE_DROP := 0.14
+## Скорость, с которой полено догоняет курсор (1/с, больше — резче).
+const LOG_FOLLOW := 16.0
 
 const CANVAS_SIZE := Vector2(380, 212)
 const MOUTH := Rect2(140, 108, 100, 40)
@@ -42,7 +44,6 @@ const COL_WARM := Color(0.92, 0.58, 0.22)
 const COL_HOT := Color(0.78, 0.22, 0.12)
 
 var _canvas: Control
-var _done_button: Button
 var _heat := 0.0
 var _stoke := 0.0
 var _bake := 0.0
@@ -54,6 +55,8 @@ var _good_time := 0.0
 var _hot_time := 0.0
 var _drag := DRAG_NONE
 var _drag_pos := Vector2.ZERO
+## Сглаженная позиция перетаскиваемого полена (догоняет _drag_pos).
+var _log_visual := Vector2.ZERO
 var _finished := false
 
 
@@ -71,14 +74,6 @@ func _build_content(content: VBoxContainer) -> void:
 	_canvas.gui_input.connect(_on_canvas_gui_input)
 	content.add_child(_canvas)
 
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_child(row)
-
-	_done_button = _make_button("Готово", Vector2(140, 36))
-	_done_button.pressed.connect(_take_out)
-	row.add_child(_done_button)
-
 
 func _on_open() -> void:
 	_heat = 0.0
@@ -91,8 +86,8 @@ func _on_open() -> void:
 	_good_time = 0.0
 	_hot_time = 0.0
 	_drag = DRAG_NONE
+	_log_visual = Vector2.ZERO
 	_finished = false
-	_done_button.disabled = false
 	_hint_label.text = "Тащи поленья в топку. Кочергой разгребай угли, если жарко."
 	_set_status("Положи первое полено в топку")
 	_canvas.queue_redraw()
@@ -103,6 +98,8 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_elapsed += delta
+	if _drag == DRAG_LOG:
+		_log_visual = _log_visual.lerp(_drag_pos, clampf(LOG_FOLLOW * delta, 0.0, 1.0))
 
 	if _drag == DRAG_RAKE and MOUTH.grow(6.0).has_point(_rake_head()):
 		_stoke = maxf(_stoke - RAKE_RATE * delta, 0.0)
@@ -166,6 +163,7 @@ func _press(pos: Vector2) -> void:
 	if _logs > 0 and LOG_COLUMN.has_point(pos):
 		_drag = DRAG_LOG
 		_drag_pos = pos
+		_log_visual = pos
 	elif _rake_hit().has_point(pos):
 		_drag = DRAG_RAKE
 		_drag_pos = pos
@@ -190,17 +188,6 @@ func _add_log() -> void:
 	_canvas.queue_redraw()
 
 
-func _take_out() -> void:
-	if not is_open() or _finished:
-		return
-	if _bake < PULL_MIN:
-		_set_status("Хлеб ещё сырой — рано достал", COL_BAD)
-		_finish("under", _quality())
-	else:
-		_set_status("Хлеб достан!", COL_GOOD)
-		_finish("ok", _quality())
-
-
 ## Честное качество: доля времени в тёплой зоне минус половина доли перегрева,
 ## умноженная на степень пропечённости.
 func _quality() -> float:
@@ -213,7 +200,6 @@ func _finish(value: String, quality: float) -> void:
 	if _finished:
 		return
 	_finished = true
-	_done_button.disabled = true
 	finish({
 		"value": value,
 		"quality": clampf(quality, 0.0, 1.0),
@@ -322,23 +308,91 @@ func _draw_flames(mouth: Rect2) -> void:
 func _draw_logs(font: Font) -> void:
 	var shown := _logs - (1 if _drag == DRAG_LOG else 0)
 	for i in maxi(shown, 0):
-		_draw_log(Rect2(10.0, 26.0 + float(i) * 22.0, 78.0, 17.0))
+		_draw_log(Rect2(10.0, 26.0 + float(i) * 22.0, 78.0, 17.0), false)
 	if _drag == DRAG_LOG:
-		_draw_log(Rect2(_drag_pos - Vector2(39.0, 8.0), Vector2(78.0, 17.0)))
+		# Полено в руке: центр следует за курсором с лёгким запаздыванием.
+		_draw_log(Rect2(_log_visual - Vector2(39.0, 8.5), Vector2(78.0, 17.0)), true)
 	_canvas.draw_string(font, Vector2(10.0, 16.0), "поленья",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
 
 
-func _draw_log(rect: Rect2) -> void:
-	_canvas.draw_rect(rect, Color(0.52, 0.35, 0.20))
-	_canvas.draw_circle(Vector2(rect.position.x + 4.0, rect.position.y + rect.size.y * 0.5),
-		rect.size.y * 0.5 - 1.0, Color(0.72, 0.55, 0.33))
+## Полено: цилиндр, вид сбоку. Слева — закруглённый бок с корой, справа — торец
+## со светлым спилом и годовыми кольцами. `lifted` — полено в руке (тень крупнее).
+func _draw_log(rect: Rect2, lifted: bool) -> void:
+	var h := rect.size.y
+	var cy := rect.position.y + h * 0.5
+	var ry := h * 0.5
+	var cap_rx := h * 0.40
+	var x0 := rect.position.x
+	var xc := rect.end.x - cap_rx
+
+	# Тень на столе/в топке; в руке — мягче и дальше.
+	var lift := 4.0 if lifted else 2.0
+	var shadow := Color(0.10, 0.06, 0.03, 0.28 if lifted else 0.18)
+	_canvas.draw_colored_polygon(_log_body(x0 + lift, cy + lift * 0.6, ry, xc + lift), shadow)
+	_canvas.draw_colored_polygon(_ellipse_points(Vector2(xc + lift, cy + lift * 0.6),
+		Vector2(cap_rx, ry)), shadow)
+
+	# Кора.
+	var bark := Color(0.47, 0.30, 0.17)
+	_canvas.draw_colored_polygon(_log_body(x0, cy, ry, xc), bark)
+	# Светлая полоса света сверху и тёмные трещины коры.
+	_canvas.draw_line(Vector2(x0 + ry, rect.position.y + h * 0.22),
+		Vector2(xc - 2.0, rect.position.y + h * 0.22), Color(0.66, 0.48, 0.30, 0.85), 1.5)
+	var crack := Color(0.30, 0.19, 0.10, 0.8)
+	for i in 3:
+		var gx := x0 + ry + 10.0 + float(i) * 18.0
+		if gx + 6.0 < xc - 2.0:
+			_canvas.draw_line(Vector2(gx, cy + ry * 0.15), Vector2(gx + 6.0, cy + ry * 0.75), crack, 1.0)
+
+	# Торец: светлый спил с двумя кольцами и сердцевиной.
+	var cut := Color(0.94, 0.80, 0.58)
+	var center := Vector2(xc, cy)
+	_canvas.draw_colored_polygon(_ellipse_points(center, Vector2(cap_rx, ry)), cut)
+	var ring := Color(0.72, 0.52, 0.31)
+	_draw_closed_ellipse(center, Vector2(cap_rx * 0.68, ry * 0.68), ring, 1.0)
+	_draw_closed_ellipse(center, Vector2(cap_rx * 0.36, ry * 0.36), ring, 1.0)
+	_canvas.draw_circle(center, 1.2, ring)
+	_draw_closed_ellipse(center, Vector2(cap_rx, ry), bark.darkened(0.15), 1.2)
 
 
+func _draw_closed_ellipse(center: Vector2, radii: Vector2, color: Color, width: float) -> void:
+	var points := _ellipse_points(center, radii)
+	points.append(points[0])
+	_canvas.draw_polyline(points, color, width)
+
+
+## Контур бока полена: полукруг слева (закругление коры) + прямая до торца.
+func _log_body(x0: float, cy: float, ry: float, xc: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var cx := x0 + ry
+	for i in 13:
+		var a := -PI * 0.5 - PI * float(i) / 12.0
+		points.append(Vector2(cx + cos(a) * ry, cy + sin(a) * ry))
+	points.append(Vector2(xc, cy + ry))
+	points.append(Vector2(xc, cy - ry))
+	return points
+
+
+## Кочерга: деревянная ручка справа, металлический крюк с зубьями слева.
 func _draw_rake(font: Font) -> void:
 	var rp := _rake_pos()
-	_canvas.draw_rect(Rect2(rp.x - 32.0, rp.y - 3.0, 62.0, 6.0), Color(0.55, 0.38, 0.22))
-	_canvas.draw_rect(Rect2(rp.x - 44.0, rp.y - 11.0, 12.0, 22.0), Color(0.42, 0.42, 0.44))
+	var wood := Color(0.55, 0.38, 0.22)
+	var wood_dark := Color(0.38, 0.25, 0.14)
+	var metal := Color(0.56, 0.58, 0.62)
+	var metal_dark := Color(0.34, 0.36, 0.40)
+
+	# Ручка: ровный брус с закруглённым концом и тёмная обойма у металла.
+	_canvas.draw_rect(Rect2(rp.x - 30.0, rp.y - 3.0, 60.0, 6.0), wood)
+	_canvas.draw_circle(Vector2(rp.x + 30.0, rp.y), 3.0, wood)
+	_canvas.draw_line(Vector2(rp.x + 30.0, rp.y - 3.0), Vector2(rp.x + 30.0, rp.y + 3.0), wood_dark, 1.0)
+	_canvas.draw_rect(Rect2(rp.x - 32.0, rp.y - 4.0, 4.0, 8.0), metal_dark)
+
+	# Металлический крюк: горизонтальная планка и три зуба вниз.
+	_canvas.draw_rect(Rect2(rp.x - 46.0, rp.y - 3.0, 16.0, 6.0), metal)
+	_canvas.draw_rect(Rect2(rp.x - 46.0, rp.y - 3.0, 16.0, 6.0), metal_dark, false, 1.0)
+	for tx in [-45.0, -39.0, -33.0]:
+		_canvas.draw_line(Vector2(rp.x + tx, rp.y + 3.0), Vector2(rp.x + tx + 1.0, rp.y + 9.0), metal, 2.0)
 	_canvas.draw_string(font, Vector2(292.0, 16.0), "кочерга",
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
 

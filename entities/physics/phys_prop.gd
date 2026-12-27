@@ -23,8 +23,11 @@ const PHYS_LAYER := 1
 const PHYS_MASK := 1
 
 const BOTTLE_IDS: Array[String] = [
-	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_vinegar",
+	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_kvass_berry",
+	"bottle_kvass_herbal", "vinegar_kvass", "empty_bottle", "bottle_vinegar",
 ]
+## Масштаб мировой бутылки: общий для модели и коллизии.
+const BOTTLE_SCALE := 1.15
 
 ## Палитра — в тон ResourcePickup/KvassModels, чтобы пропы не выбивались.
 const ROPE_COLOR := Color(0.88, 0.82, 0.64)
@@ -42,6 +45,11 @@ const CORK_COLOR := Color(0.72, 0.55, 0.33)
 const KVASS_CLASSIC_GLASS := Color(0.16, 0.30, 0.16)
 const KVASS_OKROSHKA_GLASS := Color(0.52, 0.30, 0.12)
 const VINEGAR_GLASS := Color(0.72, 0.76, 0.66)
+const BERRY_GLASS := Color(0.38, 0.10, 0.18)
+const HERBAL_GLASS := Color(0.24, 0.36, 0.15)
+const EMPTY_GLASS := Color(0.74, 0.78, 0.72)
+const BERRY_LABEL := Color(0.95, 0.83, 0.85)
+const HERBAL_LABEL := Color(0.88, 0.92, 0.70)
 const CLASSIC_LABEL := Color(0.92, 0.86, 0.66)
 const OKROSHKA_LABEL := Color(0.86, 0.90, 0.74)
 const VINEGAR_LABEL := Color(0.90, 0.90, 0.86)
@@ -167,10 +175,11 @@ func _carry_of(player: Node) -> Node:
 # Модели по item_id (статические: их же использует CarryCrate для содержимого)
 # ---------------------------------------------------------------------------
 
-static func build_visual(p_item_id: String) -> Node3D:
+## label_id — этикетка бутылки; пусто — активная из WorldState.
+static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 	var root := Node3D.new()
 	if BOTTLE_IDS.has(p_item_id):
-		_bottle(root, p_item_id)
+		_bottle(root, p_item_id, label_id)
 	elif p_item_id == "rope":
 		_rope(root)
 	elif p_item_id == "pine_wood":
@@ -192,8 +201,8 @@ static func build_visual(p_item_id: String) -> Node3D:
 static func build_shape(p_item_id: String) -> Shape3D:
 	if BOTTLE_IDS.has(p_item_id):
 		var cylinder := CylinderShape3D.new()
-		cylinder.radius = 0.052
-		cylinder.height = 0.30
+		cylinder.radius = 0.052 * BOTTLE_SCALE
+		cylinder.height = 0.30 * BOTTLE_SCALE
 		return cylinder
 	var box := BoxShape3D.new()
 	match p_item_id:
@@ -211,23 +220,40 @@ static func build_shape(p_item_id: String) -> Shape3D:
 
 
 ## Бутылка: тело, плечи, горлышко, этикетка с полосой и пробка.
-## Центр модели — в центре коллизии (низ на y = -0.15).
-static func _bottle(root: Node3D, p_item_id: String) -> void:
+## Центр модели — в центре коллизии (низ на y = -0.15 * BOTTLE_SCALE).
+static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void:
 	var glass := KVASS_CLASSIC_GLASS
 	var label := CLASSIC_LABEL
 	match p_item_id:
 		"bottle_kvass_okroshka":
 			glass = KVASS_OKROSHKA_GLASS
 			label = OKROSHKA_LABEL
-		"bottle_vinegar":
+		"bottle_kvass_berry":
+			glass = BERRY_GLASS
+			label = BERRY_LABEL
+		"bottle_kvass_herbal":
+			glass = HERBAL_GLASS
+			label = HERBAL_LABEL
+		"vinegar_kvass", "bottle_vinegar":
 			glass = VINEGAR_GLASS
 			label = VINEGAR_LABEL
+		"empty_bottle":
+			glass = EMPTY_GLASS
 	_add_cylinder(root, 0.045, 0.22, -0.04, glass, 0.25)
 	_add_cylinder(root, 0.036, 0.04, 0.085, glass, 0.25)
 	_add_cylinder(root, 0.019, 0.09, 0.105, glass, 0.25)
-	_add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
-	_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
-	_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+	# Пустая бутылка: без этикетки и пробки.
+	if p_item_id != "empty_bottle":
+		var label_id := p_label_id if not p_label_id.is_empty() else String(WorldState.active_label_id)
+		var label_part := _add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
+		label_part.material_override = label_material(label_id, label)
+		_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
+		_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+	# Масштабируем детали, а не root: CarryCrate задаёт root.scale сам.
+	for child in root.get_children():
+		var part := child as Node3D
+		part.position *= BOTTLE_SCALE
+		part.scale *= BOTTLE_SCALE
 
 
 ## Моток верёвки: два кольца друг на друге и короткий хвост вбок.
@@ -301,7 +327,7 @@ static func _scrap(root: Node3D) -> void:
 static func _add_cylinder(root: Node3D, radius: float, height: float, y: float,
 		color: Color, roughness: float, metallic: float = 0.0,
 		rotation_deg: Vector3 = Vector3.ZERO,
-		offset: Vector3 = Vector3.ZERO) -> void:
+		offset: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius * 0.96
@@ -315,6 +341,22 @@ static func _add_cylinder(root: Node3D, radius: float, height: float, y: float,
 	instance.material_override = _material(color, roughness, metallic)
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(instance)
+	return instance
+
+
+## Материал этикетки бутылки: PNG из LabelStore, без неё — ровная бумага цвета сорта.
+static func label_material(label_id: String, paper: Color) -> StandardMaterial3D:
+	var texture: ImageTexture = null
+	if not label_id.is_empty():
+		texture = LabelStore.get_texture(label_id)
+	var material: StandardMaterial3D
+	if texture == null:
+		material = _material(paper, 0.9)
+	else:
+		material = _material(Color(1, 1, 1, 1), 0.85)
+		material.albedo_texture = texture
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
 
 
 static func _add_box(root: Node3D, size: Vector3, position: Vector3, color: Color,

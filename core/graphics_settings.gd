@@ -16,12 +16,30 @@ const SKYLINE_FAR := 280.0
 ## visible_instance_count: трава — самый массовый декор долины, и треть пучков
 ## можно убрать без потери картинки. Имя повторено в world/valley/valley_builder.gd.
 const GRASS_FIELD_GROUP := "grass_field"
+## Идентификаторы рендер-метода. Ultra — только для Forward+: SDFGI/SSIL/
+## volumetric на GL Compatibility молча игнорируются, а 4× MSAA и теневой атлас
+## 4096 топят HD-серию (GRAPHICS_PLAN §1.6, §8.4).
+const RENDERER_GL_COMPAT := "gl_compatibility"
+const RENDERER_FORWARD_PLUS := "forward_plus"
+## Порядок пунктов пресета: от самого дешёвого к самому дорогому.
+const PRESET_ORDER: Array[String] = ["low", "medium", "high", "ultra"]
+## Запасной Environment, если файла пресета ещё нет (env_ultra.tres — Фаза 1.8):
+## без неба долина выглядит хуже, чем с чуть более дешёвым небом High.
+const ENV_FALLBACK := "res://world/lighting/env_high.tres"
 const LOW_END_HINTS: Array[String] = [
 	"HD 8",
 	"HD 7",
 	"RADEON HD",
 	"INTEL HD",
 	"UHD",
+]
+## Топовые GPU, которым не стыдно предложить Ultra (только на Forward+).
+const ULTRA_HINTS: Array[String] = [
+	"RTX 40",
+	"RTX 30",
+	"RX 6",
+	"RX 7",
+	"ARC A7",
 ]
 
 ## Ключи пресета:
@@ -43,8 +61,11 @@ const LOW_END_HINTS: Array[String] = [
 ##                            Трава — самый массовый MultiMesh: на «Низких»
 ##                            половина пучков уходит, поле остаётся плотным
 ##                            вблизи и редеет к горизонту, где его съедает туман.
+##   renderer               — "any" | "forward_plus": на каком рендере пресет
+##                            вообще предлагается (get_available_presets).
 const PRESETS := {
 	"low": {
+		"renderer": "any",
 		"environment": "res://world/lighting/env_low.tres",
 		"shadows": false,
 		"shadow_max_distance": 30.0,
@@ -64,6 +85,7 @@ const PRESETS := {
 		"vsync": false,
 	},
 	"medium": {
+		"renderer": "any",
 		"environment": "res://world/lighting/env_medium.tres",
 		"shadows": true,
 		"shadow_max_distance": 70.0,
@@ -83,6 +105,7 @@ const PRESETS := {
 		"vsync": true,
 	},
 	"high": {
+		"renderer": "forward_plus",
 		"environment": "res://world/lighting/env_high.tres",
 		"shadows": true,
 		"shadow_max_distance": 80.0,
@@ -101,6 +124,30 @@ const PRESETS := {
 		"glow": true,
 		"vsync": true,
 	},
+	## Ultra — Forward+ only (GRAPHICS_PLAN §3.5–3.7). Каскады оставлены 2:
+	## 4 каскада придут вместе с _apply_shadow_mode (п. 1.3), текущий
+	## apply_preset умеет только 1/2. env_ultra.tres появится в п. 1.8 —
+	## до тех пор _resolve_environment_path откатывается на env_high.tres.
+	"ultra": {
+		"renderer": "forward_plus",
+		"environment": "res://world/lighting/env_ultra.tres",
+		"shadows": true,
+		"shadow_max_distance": 120.0,
+		"shadow_splits": 2,
+		"shadow_bias": 0.02,
+		"shadow_normal_bias": 1.0,
+		"shadow_size": 4096,
+		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+		"light_angular_distance": 1.0,
+		"msaa_3d": Viewport.MSAA_4X,
+		"msaa_2d": Viewport.MSAA_2X,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
+		"scaling_3d": 1.0,
+		"draw_distance": 280.0,
+		"grass_density": 1.0,
+		"glow": true,
+		"vsync": true,
+	},
 }
 
 var current_preset: String = DEFAULT_PRESET
@@ -115,8 +162,44 @@ func _ready() -> void:
 	_apply_vsync(vsync_enabled)
 
 
+## Идентификатор рендер-метода текущего запуска: "forward_plus" или
+## "gl_compatibility". В headless RenderingServer отдаёт метод из project.godot,
+## поэтому проверка работает и в тестах, и в живой игре.
+func get_renderer_kind() -> String:
+	var method := RenderingServer.get_current_rendering_method()
+	if method.is_empty():
+		method = String(ProjectSettings.get_setting(
+			"rendering/renderer/rendering_method", RENDERER_GL_COMPAT))
+	return RENDERER_FORWARD_PLUS if method == RENDERER_FORWARD_PLUS else RENDERER_GL_COMPAT
+
+
+func is_forward_plus() -> bool:
+	return get_renderer_kind() == RENDERER_FORWARD_PLUS
+
+
+## Пресеты, которые есть смысл показывать игроку на текущем рендере.
+## На GL Compatibility High/Ultra не предлагаются (GRAPHICS_PLAN §1.5, §8.4).
 func get_available_presets() -> Array[String]:
-	return ["low", "medium", "high"]
+	var kind := get_renderer_kind()
+	var out: Array[String] = []
+	for preset_name in PRESET_ORDER:
+		if is_preset_supported_by(preset_name, kind):
+			out.append(preset_name)
+	return out
+
+
+## Пресет есть в таблице и разрешён на текущем рендере.
+func is_preset_available(preset_name: String) -> bool:
+	return is_preset_supported_by(preset_name, get_renderer_kind())
+
+
+func is_preset_supported_by(preset_name: String, renderer_kind: String) -> bool:
+	if not PRESETS.has(preset_name):
+		return false
+	var required := String((PRESETS[preset_name] as Dictionary).get("renderer", "any"))
+	if required == RENDERER_FORWARD_PLUS:
+		return renderer_kind == RENDERER_FORWARD_PLUS
+	return true
 
 
 func get_preset() -> String:
@@ -147,33 +230,59 @@ func detect_preset() -> String:
 func detect_preset_for_adapter(adapter_name: String) -> String:
 	if is_low_end_adapter(adapter_name):
 		return "low"
+	# Ultra — только Forward+: на GL Compatibility его эффекты не работают,
+	# а 4× MSAA и атлас 4096 не для HD-серии. Топовый GPU на GL получает Medium.
+	if is_forward_plus() and is_ultra_adapter(adapter_name):
+		return "ultra"
 	return DEFAULT_PRESET
 
 
+## Топовый GPU (RTX 30/40, RX 6000+, Arc A7xx): только они тянут Ultra.
+## Средний класс (GTX 1050–1660, Iris Xe) остаётся на Medium: High сознательно
+## не включается автоопределением, чтобы поведение осталось совместимым
+## (tests/test_core.gd фиксирует GTX 1650 -> medium).
+func is_ultra_adapter(adapter_name: String) -> bool:
+	var upper := _normalize_adapter(adapter_name)
+	for hint in ULTRA_HINTS:
+		if upper.contains(hint):
+			return true
+	return false
+
+
 func is_low_end_adapter(adapter_name: String) -> bool:
-	var upper := adapter_name.to_upper()
-	# "Radeon(tm) HD Graphics" -> "RADEON HD GRAPHICS", чтобы подсказка "RADEON HD" сработала.
-	for token in ["(TM)", "(R)", "(C)"]:
-		upper = upper.replace(token, "")
-	while upper.contains("  "):
-		upper = upper.replace("  ", " ")
+	var upper := _normalize_adapter(adapter_name)
 	for hint in LOW_END_HINTS:
 		if upper.contains(hint):
 			return true
 	return false
 
 
+## "Radeon(tm) HD Graphics" -> "RADEON HD GRAPHICS", чтобы подсказка
+## "RADEON HD" сработала, и двойные пробелы не ломали сравнение токенов.
+func _normalize_adapter(adapter_name: String) -> String:
+	var upper := adapter_name.to_upper()
+	for token in ["(TM)", "(R)", "(C)"]:
+		upper = upper.replace(token, "")
+	while upper.contains("  "):
+		upper = upper.replace("  ", " ")
+	return upper
+
+
 ## Применяет пресет к сцене: Environment, мягкие тени солнца, сглаживание
 ## (MSAA + FXAA), масштаб 3D, дальность камер.
 func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: DirectionalLight3D = null) -> void:
-	var resolved := preset_name if PRESETS.has(preset_name) else "low"
+	# Пресет, недоступный на текущем рендере (High/Ultra на GL) или неизвестный,
+	# молча понижается до Low: игра обязана запуститься на любой сборке.
+	var resolved := preset_name if is_preset_available(preset_name) else "low"
 	current_preset = resolved
 	var cfg: Dictionary = PRESETS[resolved]
 
 	if world_env != null:
-		var env: Environment = load(String(cfg["environment"])) as Environment
-		if env != null:
-			world_env.environment = env
+		var env_path := _resolve_environment_path(cfg)
+		if not env_path.is_empty():
+			var env: Environment = load(env_path) as Environment
+			if env != null:
+				world_env.environment = env
 
 	if sun != null:
 		sun.shadow_enabled = bool(cfg["shadows"])
@@ -249,6 +358,18 @@ func _apply_camera_distance(draw_distance: float) -> void:
 ## Пресет текущего качества: GraphicsSettings.get_preset() + его таблица.
 func get_preset_config() -> Dictionary:
 	return PRESETS.get(current_preset, PRESETS["low"])
+
+
+## Путь до Environment пресета. Если файла ещё нет (env_ultra.tres появится в
+## п. 1.8) или он не импортирован, откатываемся на env_high: сцена без неба
+## хуже любого запасного варианта.
+func _resolve_environment_path(cfg: Dictionary) -> String:
+	var path := String(cfg.get("environment", ""))
+	if not path.is_empty() and ResourceLoader.exists(path):
+		return path
+	if ResourceLoader.exists(ENV_FALLBACK):
+		return ENV_FALLBACK
+	return ""
 
 
 ## Доля нарисованных пучков травы (группа "grass_field"). visibility_range_end
@@ -335,7 +456,9 @@ func _load_settings() -> void:
 	var stored := ""
 	if loaded:
 		stored = String(cfg.get_value(SETTINGS_SECTION, SETTINGS_KEY, ""))
-	current_preset = stored if PRESETS.has(stored) else detect_preset()
+	# Сохранённый High/Ultra на GL-сборке недоступен — тогда решает автоопределение,
+	# иначе игрок после смены рендера застрял бы с неработающими эффектами.
+	current_preset = stored if is_preset_available(stored) else detect_preset()
 
 	if loaded and cfg.has_section_key(SETTINGS_SECTION, VSYNC_KEY):
 		vsync_enabled = bool(cfg.get_value(SETTINGS_SECTION, VSYNC_KEY))

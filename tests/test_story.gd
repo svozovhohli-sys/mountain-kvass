@@ -86,16 +86,32 @@ func _test_act1() -> void:
 	_check_eq(String(_story.get_act_label()), "Акт I — Первый ковш", "новая игра — Акт I")
 	_story.check_act1_finale()
 	_check(not bool(_world.quest_flags.get("notebook_found", false)), "без условий тетради нет")
+	_check(not bool(_world.quest_flags.get("stepan_sent_for_page", false)),
+		"без условий Степан не шлёт за страницей")
 
 	_world.apply_intent({"action": "add_money", "amount": 10_000})
 	_story.pay_debt(10_000)
-	_check(bool(_world.quest_flags.get("notebook_found", false)), "платёж 10 000 ₽ открывает тетрадь")
+	_check(not bool(_world.quest_flags.get("notebook_found", false)),
+		"платёж 10 000 ₽ сам тетрадь не находит")
+	_check(bool(_world.quest_flags.get("stepan_sent_for_page", false)),
+		"платёж 10 000 ₽ отправляет игрока за страницей")
 
 	_world.reset_new_game()
 	_world.quest_flags["contracts_completed"] = 1
 	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
 	_story.refresh()
-	_check(bool(_world.quest_flags.get("notebook_found", false)), "заказ и станок открывают тетрадь")
+	_check(not bool(_world.quest_flags.get("notebook_found", false)),
+		"заказ и станок не подменяют поиск страницы")
+	_check(bool(_world.quest_flags.get("stepan_sent_for_page", false)),
+		"заказ и станок тоже отправляют за страницей")
+
+	# Страница тетради лежит в мире: только её подбор ставит notebook_found.
+	var page: Node = load("res://world/landmarks/notebook_page.gd").new()
+	root.add_child(page)
+	page.call("interact", null)
+	_check(bool(_world.quest_flags.get("notebook_found", false)),
+		"подбор 3D-страницы ставит notebook_found")
+	page.free()
 
 	var stepan: Node = load("res://entities/npc/stepan_npc.gd").new()
 	_world.quest_flags["stepan_intro_done"] = true
