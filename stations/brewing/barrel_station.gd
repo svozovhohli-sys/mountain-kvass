@@ -13,6 +13,12 @@ extends StationInteractable
 ## `brew_okroshka`, поэтому даёт отдельный полуфабрикат
 ## `fermented_kvass_okroshka`, а не базовый `fermented_kvass`.
 ##
+## Добавка сусла (boiler_station пишет её в batch_quality["additive"]: "berry" /
+## "herbal") на брожении не теряется: бочка складывает её в
+## batch_quality["bottle_additive"] — по этому ключу розлив выбирает сорт бутылки
+## (bottle_kvass_berry / bottle_kvass_herbal). После закладки партии "additive"
+## стирается, чтобы не «окрасить» следующую классическую варку.
+##
 ## Горячее сусло в бочку не льётся: закваска сварится (см. BoilerStation).
 
 const FermentingScript := preload("res://ui/minigames/fermenting_minigame.gd")
@@ -42,6 +48,14 @@ const FERMENT_NAMES := {
 	"under": "недоброд",
 	"optimal": "оптимум",
 	"over": "перекисший",
+}
+
+## Сорта добавок сусла (ключ "additive" от котла) и их человеческие имена для тоста.
+const ADDITIVE_BERRY := "berry"
+const ADDITIVE_HERBAL := "herbal"
+const ADDITIVE_NAMES := {
+	ADDITIVE_BERRY: "ягодная",
+	ADDITIVE_HERBAL: "травяная",
 }
 
 ## Дымок для сот (пасека): [Shift+E] вместо брожения. Мягкий бонус — только
@@ -151,21 +165,27 @@ func ferment(quality: String) -> bool:
 
 	var mode := quality if FERMENT_NAMES.has(quality) else "optimal"
 	var sort := current_sort()
+	# Добавку сусла запоминаем для розлива: бочка варит базовый fermented_kvass,
+	# а сорт бутылки (ягодная / травяная / классическая) выбирается на розливе.
+	var additive := batch_additive()
 	var item := VINEGAR if mode == "over" else _batch_item_for(sort)
 	WorldState.batch_quality["ferment"] = mode
 	# Партия ушла в бочку: котёл снова холодный, сорт — на следующую партию.
 	# Какой сорт разливать, помнит розлив (bottle_sort), а не выбор у бочки.
 	WorldState.batch_quality.erase("wort_temp")
 	WorldState.batch_quality["bottle_sort"] = sort
+	WorldState.batch_quality["bottle_additive"] = additive
+	WorldState.batch_quality.erase("additive")
 	WorldState.batch_quality["sort"] = SORT_CLASSIC
 	WorldState.apply_intent({
 		"action": "set_station",
 		"station_id": station_id,
-		"data": {"state": "done", "payload": {"ferment": mode, "sort": sort}},
+		"data": {"state": "done", "payload": {"ferment": mode, "sort": sort, "additive": additive}},
 	})
 	WorldState.apply_intent({"action": "add_item", "item_id": item, "qty": OUTPUT_QTY})
+	var additive_note := " · %s добавка" % ADDITIVE_NAMES[additive] if additive != "" else ""
 	EventBus.notification.emit(
-		"Брожение (%s): %s (+%d)" % [SORT_NAMES[sort], FERMENT_NAMES[mode], OUTPUT_QTY]
+		"Брожение (%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, FERMENT_NAMES[mode], OUTPUT_QTY]
 	)
 	return true
 
@@ -190,6 +210,13 @@ func is_wort_hot() -> bool:
 
 func _next_sort() -> String:
 	return SORT_OKROSHKA if current_sort() == SORT_CLASSIC else SORT_CLASSIC
+
+
+## Добавка, с которой сварили сусло: "berry" / "herbal" / "" (классика).
+## Пишет котёл (BoilerStation.boil) в batch_quality["additive"].
+func batch_additive() -> String:
+	var additive := String(WorldState.batch_quality.get("additive", ""))
+	return additive if ADDITIVE_NAMES.has(additive) else ""
 
 
 func _batch_item_for(sort: String) -> String:

@@ -61,8 +61,19 @@ const LABEL_ACCENT := Color(0.45, 0.14, 0.12)
 @export var bottle_mass: float = 0.6
 @export var material_mass: float = 1.2
 
+## Метаданные «откуда предмет» (перенос из рук, бросок). В физике не участвуют:
+## это память для будущих систем (квесты, учёт брошенного), а не логика.
+var meta: Dictionary = {}
+
 ## Уже подобрано/убрано — предмет больше не предлагает [E].
 var _collected := false
+
+## Страховка от падения под карту: ниже этого порога предмет «потерян».
+const FALL_LIMIT_Y := -10.0
+## Границы двора: дальше по горизонтали предмет уже вылетел из долины.
+const WORLD_LIMIT_XZ := 120.0
+## Безопасная точка возврата — двор у сарая (та же, где стартуют пропы).
+const SAFE_POINT := Vector3(0.0, 1.5, 4.0)
 
 
 func _ready() -> void:
@@ -72,6 +83,29 @@ func _ready() -> void:
 	collision_mask = PHYS_MASK
 	mass = bottle_mass if is_bottle(item_id) else material_mass
 	_build()
+
+
+func _physics_process(_delta: float) -> void:
+	# Дыра в коллайдере/телепорт/бросок «в бесконечность» не должны терять
+	# предмет навсегда: мягко возвращаем его на двор и гасим скорости.
+	if _collected or _is_in_bounds():
+		return
+	_return_to_safe_point()
+
+
+## Предмет в пределах двора: над порогом падения и не вылетел по x/z.
+func _is_in_bounds() -> bool:
+	return global_position.y >= FALL_LIMIT_Y \
+			and absf(global_position.x) <= WORLD_LIMIT_XZ \
+			and absf(global_position.z) <= WORLD_LIMIT_XZ
+
+
+## Вернуть потерянный предмет на безопасную точку без импульса.
+func _return_to_safe_point() -> void:
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	global_position = SAFE_POINT
+	sleeping = false
 
 
 # ---------------------------------------------------------------------------

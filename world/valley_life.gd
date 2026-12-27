@@ -36,6 +36,10 @@ const DEFAULT_SHOP_LIGHT := Vector3(7.0, 3.2, 57.5)
 const DEFAULT_FIREFLY_ZONE := Vector3(0.0, 0.9, -18.5)
 ## Грядки: тот же вечерний «планктон» светится и над огородом.
 const DEFAULT_GARDEN_FIREFLIES := Vector3(-9.6, 0.9, 0.0)
+## Лампа в доме героя. Координаты сверены с ValleyBuilder._build_house: пол
+## y ≈ 0.02, стены 3 м, HOUSE_HALF_W = 4.0, HOUSE_BACK_Z = -3.5, HOUSE_FRONT_Z
+## = 3.5. Значит точка 2.4 м над полом внутри комнаты, чуть к задней стене.
+const DEFAULT_HOUSE_LIGHT := Vector3(0.0, 2.4, -0.5)
 
 # --- Облака ---
 const CLOUD_COUNT := 7
@@ -48,6 +52,11 @@ const CLOUD_MAX_Z := 85.0
 const CLOUD_MIN_SPEED := 0.35
 const CLOUD_MAX_SPEED := 1.05
 const CLOUD_SEED := 90210
+## Самосвет облаков: днём мягкий тёплый подсвет, чтобы облака не проваливались
+## в серое. Ночью постоянные 0.08 превращались в светящиеся «лампы», поэтому
+## эмиссия гасится пропорционально ночи — до почти нуля в глухую ночь.
+const CLOUD_DAY_EMISSION := 0.08
+const CLOUD_NIGHT_EMISSION := 0.01
 
 # --- Птицы ---
 const BIRD_COUNT := 5
@@ -63,31 +72,60 @@ const BIRD_FLAP_BASE := 0.12
 const BIRD_SEED := 20261226
 
 # --- Светлячки и фонари ---
-## 14 у ручья + 10 у грядок = 24 частицы: живой вечер за цену одного костра.
-const FIREFLY_STREAM_AMOUNT := 14
-const FIREFLY_GARDEN_AMOUNT := 10
+## 8 у ручья + 4 у грядок = 12 частиц: вечер живой, но ночью GPU не тонет
+## (раньше 14 + 10 = 24 частицы просаживали FPS на высоких пресетах).
+const FIREFLY_STREAM_AMOUNT := 8
+const FIREFLY_GARDEN_AMOUNT := 4
 const FIREFLY_RESPONSE := 2.0
 ## Ниже этой яркости эмиттеры выключаются совсем — днём частицы не считаются.
 const FIREFLY_OFF_THRESHOLD := 0.02
 const LAMP_COLOR := Color(1.0, 0.78, 0.45)
-const LAMP_MAX_ENERGY := 1.4
 const LAMP_RANGE := 9.0
 const LAMP_RESPONSE := 4.0
 const LAMP_VISIBLE_ENERGY := 0.01
+## Крыльцо: самый щедрый дворовый фонарь, заливает двор перед домом. В сумерках
+## разгорается чуть раньше остальных (см. PORCH_DUSK_LEAD) — мягкое «включение».
+const PORCH_NIGHT_ENERGY := 2.6
+const PORCH_LIGHT_RANGE := 15.0
+## Множитель ширины сумеречного перехода для крыльца: фонарь зажигается плавнее
+## и чуть раньше, чем светлячки и остальные лампы.
+const PORCH_DUSK_LEAD := 2.0
+## Лавка в конце тропинки: ночью тёплый ориентир, видимый издалека.
+const SHOP_NIGHT_ENERGY := 2.4
+const SHOP_LIGHT_RANGE := 14.0
 ## Фонарь в сарае-мастерской (под лампой из ValleyBuilder._build_shed). Горит и
 ## днём вполсилы: под навесом тень, а верстак и полки должны читаться.
 const SHED_LIGHT_POSITION := Vector3(11.0, 2.1, -12.0)
-const SHED_DAY_ENERGY := 0.35
-const SHED_NIGHT_ENERGY := 1.2
-const SHED_LIGHT_RANGE := 6.0
+const SHED_DAY_ENERGY := 0.65
+const SHED_NIGHT_ENERGY := 1.6
+const SHED_LIGHT_RANGE := 8.0
+## Лампа в доме героя: днём мягкий заполняющий свет, ночью — уютная яркость.
+## Без неё интерьеры на Forward+ (SDFGI + AGX) проваливаются в черноту даже днём.
+const HOUSE_LIGHT_COLOR := Color(1.0, 0.90, 0.74)
+const HOUSE_DAY_ENERGY := 0.75
+const HOUSE_NIGHT_ENERGY := 1.6
+const HOUSE_LIGHT_RANGE := 10.0
+
+# --- Дым из труб ---
+## Дым создают ValleyBuilder и станции (AmbientFx.smoke) и складывают в группу
+## AmbientFx.SMOKE_GROUP. Группу перечитываем раз в секунду: узлы могут появиться
+## позже этого _ready (сцена собирается по шагам), а ходить по дереву каждый кадр
+## ради десятка частиц незачем.
+const SMOKE_REFRESH_INTERVAL := 1.0
+## Порог, после которого пересчёт ночного альбедо дыма считается нужным: сдвиг
+## ночного коэффициента меньше 0.005 глаз не видит, а лишние записи в материал
+## копятся каждый кадр.
+const SMOKE_NIGHT_EPSILON := 0.005
 
 @export var porch_light_position: Vector3 = DEFAULT_PORCH_LIGHT
 @export var shop_light_position: Vector3 = DEFAULT_SHOP_LIGHT
 @export var firefly_zone_position: Vector3 = DEFAULT_FIREFLY_ZONE
 @export var garden_firefly_position: Vector3 = DEFAULT_GARDEN_FIREFLIES
+@export var house_light_position: Vector3 = DEFAULT_HOUSE_LIGHT
 @export_range(0.0, 1.0) var initial_day_time := DEFAULT_DAY_TIME
 
 var _clouds: MultiMeshInstance3D
+var _cloud_material: StandardMaterial3D
 var _birds: MultiMeshInstance3D
 var _stream_fireflies: CPUParticles3D
 var _garden_fireflies: CPUParticles3D
@@ -95,6 +133,7 @@ var _firefly_material: StandardMaterial3D
 var _porch_light: OmniLight3D
 var _shop_light: OmniLight3D
 var _shed_light: OmniLight3D
+var _house_light: OmniLight3D
 
 var _cloud_x: PackedFloat32Array = PackedFloat32Array()
 var _cloud_y: PackedFloat32Array = PackedFloat32Array()
@@ -112,10 +151,20 @@ var _bird_flap_phase: PackedFloat32Array = PackedFloat32Array()
 
 var _clock := 0.0
 var _day_time := DEFAULT_DAY_TIME
+## Нормированная (0..1) ночная яркость фонарей; конкретная энергия лампы —
+## произведение на её NIGHT_ENERGY, поэтому кривая одна на все источники.
 var _lamp_energy := 0.0
 var _lamp_target := 0.0
+## Крыльцо живёт на своей кривой: в сумерках зажигается раньше и плавнее.
+var _porch_energy := 0.0
+var _porch_target := 0.0
 var _firefly_strength := 0.0
 var _firefly_target := 0.0
+## Дым из труб: узлы группы AmbientFx.SMOKE_GROUP и последний переданный им
+## ночной коэффициент (чтобы не писать в материал каждый кадр).
+var _smoke_nodes: Array[CPUParticles3D] = []
+var _smoke_night := -1.0
+var _smoke_refresh_left := 0.0
 
 
 func _ready() -> void:
@@ -128,6 +177,7 @@ func _ready() -> void:
 	# загрузилась вечером, фонари уже горят в первом кадре.
 	set_day_time(initial_day_time)
 	_lamp_energy = _lamp_target
+	_porch_energy = _porch_target
 	_firefly_strength = _firefly_target
 	_apply_visual_state()
 
@@ -138,7 +188,15 @@ func _process(delta: float) -> void:
 	_update_birds(delta)
 
 	_lamp_energy = _ease_toward(_lamp_energy, _lamp_target, LAMP_RESPONSE, delta)
+	_porch_energy = _ease_toward(_porch_energy, _porch_target, LAMP_RESPONSE, delta)
 	_firefly_strength = _ease_toward(_firefly_strength, _firefly_target, FIREFLY_RESPONSE, delta)
+
+	_smoke_refresh_left -= delta
+	if _smoke_refresh_left <= 0.0:
+		_smoke_refresh_left = SMOKE_REFRESH_INTERVAL
+		_refresh_smoke_nodes()
+	_apply_smoke_night()
+
 	_apply_visual_state()
 
 
@@ -151,7 +209,10 @@ func _process(delta: float) -> void:
 func set_day_time(t: float) -> void:
 	_day_time = clampf(t, 0.0, 1.0)
 	var night := _night_factor(_day_time)
-	_lamp_target = night * LAMP_MAX_ENERGY
+	_lamp_target = night
+	# Крыльцо разгорается на более широком сумеречном переходе: тёплый свет
+	# появляется плавно ещё до того, как стемнеет окончательно.
+	_porch_target = _night_factor(_day_time, DUSK_FADE * PORCH_DUSK_LEAD)
 	_firefly_target = night
 
 
@@ -180,9 +241,10 @@ func get_night_factor() -> float:
 # ---------------------------------------------------------------------------
 
 func _build_clouds() -> void:
+	_cloud_material = _make_cloud_material()
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = _cloud_mesh()
+	multimesh.mesh = _cloud_mesh(_cloud_material)
 	multimesh.instance_count = CLOUD_COUNT
 	# Облака плывут через всю долину: AABB с запасом, чтобы движок не пересчитывал
 	# границы при каждом set_instance_transform.
@@ -220,7 +282,7 @@ func _build_clouds() -> void:
 ## Одно облако = 4 сплющенных низкополигональных сферы, слитых в один меш.
 ## Все 7 облаков инстансят его через MultiMesh, поэтому материал и геометрия
 ## существуют в единственном экземпляре.
-func _cloud_mesh() -> ArrayMesh:
+func _cloud_mesh(material: Material) -> ArrayMesh:
 	var lobe := SphereMesh.new()
 	lobe.radius = 1.0
 	lobe.height = 2.0
@@ -242,21 +304,22 @@ func _cloud_mesh() -> ArrayMesh:
 		tool.append_from(lobe, 0, transform)
 
 	var mesh := tool.commit()
-	mesh.surface_set_material(0, _cloud_material())
+	mesh.surface_set_material(0, material)
 	return mesh
 
 
-func _cloud_material() -> StandardMaterial3D:
+func _make_cloud_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.99, 0.97, 0.93)
 	material.roughness = 1.0
 	material.metallic = 0.0
 	material.cull_mode = BaseMaterial3D.CULL_BACK
-	# Мягкий тёплый подсвет: на закате облака не проваливаются в серое, а ночью
-	# остаются едва заметными силуэтами, а не чёрными дырами.
+	# Мягкий тёплый подсвет: на закате облака не проваливаются в серое. Энергию
+	# эмиссии ведёт _apply_visual_state: ночью она падает до CLOUD_NIGHT_EMISSION,
+	# иначе облака на Forward+/Ultra светятся как лампы на тёмном небе.
 	material.emission_enabled = true
 	material.emission = Color(0.98, 0.96, 0.92)
-	material.emission_energy_multiplier = 0.08
+	material.emission_energy_multiplier = CLOUD_DAY_EMISSION
 	material.disable_receive_shadows = true
 	return material
 
@@ -453,7 +516,9 @@ func _make_firefly_material() -> StandardMaterial3D:
 	material.albedo_color = Color(0.95, 1.0, 0.55, 0.0)
 	material.emission_enabled = true
 	material.emission = Color(0.95, 1.0, 0.45)
-	material.emission_energy_multiplier = 2.0
+	# 2.0 пробивало порог glow на Ultra: вокруг каждого светлячка разгорался
+	# кислотно-зелёный ореол. 0.85 оставляет тёплую точку без bloom-пожара.
+	material.emission_energy_multiplier = 0.85
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.disable_receive_shadows = true
 	return material
@@ -477,21 +542,26 @@ func _firefly_ramp() -> Gradient:
 
 func _build_lights() -> void:
 	_porch_light = _make_lamp("PorchLight", porch_light_position)
+	_porch_light.omni_range = PORCH_LIGHT_RANGE
 	_shop_light = _make_lamp("ShopLight", shop_light_position)
+	_shop_light.omni_range = SHOP_LIGHT_RANGE
 	_shed_light = _make_lamp("ShedLight", SHED_LIGHT_POSITION)
 	_shed_light.omni_range = SHED_LIGHT_RANGE
+	_house_light = _make_lamp("HouseLight", house_light_position, HOUSE_LIGHT_COLOR)
+	_house_light.omni_range = HOUSE_LIGHT_RANGE
 
 
-func _make_lamp(node_name: String, at: Vector3) -> OmniLight3D:
+func _make_lamp(node_name: String, at: Vector3, lamp_color: Color = LAMP_COLOR) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	light.name = node_name
 	light.position = at
-	light.light_color = LAMP_COLOR
+	light.light_color = lamp_color
 	light.light_energy = 0.0
 	light.omni_range = LAMP_RANGE
 	light.light_specular = 0.15
-	# Тени от двух точечных источников на HD 8670M не окупаются: свет тёплый и
-	# мягкий, его задача — подкрасить крыльцо и лавку, а не рисовать тени.
+	# Тени от точечных источников на HD 8670M и ночью на GTX 1050 Ti не окупаются:
+	# свет тёплый и мягкий, его задача — подкрасить крыльцо, двор и лавку, а не
+	# рисовать тени. Широкий omni_range даёт «заливку» без теневых проходов.
 	light.shadow_enabled = false
 	light.visible = false
 	add_child(light)
@@ -503,12 +573,13 @@ func _make_lamp(node_name: String, at: Vector3) -> OmniLight3D:
 # ---------------------------------------------------------------------------
 
 ## Мягкий «ночной» коэффициент: 0 внутри дня, 1 в остальное время. За счёт
-## smoothstep на краях переход не рвётся на стыке 0.25 и 0.72.
-func _night_factor(t: float) -> float:
+## smoothstep на краях переход не рвётся на стыке 0.25 и 0.72. fade — ширина
+## сумеречного перехода в долях суток (крыльцо берёт его шире остальных).
+func _night_factor(t: float, fade: float = DUSK_FADE) -> float:
 	if t < DAY_START or t > DAY_END:
 		return 1.0
-	var dawn := smoothstep(DAY_START, DAY_START + DUSK_FADE, t)
-	var dusk := 1.0 - smoothstep(DAY_END - DUSK_FADE, DAY_END, t)
+	var dawn := smoothstep(DAY_START, DAY_START + fade, t)
+	var dusk := 1.0 - smoothstep(DAY_END - fade, DAY_END, t)
 	return 1.0 - minf(dawn, dusk)
 
 
@@ -521,17 +592,59 @@ func _ease_toward(current: float, target: float, response: float, delta: float) 
 	return lerpf(current, target, 1.0 - exp(-response * delta))
 
 
+# ---------------------------------------------------------------------------
+# Дым из труб
+# ---------------------------------------------------------------------------
+
+## Пересобираем список дыма из группы. Дым строят ValleyBuilder и станции, и
+## порядок их _ready относительно нашего не гарантирован, поэтому группу читаем
+## не только в первом кадре, но и раз в SMOKE_REFRESH_INTERVAL секунд.
+func _refresh_smoke_nodes() -> void:
+	_smoke_nodes.clear()
+	var tree := get_tree()
+	if tree == null:
+		return
+	for node in tree.get_nodes_in_group(AmbientFx.SMOKE_GROUP):
+		var particles := node as CPUParticles3D
+		if particles != null:
+			_smoke_nodes.append(particles)
+	# Кэш пересобран — ночной коэффициент надо применить заново, даже если он
+	# не изменился: у новых узлов ещё дневное альбедо.
+	_smoke_night = -1.0
+
+
+## Ночью белый дым из трубы на Forward+/Ultra — гирлянда светящихся шаров.
+## Передаём ночной коэффициент в AmbientFx: тот гасит альбедо до тёмно-серого.
+func _apply_smoke_night() -> void:
+	if _smoke_nodes.is_empty():
+		return
+	var night := _night_factor(_day_time)
+	if absf(night - _smoke_night) < SMOKE_NIGHT_EPSILON:
+		return
+	_smoke_night = night
+	for particles in _smoke_nodes:
+		if is_instance_valid(particles):
+			AmbientFx.set_night_factor(particles, night)
+
+
 func _apply_visual_state() -> void:
+	if _cloud_material != null:
+		_cloud_material.emission_energy_multiplier = lerpf(
+			CLOUD_DAY_EMISSION, CLOUD_NIGHT_EMISSION, _night_factor(_day_time))
 	if _porch_light != null:
-		_porch_light.light_energy = _lamp_energy
-		_porch_light.visible = _lamp_energy > LAMP_VISIBLE_ENERGY
+		var porch := _porch_energy * PORCH_NIGHT_ENERGY
+		_porch_light.light_energy = porch
+		_porch_light.visible = porch > LAMP_VISIBLE_ENERGY
 	if _shop_light != null:
-		_shop_light.light_energy = _lamp_energy
-		_shop_light.visible = _lamp_energy > LAMP_VISIBLE_ENERGY
+		var shop := _lamp_energy * SHOP_NIGHT_ENERGY
+		_shop_light.light_energy = shop
+		_shop_light.visible = shop > LAMP_VISIBLE_ENERGY
 	if _shed_light != null:
-		_shed_light.light_energy = lerpf(SHED_DAY_ENERGY, SHED_NIGHT_ENERGY,
-			_lamp_energy / LAMP_MAX_ENERGY)
+		_shed_light.light_energy = lerpf(SHED_DAY_ENERGY, SHED_NIGHT_ENERGY, _lamp_energy)
 		_shed_light.visible = true
+	if _house_light != null:
+		_house_light.light_energy = lerpf(HOUSE_DAY_ENERGY, HOUSE_NIGHT_ENERGY, _lamp_energy)
+		_house_light.visible = true
 
 	if _firefly_material != null:
 		var color := _firefly_material.albedo_color

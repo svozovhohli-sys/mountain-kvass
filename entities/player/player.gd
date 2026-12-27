@@ -21,6 +21,17 @@ const INTERACT_RANGE := 3.6
 ## Сколько уровней вверх подниматься от коллайдера к InteractableBase.
 const INTERACT_PARENT_DEPTH := 4
 
+# --- Бросок предмета [ПКМ] ---
+## Комфортная сила короткого броска: предмет летит вперёд, а не «плюётся».
+const THROW_MIN_SPEED := 6.0
+## Потолок замаха: дольше THROW_CHARGE_TIME силу не наращиваем — бросок неуправляем.
+const THROW_MAX_SPEED := 14.0
+const THROW_CHARGE_TIME := 0.8
+## Точка вылета перед камерой: предмет не цепляет собственный коллайдер игрока.
+const THROW_ORIGIN_OFFSET := 0.6
+## И чуть ниже уровня глаз — бросок идёт «из рук», а не из лица.
+const THROW_ORIGIN_DROP := 0.15
+
 @onready var head: Node3D = $Head
 @onready var camera: Camera3D = $Head/Camera3D
 @onready var interact_ray: RayCast3D = $Head/Camera3D/InteractRay
@@ -34,6 +45,12 @@ var focus_target: Node = null
 ## enter_vehicle()/exit_vehicle(); Player при этом замирает, прячется и не
 ## крутит камеру — картинку показывает камера машины.
 var driving_vehicle: Node = null
+## Замах ПКМ: держим кнопку — сила растёт (см. THROW_* выше).
+var _throw_charging := false
+## Сколько секунд держим ПКМ (0..THROW_CHARGE_TIME). Сила зависит только от
+## времени, поэтому замах одинаков на любом FPS.
+var _throw_charge := 0.0
+
 ## На каком расстоянии от центра машины [F] сажает за руль.
 const VEHICLE_ENTER_RANGE := 3.8
 const VEHICLE_GROUP := "pickup_truck"
@@ -50,6 +67,16 @@ var _bob_time := 0.0
 var _bob_offset := 0.0
 const BOB_HEIGHT := 0.035
 const BOB_SPEED := 9.5
+## Спринт частит покачивание и шаги одним множителем: ноги и камера в такт.
+const BOB_SPRINT_MULT := 1.35
+## Ниже этой горизонтальной скорости игрок «стоит» — шагов нет (как и качания).
+const STEP_MIN_SPEED := 0.8
+
+# --- Шаги: процедурный звук (entities/player/player_footsteps.gd) ---
+const FootstepsScript := preload("res://entities/player/player_footsteps.gd")
+## Поверхность под ногами для тембра шага. Долина — трава и земля; строка
+## оставлена точкой расширения под будущую разметку дорог.
+const DEFAULT_SURFACE := "grass"
 
 ## Полировка камеры: просадка на приземлении, FOV-кик на спринте, наклон (roll).
 ## Всё мягко и с возвратом — это «вес тела», а не стиль.
@@ -85,6 +112,12 @@ var _sprinting := false
 var _roll := 0.0
 var _turn_impulse := 0.0
 
+## Узел звука шагов. Создаётся программно в _ready(): сцена не меняется.
+var _footsteps: Node3D = null
+## Фаза между шагами в радианах покачивания: шаг — на каждом полупериоде.
+var _step_phase := 0.0
+var _stepping := false
+
 
 func _ready() -> void:
 	add_to_group("player")
@@ -93,6 +126,7 @@ func _ready() -> void:
 		interact_ray.enabled = true
 	if camera != null:
 		_base_fov = camera.fov
+	_build_footsteps()
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -101,7 +135,9 @@ func _physics_process(delta: float) -> void:
 	# За рулём телом управляет машина: Player не падает, не скользит и не
 	# пересчитывает фокус, пока камера показывает поездку.
 	if driving_vehicle != null:
+		_cancel_throw()
 		return
+	_update_throw_charge(delta)
 	var was_on_floor := is_on_floor()
 	# Вертикальная скорость берём до move_and_slide(): он гасит её о пол.
 	var fall_speed := maxf(-velocity.y, 0.0)
@@ -201,6 +237,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		carry.drop_carry()
 		return
+	# [ПКМ]: бросок предмета из рук. Короткое нажатие — ровный бросок,
+	# удержание до THROW_CHARGE_TIME — замах вплоть до THROW_MAX_SPEED.
+	if event.is_action_pressed("throw_item"):
+		if _can_throw():
+			_begin_throw_charge()
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_released("throw_item"):
+		if _throw_charging:
+			_release_throw()
+			get_viewport().set_input_as_handled()
+		return
 	if focus_target == null or not is_instance_valid(focus_target):
 		return
 	if event.is_action_pressed("interact"):
@@ -209,6 +257,55 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("alt_interact"):
 		focus_target.alt_interact(self)
 		get_viewport().set_input_as_handled()
+
+
+# ---------------------------------------------------------------------------
+# Бросок предмета [ПКМ]
+# ---------------------------------------------------------------------------
+
+## Можно ли сейчас бросить: руки заняты, игрок управляет собой и мир не на паузе.
+func _can_throw() -> bool:
+	return not input_locked \
+			and driving_vehicle == null \
+			and not get_tree().paused \
+			and carry != null \
+			and carry.is_carrying()
+
+
+## Начало замаха: сила всегда стартует с THROW_MIN_SPEED.
+func _begin_throw_charge() -> void:
+	_throw_charging = true
+	_throw_charge = 0.0
+
+
+## Сброс замаха без броска (пауза, машина, потеря ноши).
+func _cancel_throw() -> void:
+	_throw_charging = false
+	_throw_charge = 0.0
+
+
+## Замах растёт по времени удержания, а не по кадрам — сила не зависит от FPS.
+func _update_throw_charge(delta: float) -> void:
+	if not _throw_charging:
+		return
+	if not _can_throw():
+		_cancel_throw()
+		return
+	_throw_charge = minf(_throw_charge + delta, THROW_CHARGE_TIME)
+
+
+## Отпускание ПКМ: бросок в направлении взгляда камеры. Короткое нажатие
+## (замах ≈ 0) даёт ровные THROW_MIN_SPEED, полный замах — THROW_MAX_SPEED.
+func _release_throw() -> void:
+	var charge := _throw_charge
+	_cancel_throw()
+	if not _can_throw() or camera == null:
+		return
+	var direction := -camera.global_transform.basis.z.normalized()
+	var origin := camera.global_position + direction * THROW_ORIGIN_OFFSET
+	origin.y -= THROW_ORIGIN_DROP
+	var ratio := clampf(charge / THROW_CHARGE_TIME, 0.0, 1.0)
+	carry.throw_carried(origin, direction, lerpf(THROW_MIN_SPEED, THROW_MAX_SPEED, ratio))
 
 
 ## [F] рядом с машиной: пробуем сесть. true — посадили (событие поглощено).
@@ -258,6 +355,10 @@ func enter_vehicle(vehicle: Node) -> void:
 	collision_mask = 0
 	visible = false
 	velocity = Vector3.ZERO
+	# Пешком больше не идём: такт шагов сбрасываем, чтобы после выхода из машины
+	# не прозвучал «задержавшийся» шаг от старой фазы.
+	_stepping = false
+	_step_phase = 0.0
 	# Пока едем, _physics_process не крутит камеру: выравниваем сразу, иначе
 	# последний наклон «залипнет» до выхода из машины.
 	reset_camera_roll()
@@ -294,6 +395,7 @@ func set_input_locked(locked: bool) -> void:
 	input_locked = locked
 	if locked:
 		focus_target = null
+		_cancel_throw()
 	if DisplayServer.get_name() == "headless":
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if locked else Input.MOUSE_MODE_CAPTURED
@@ -328,13 +430,57 @@ func _find_interactable(from: Node) -> Node:
 
 func _update_head_bob(delta: float, speed: float) -> void:
 	if speed > 0.4 and is_on_floor():
-		_bob_time += delta * BOB_SPEED
+		_bob_time += delta * _bob_rate()
 	else:
 		_bob_time = lerpf(_bob_time, 0.0, clampf(delta * 6.0, 0.0, 1.0))
+	_update_footsteps(delta, speed)
 	var target := sin(_bob_time) * BOB_HEIGHT if is_on_floor() else 0.0
 	_bob_offset = lerpf(_bob_offset, target, clampf(delta * 12.0, 0.0, 1.0))
 	# Просадка при приземлении идёт в ту же ось, но со своим знаком и затуханием.
 	camera.position.y = _bob_offset - _land_dip
+
+
+## Частота покачивания. Спринт частит шаги, и камера идёт с ними в такт —
+## покачивание не «отстаёт» от ног.
+func _bob_rate() -> float:
+	return BOB_SPEED * (BOB_SPRINT_MULT if _sprinting else 1.0)
+
+
+## Шаги привязаны к фазе покачивания: шаг — на каждом полупериоде sin, там,
+## где голова проходит середину хода. Стоит игрок, летит в прыжке, идёт пауза
+## или управление заблокировано — шагов нет. После остановки первый шаг
+## прозвучит сразу, как удар первой стопы.
+func _update_footsteps(delta: float, speed: float) -> void:
+	var moving := is_on_floor() and speed > STEP_MIN_SPEED and not input_locked \
+			and not get_tree().paused
+	if not moving:
+		_stepping = false
+		_step_phase = 0.0
+		return
+	if not _stepping:
+		_stepping = true
+		_play_step()
+		return
+	_step_phase += delta * _bob_rate()
+	if _step_phase >= PI:
+		_step_phase -= PI
+		_play_step()
+
+
+## Один шаг процедурного звука (entities/player/player_footsteps.gd).
+## Узел создаётся в _ready(); в headless он спит и step() ничего не делает.
+func _play_step() -> void:
+	if _footsteps == null:
+		return
+	_footsteps.call("step", _sprinting, DEFAULT_SURFACE)
+
+
+func _build_footsteps() -> void:
+	_footsteps = FootstepsScript.new()
+	_footsteps.name = "Footsteps"
+	# Узел у ног (пол игрока — его origin), а не у камеры: шаг идёт от тела.
+	_footsteps.position = Vector3(0.0, 0.1, 0.0)
+	add_child(_footsteps)
 
 
 ## Мягкое проседание камеры в момент касания земли.

@@ -1,4 +1,4 @@
-﻿class_name ShopUi
+class_name ShopUi
 extends MinigameBase
 ## Лавка у дороги: маркетплейс материалов, продажа бутылок, торг, выплата долга.
 ##
@@ -27,11 +27,19 @@ extends MinigameBase
 ##   - настои: классическая бутылка + ягоды/травы превращаются в ягодный или
 ##     травяной сорт прямо в лавке (рецепты лежат в data/recipes/, но кнопка
 ##     «Настоять» не требует бочки — попробовать новый вкус можно сразу).
+##
+## Пикап у лавки: отдельной кнопки «Продать груз из кузова» больше нет. Если
+## пикап припаркован у прилавка (SHOP_POINT, радиус TRUCK_SHOP_REACH), его кузов
+## считается частью доступного товара: карточки показывают «у вас» вместе с
+## кузовом, а списание идёт сначала из кузова, потом из инвентаря (без дублей и
+## потерь). Опт +10% за ≥6 бутылок остаётся у рейса [R] у прилавка
+## (PickupTruck.deliver_to_shop) — там же, где он был, и отдельной плашки не требует.
 
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
 ## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
+## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
 const SHOP_POINT := Vector3(55.0, 0.0, 54.5)
 const TRUCK_SHOP_REACH := 8.0
@@ -99,10 +107,36 @@ const SELL_ACCENT := Color(0.46, 0.72, 0.5)
 const MARKET_ACCENT := Color(0.78, 0.66, 0.36)
 const DISABLED_ACCENT := Color(0.36, 0.36, 0.38)
 
+## Базовая вёрстка окна (1280×720). Числа живут здесь, а не в `_build_ui`, чтобы
+## `_apply_ui_scale` пересчитывал всё окно под физический размер монитора:
+## на маленьком/узком экране панель ужимается и не обрезается скроллом.
+const PANEL_WIDTH := 860.0
+const PANEL_MARGIN_X := 20
+const PANEL_MARGIN_Y := 16
+const BOX_SEPARATION := 8
+const CARD_SEPARATION := 8
+const CARD_PAD_X := 10.0
+const CARD_PAD_Y := 8.0
+const TITLE_FONT_SIZE := 20
+const MONEY_FONT_SIZE := 14
+const SECTION_FONT_SIZE := 15
+const HINT_FONT_SIZE := 11
+const STATUS_FONT_SIZE := 12
+const ICON_DEFAULT_PX := 56
+const SCROLL_MIN_HEIGHT := 400.0
+## Сколько места кроме скролла занимают заголовки, статус и кнопка «Закрыть».
+const NON_SCROLL_HEIGHT := 200.0
+
 ## kind -> ImageTexture. Иконки процедурные, поэтому кэш статический:
 ## карточки пересобираются на каждую покупку, а картинки — один раз.
 static var _icon_cache: Dictionary = {}
 
+var _panel: PanelContainer
+var _margin: MarginContainer
+var _vbox: VBoxContainer
+var _content: VBoxContainer
+var _scroll: ScrollContainer
+var _title_label: Label
 var _money_label: Label
 var _sell_flow: HFlowContainer
 var _sell_hint_label: Label
@@ -112,7 +146,6 @@ var _infusion_flow: HFlowContainer
 var _equipment_flow: HFlowContainer
 var _market_grid: GridContainer
 var _status_label: Label
-var _truck_sell_button: Button = null
 var _haggle: MinigameBase = null
 ## Индекс текущего покупателя в CLIENTS; меняется после каждой сделки торга.
 var _client_index := 0
@@ -310,7 +343,7 @@ func sell_forest(item_id: String, qty: int = 1) -> int:
 	if price <= 0:
 		_set_status("Лавка такое не берёт")
 		return 0
-	var have := WorldState.get_item_count(item_id)
+	var have := _have(item_id)
 	var amount := have if qty <= 0 else mini(qty, have)
 	if amount <= 0:
 		_set_status("Нечего продавать: %s" % _item_name(item_id))
@@ -353,13 +386,14 @@ func infuse(kind: String) -> bool:
 
 
 ## Публичная проверка для UI и тестов: есть ли всё для настоя.
+## Кузов стоящего у лавки пикапа — тоже источник: лавка его «подхватывает».
 func can_infuse(kind: String) -> bool:
 	if not INFUSIONS.has(kind):
 		return false
 	var data: Dictionary = INFUSIONS[kind]
 	return (
-		WorldState.get_item_count(BOTTLE) > 0
-		and WorldState.get_item_count(String(data["ingredient"])) > 0
+		_have(BOTTLE) > 0
+		and _have(String(data["ingredient"])) > 0
 	)
 
 
@@ -420,45 +454,79 @@ func pay_debt(amount: int) -> void:
 	_rebuild()
 
 
-## Продажа груза из кузова пикапа, если он у лавки. Возвращает true при успешной сдаче.
-func sell_truck_cargo() -> bool:
-	if _haggle != null:
-		return false
+## Единственный пикап долины (группа PickupTruck.TRUCK_GROUP); null — машины нет.
+func _find_truck() -> Node:
+	var tree := get_tree()
+	if tree == null:
+		return null
+	return tree.get_first_node_in_group(TRUCK_GROUP)
+
+
+## Пикап, стоящий у прилавка (плоская дистанция ≤ TRUCK_SHOP_REACH).
+## Пока он здесь, лавка автоматически «подхватывает» его кузов.
+func _shop_truck() -> Node:
 	var truck := _find_truck()
 	if truck == null or not _truck_at_shop(truck):
-		_set_status("Подгоните пикап к лавке")
-		_rebuild()
-		return false
-	var report: Dictionary = truck.call("deliver_to_shop")
-	if bool(report.get("ok", false)):
-		_set_status("Сдано из кузова: %d шт. на %d ₽" % [int(report.get("units", 0)), int(report.get("total", 0))])
-	_rebuild()
-	return bool(report.get("ok", false))
-
-
-func _find_truck() -> Node:
-	return get_tree().get_first_node_in_group(TRUCK_GROUP)
+		return null
+	return truck
 
 
 func _truck_at_shop(truck: Node) -> bool:
 	var node := truck as Node3D
 	if node == null:
 		return false
-	var flat_pos := Vector3(node.global_position.x, 0.0, node.global_position.z)
-	var flat_shop := Vector3(SHOP_POINT.x, 0.0, SHOP_POINT.z)
-	return flat_pos.distance_to(flat_shop) <= TRUCK_SHOP_REACH
+	var here := Vector2(node.global_position.x, node.global_position.z)
+	var shop := Vector2(SHOP_POINT.x, SHOP_POINT.z)
+	return here.distance_to(shop) <= TRUCK_SHOP_REACH
 
 
-func _refresh_truck_sell_button() -> void:
-	if _truck_sell_button == null:
+## Сколько единиц item_id лежит в кузове стоящего у лавки пикапа.
+func _truck_count(item_id: String) -> int:
+	var truck := _shop_truck()
+	if truck == null:
+		return 0
+	return int(truck.call("count_of", item_id))
+
+
+## Доступный товар: инвентарь игрока + кузов пикапа у лавки. Это число видят
+## карточки («у вас: N») и по нему считается, что вообще можно продать.
+func _have(item_id: String) -> int:
+	return WorldState.get_item_count(item_id) + _truck_count(item_id)
+
+
+## Взять до qty единиц из кузова. Возвращает, сколько реально взято.
+func _take_from_truck(item_id: String, qty: int) -> int:
+	var truck := _shop_truck()
+	if truck == null or qty <= 0:
+		return 0
+	var cargo: Array = truck.get("items")
+	var removed := 0
+	for index in range(cargo.size() - 1, -1, -1):
+		if removed >= qty:
+			break
+		if String(cargo[index]) == item_id:
+			cargo.remove_at(index)
+			removed += 1
+	if removed > 0:
+		_sync_truck_cargo(truck)
+	return removed
+
+
+## Вернуть в кузов то, что не удалось списать из инвентаря (откат _consume).
+func _return_to_truck(item_id: String, qty: int) -> void:
+	var truck := _shop_truck()
+	if truck == null or qty <= 0:
 		return
-	var truck := _find_truck()
-	var count := 0
-	if truck != null and _truck_at_shop(truck):
-		count = int(truck.call("sellable_count"))
-	_truck_sell_button.visible = count > 0
-	_truck_sell_button.text = "Продать груз из кузова (%d шт.)" % count
-	_truck_sell_button.disabled = _haggle != null
+	var cargo: Array = truck.get("items")
+	for _i in qty:
+		cargo.append(item_id)
+	_sync_truck_cargo(truck)
+
+
+## Кузов изменился со стороны лавки — пересобрать визуал груза и Label3D-счётчик.
+func _sync_truck_cargo(truck: Node) -> void:
+	if truck != null and is_instance_valid(truck) and truck.has_method("_refresh_cargo"):
+		truck.call("_refresh_cargo")
 
 
 ## Публичная: сдать заказ долины (деньги, списание товара и флаги — в ValleyContracts).
@@ -489,7 +557,7 @@ func deliver_contract(contract_id: String) -> bool:
 func start_haggle(item_id: String, base_price: int, speed := HaggleScript.DEFAULT_SPEED) -> void:
 	if _haggle != null:
 		return
-	if WorldState.get_item_count(item_id) <= 0:
+	if _have(item_id) <= 0:
 		_set_status("Продавать нечего — сначала разлейте квас")
 		_rebuild()
 		return
@@ -586,11 +654,24 @@ func _mark_first_sale() -> void:
 	EventBus.notification.emit("Первая бутылка продана! Степан ждёт.")
 
 
+## Списание товара в счёт продажи/настоя: сначала из кузова пикапа у лавки,
+## потом из инвентаря. Если инвентарь не смог отдать остаток, взятое из кузова
+## возвращается обратно — предметы не теряются и не удваиваются.
 func _consume(item_id: String, qty: int) -> bool:
+	if qty <= 0:
+		return true
+	var from_truck := _take_from_truck(item_id, qty)
+	var rest := qty - from_truck
+	if rest <= 0:
+		return true
 	var result: Dictionary = WorldState.apply_intent({
-		"action": "consume_item", "item_id": item_id, "qty": qty,
+		"action": "consume_item", "item_id": item_id, "qty": rest,
 	})
-	return bool(result.get("ok", false))
+	if bool(result.get("ok", false)):
+		return true
+	if from_truck > 0:
+		_return_to_truck(item_id, from_truck)
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -613,49 +694,48 @@ func _build_ui() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(860, 0)
 	center.add_child(panel)
+	_panel = panel
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_bottom", 16)
+	margin.add_theme_constant_override("margin_left", PANEL_MARGIN_X)
+	margin.add_theme_constant_override("margin_top", PANEL_MARGIN_Y)
+	margin.add_theme_constant_override("margin_right", PANEL_MARGIN_X)
+	margin.add_theme_constant_override("margin_bottom", PANEL_MARGIN_Y)
 	panel.add_child(margin)
+	_margin = margin
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", BOX_SEPARATION)
 	margin.add_child(box)
+	_vbox = box
 
-	var title := Label.new()
-	title.text = "Лавка у дороги"
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.74))
-	box.add_child(title)
+	_title_label = _make_label("Лавка у дороги", TITLE_FONT_SIZE, Color(1.0, 0.92, 0.74))
+	box.add_child(_title_label)
 
-	_money_label = Label.new()
-	_money_label.add_theme_font_size_override("font_size", 14)
+	_money_label = _make_label("", MONEY_FONT_SIZE, Color(0.92, 0.93, 0.86))
 	box.add_child(_money_label)
 
 	# Высокий диалог не влезает в 720p — содержимое живёт в скролле.
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.custom_minimum_size = Vector2(0, SCROLL_MIN_HEIGHT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
+	_scroll = scroll
 
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 8)
+	content.add_theme_constant_override("separation", BOX_SEPARATION)
 	scroll.add_child(content)
+	_content = content
 
 	_add_section(content, "Продажа кваса")
 
 	# Подсказка динамическая: зависит от того, куплена ли касса самообслуживания.
-	_sell_hint_label = _make_label("", 11, Color(0.7, 0.73, 0.67), true)
+	_sell_hint_label = _make_label("", HINT_FONT_SIZE, Color(0.7, 0.73, 0.67), true)
 	content.add_child(_sell_hint_label)
 
-	_sell_flow = HFlowContainer.new()
-	_sell_flow.add_theme_constant_override("h_separation", 8)
-	_sell_flow.add_theme_constant_override("v_separation", 8)
+	_sell_flow = _make_flow()
 	content.add_child(_sell_flow)
 
 	_orders_title = _add_section(
@@ -664,9 +744,7 @@ func _build_ui() -> void:
 		"Соседи просят квас и лесные дары к сроку: за срочность платят на 35–50% больше."
 	)
 
-	_contracts_flow = HFlowContainer.new()
-	_contracts_flow.add_theme_constant_override("h_separation", 8)
-	_contracts_flow.add_theme_constant_override("v_separation", 8)
+	_contracts_flow = _make_flow()
 	content.add_child(_contracts_flow)
 
 	_add_section(
@@ -675,21 +753,20 @@ func _build_ui() -> void:
 		"Ягоды, грибы и травы лавка берёт поштучно: поход в лес окупается."
 	)
 
-	_forest_flow = HFlowContainer.new()
-	_forest_flow.add_theme_constant_override("h_separation", 8)
-	_forest_flow.add_theme_constant_override("v_separation", 8)
+	_forest_flow = _make_flow()
 	content.add_child(_forest_flow)
 
+	# Без спойлеров: какие именно станки есть на верстаке, игрок узнаёт по чертежам.
 	_add_section(
 		content,
 		"Маркетплейс материалов",
-		"Всё для станков на верстаке: мешалка, хлеборезка, розлив, тележка, штамп."
+		"Материалы, ткань и верёвка для станков на верстаке — с доставкой к лавке."
 	)
 
 	_market_grid = GridContainer.new()
 	_market_grid.columns = 2
-	_market_grid.add_theme_constant_override("h_separation", 8)
-	_market_grid.add_theme_constant_override("v_separation", 8)
+	_market_grid.add_theme_constant_override("h_separation", CARD_SEPARATION)
+	_market_grid.add_theme_constant_override("v_separation", CARD_SEPARATION)
 	content.add_child(_market_grid)
 
 	_add_section(
@@ -698,69 +775,51 @@ func _build_ui() -> void:
 		"Классическая бутылка + ягоды или травы — новый сорт без бочки."
 	)
 
-	_infusion_flow = HFlowContainer.new()
-	_infusion_flow.add_theme_constant_override("h_separation", 8)
-	_infusion_flow.add_theme_constant_override("v_separation", 8)
+	_infusion_flow = _make_flow()
 	content.add_child(_infusion_flow)
 
 	_add_section(content, "Оборудование лавки", "Разовая покупка: меняет правила продажи кваса.")
 
-	_equipment_flow = HFlowContainer.new()
-	_equipment_flow.add_theme_constant_override("h_separation", 8)
-	_equipment_flow.add_theme_constant_override("v_separation", 8)
+	_equipment_flow = _make_flow()
 	content.add_child(_equipment_flow)
-
-	_add_section(content, "Пикап у лавки", "Груз из кузова продаётся здесь же, если пикап рядом.")
-	_truck_sell_button = Button.new()
-	_truck_sell_button.custom_minimum_size = Vector2(300, 30)
-	_truck_sell_button.pressed.connect(sell_truck_cargo)
-	content.add_child(_truck_sell_button)
 
 	_add_section(content, "Долг кредитору", "Платить можно частями.")
 
 	var debt_row := HBoxContainer.new()
-	debt_row.add_theme_constant_override("separation", 8)
+	debt_row.add_theme_constant_override("separation", CARD_SEPARATION)
 	content.add_child(debt_row)
 
-	var pay_100 := Button.new()
-	pay_100.text = "Погасить 100 ₽"
-	pay_100.custom_minimum_size = Vector2(170, 30)
+	var pay_100 := _make_button("Погасить 100 ₽", Vector2(170, 30))
 	pay_100.pressed.connect(pay_debt.bind(100))
 	debt_row.add_child(pay_100)
 
-	var pay_all := Button.new()
-	pay_all.text = "Погасить всё, что можно"
-	pay_all.custom_minimum_size = Vector2(230, 30)
+	var pay_all := _make_button("Погасить всё, что можно", Vector2(230, 30))
 	pay_all.pressed.connect(pay_debt.bind(0))
 	debt_row.add_child(pay_all)
 
-	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 12)
-	_status_label.add_theme_color_override("font_color", Color(0.82, 0.88, 0.74))
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label = _make_label("", STATUS_FONT_SIZE, Color(0.82, 0.88, 0.74), true)
 	box.add_child(_status_label)
 
-	var close_button := Button.new()
-	close_button.text = "Закрыть (Esc)"
-	close_button.custom_minimum_size = Vector2(0, 34)
+	var close_button := _make_button("Закрыть (Esc)", Vector2(0, 34))
 	close_button.pressed.connect(cancel)
 	box.add_child(close_button)
 
 
+## HFlowContainer с базовыми отступами (масштабируются в `_apply_ui_scale`).
+func _make_flow() -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", CARD_SEPARATION)
+	flow.add_theme_constant_override("v_separation", CARD_SEPARATION)
+	return flow
+
+
 ## Заголовок секции; возвращает Label заголовка, чтобы менять подпись на лету.
 func _add_section(parent: Node, text: String, hint: String = "") -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 15)
-	label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.68))
+	var label := _make_label(text, SECTION_FONT_SIZE, Color(1.0, 0.9, 0.68))
 	parent.add_child(label)
 	if hint.is_empty():
 		return label
-	var note := Label.new()
-	note.text = hint
-	note.add_theme_font_size_override("font_size", 11)
-	note.add_theme_color_override("font_color", Color(0.7, 0.73, 0.67))
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var note := _make_label(hint, HINT_FONT_SIZE, Color(0.7, 0.73, 0.67), true)
 	parent.add_child(note)
 	return label
 
@@ -776,8 +835,8 @@ func _rebuild() -> void:
 	_clear_children(_equipment_flow)
 
 	_money_label.text = "В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
-	_refresh_truck_sell_button()
 
+	var truck_near := _shop_truck() != null
 	if _sell_hint_label != null:
 		if has_self_checkout():
 			_sell_hint_label.text = "Касса самообслуживания работает: продажа в один клик, торг — по желанию (+25%)."
@@ -786,13 +845,15 @@ func _rebuild() -> void:
 				"Пока нет кассы самообслуживания, квас принимают только через торг:"
 				+ " зелёная зона +25%, красная — минус 15%."
 			)
+		if truck_near:
+			_sell_hint_label.text += "\nПикап стоит у прилавка: груз из кузова учтён в наличии и продаётся первым."
 
 	_add_sell_card(
 		"bottle",
 		"Бутылка кваса — классика",
 		"Ржаной сорт. Этикетка — косметика, на цену не влияет.",
 		bottle_price(),
-		WorldState.get_item_count(BOTTLE),
+		_have(BOTTLE),
 		sell_bottle_pressed,
 		sell_bottle_haggled
 	)
@@ -801,7 +862,7 @@ func _rebuild() -> void:
 		"Бутылка кваса — окрошечный",
 		"Летний сорт, лавка берёт дороже.",
 		okroshka_price(),
-		WorldState.get_item_count(OKROSHKA_BOTTLE),
+		_have(OKROSHKA_BOTTLE),
 		sell_okroshka_pressed,
 		sell_okroshka_haggled
 	)
@@ -810,7 +871,7 @@ func _rebuild() -> void:
 		"Бутылка кваса — ягодный",
 		"Настой на лесных ягодах: рубиновый, с кислинкой.",
 		berry_price(),
-		WorldState.get_item_count(BERRY_BOTTLE),
+		_have(BERRY_BOTTLE),
 		sell_berry_pressed,
 		sell_berry_haggled
 	)
@@ -819,7 +880,7 @@ func _rebuild() -> void:
 		"Бутылка кваса — травяной",
 		"Настой на диких травах: лёгкий, луговой.",
 		herbal_price(),
-		WorldState.get_item_count(HERBAL_BOTTLE),
+		_have(HERBAL_BOTTLE),
 		sell_herbal_pressed,
 		sell_herbal_haggled
 	)
@@ -828,7 +889,7 @@ func _rebuild() -> void:
 		"Уксусный квас",
 		"Перекис — не беда: лавка берёт и такой.",
 		VINEGAR_PRICE,
-		WorldState.get_item_count(VINEGAR),
+		_have(VINEGAR),
 		sell_vinegar,
 		Callable()
 	)
@@ -845,6 +906,8 @@ func _rebuild() -> void:
 		_add_infusion_card(String(kind))
 
 	_add_self_checkout_card()
+	# Карточки только что пересобраны: применяем к новым узлам текущий масштаб.
+	_apply_ui_scale(ui_scale)
 
 
 func _add_sell_card(
@@ -885,22 +948,17 @@ func _add_sell_card(
 	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(buttons)
 
-	var sell := Button.new()
-	sell.custom_minimum_size = Vector2(126, 28)
+	var sell := _make_button("Продать", Vector2(126, 28))
 	sell.disabled = have <= 0
 	# Без кассы самообслуживания мгновенной продажи нет: та же кнопка ведёт в торг.
 	if has_self_checkout() or not haggle_action.is_valid():
-		sell.text = "Продать"
 		sell.pressed.connect(sell_action)
 	else:
-		sell.text = "Продать"
 		sell.pressed.connect(haggle_action)
 	buttons.add_child(sell)
 
 	if haggle_action.is_valid() and has_self_checkout():
-		var haggle := Button.new()
-		haggle.text = "Поторговаться!"
-		haggle.custom_minimum_size = Vector2(126, 28)
+		var haggle := _make_button("Поторговаться!", Vector2(126, 28))
 		haggle.disabled = have <= 0
 		haggle.pressed.connect(haggle_action)
 		buttons.add_child(haggle)
@@ -967,9 +1025,7 @@ func _add_contract_card(contract: Dictionary) -> void:
 		Color(0.86, 0.8, 0.52)
 	))
 
-	var deliver := Button.new()
-	deliver.text = "Сдать заказ"
-	deliver.custom_minimum_size = Vector2(120, 30)
+	var deliver := _make_button("Сдать заказ", Vector2(120, 30))
 	deliver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	deliver.disabled = not ready
 	deliver.pressed.connect(deliver_contract.bind(String(contract.get("id", ""))))
@@ -982,7 +1038,7 @@ func _add_contract_card(contract: Dictionary) -> void:
 func _add_forest_card(good: Dictionary) -> void:
 	var item_id := String(good["item_id"])
 	var price := int(good["price"])
-	var have := WorldState.get_item_count(item_id)
+	var have := _have(item_id)
 	var card := _make_card(MARKET_ACCENT if have > 0 else DISABLED_ACCENT)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -1004,16 +1060,12 @@ func _add_forest_card(good: Dictionary) -> void:
 	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(buttons)
 
-	var sell_one := Button.new()
-	sell_one.text = "Продать 1"
-	sell_one.custom_minimum_size = Vector2(126, 28)
+	var sell_one := _make_button("Продать 1", Vector2(126, 28))
 	sell_one.disabled = have <= 0
 	sell_one.pressed.connect(sell_forest.bind(item_id, 1))
 	buttons.add_child(sell_one)
 
-	var sell_all := Button.new()
-	sell_all.text = "Продать все (%d)" % have
-	sell_all.custom_minimum_size = Vector2(126, 28)
+	var sell_all := _make_button("Продать все (%d)" % have, Vector2(126, 28))
 	sell_all.disabled = have <= 0
 	sell_all.pressed.connect(sell_forest.bind(item_id, 0))
 	buttons.add_child(sell_all)
@@ -1047,17 +1099,15 @@ func _add_infusion_card(kind: String) -> void:
 	))
 	info.add_child(_make_label(
 		"у вас: квас %d · %s %d" % [
-			WorldState.get_item_count(BOTTLE),
+			_have(BOTTLE),
 			_item_name(ingredient),
-			WorldState.get_item_count(ingredient),
+			_have(ingredient),
 		],
 		12,
 		Color(0.88, 0.92, 0.66)
 	))
 
-	var brew := Button.new()
-	brew.text = "Настоять"
-	brew.custom_minimum_size = Vector2(96, 30)
+	var brew := _make_button("Настоять", Vector2(96, 30))
 	brew.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	brew.disabled = not ready
 	brew.pressed.connect(infuse.bind(kind))
@@ -1100,9 +1150,7 @@ func _add_self_checkout_card() -> void:
 	else:
 		info.add_child(_make_label("%d ₽ · пока не куплено" % price, 12, Color(0.88, 0.92, 0.66)))
 
-	var buy := Button.new()
-	buy.text = "Куплено" if owned else "Купить"
-	buy.custom_minimum_size = Vector2(96, 30)
+	var buy := _make_button("Куплено" if owned else "Купить", Vector2(96, 30))
 	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	buy.disabled = owned or not affordable
 	buy.pressed.connect(buy_self_checkout)
@@ -1149,25 +1197,35 @@ func _add_market_card(good: Dictionary) -> void:
 
 func _make_card(accent: Color) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(CARD_MIN_WIDTH, 0)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var style := StyleBoxFlat.new()
-	style.bg_color = CARD_BG
-	style.border_color = accent
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(10)
-	style.content_margin_left = 10.0
-	style.content_margin_right = 10.0
-	style.content_margin_top = 8.0
-	style.content_margin_bottom = 8.0
-	card.add_theme_stylebox_override("panel", style)
+	card.set_meta("accent", accent)
+	_style_card(card, accent)
 	return card
 
 
-func _make_icon(kind: String, px: int = 56) -> TextureRect:
+## Оформление карточки. Вынесено из `_make_card`, потому что масштаб окна может
+## смениться, пока лавка открыта: `_apply_ui_scale` перекрашивает и пересчитывает
+## ширину/отступы уже существующих карточек.
+func _style_card(card: PanelContainer, accent: Color) -> void:
+	card.set_meta("accent", accent)
+	card.custom_minimum_size = Vector2(_card_width(), 0.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = CARD_BG
+	style.border_color = accent
+	style.set_border_width_all(maxi(1, _scaled_int(2.0)))
+	style.set_corner_radius_all(_scaled_int(10.0))
+	style.content_margin_left = _scaled(CARD_PAD_X)
+	style.content_margin_right = _scaled(CARD_PAD_X)
+	style.content_margin_top = _scaled(CARD_PAD_Y)
+	style.content_margin_bottom = _scaled(CARD_PAD_Y)
+	card.add_theme_stylebox_override("panel", style)
+
+
+func _make_icon(kind: String, px: int = ICON_DEFAULT_PX) -> TextureRect:
 	var rect := TextureRect.new()
 	rect.texture = item_icon(kind)
-	rect.custom_minimum_size = Vector2(px, px)
+	rect.set_meta("base_size", Vector2(px, px))
+	rect.custom_minimum_size = Vector2(px, px) * ui_scale
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1178,11 +1236,28 @@ func _make_icon(kind: String, px: int = 56) -> TextureRect:
 func _make_label(text: String, size: int, color: Color, wrap: bool = false) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", size)
+	label.set_meta("base_font_size", size)
+	label.add_theme_font_size_override("font_size", _scaled_int(size))
 	label.add_theme_color_override("font_color", color)
 	if wrap:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
+
+
+## Кнопка с базовым размером в метаданных: `_apply_ui_scale` пересчитает её
+## под текущий ui_scale, поэтому окно не разъезжается на больших разрешениях.
+func _make_button(text: String, min_size: Vector2) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.set_meta("base_size", min_size)
+	_scale_button(button)
+	return button
+
+
+func _scale_button(button: Button) -> void:
+	if button == null or not button.has_meta("base_size"):
+		return
+	button.custom_minimum_size = (button.get_meta("base_size") as Vector2) * ui_scale
 
 
 func _item_name(item_id: String) -> String:
@@ -1190,21 +1265,111 @@ func _item_name(item_id: String) -> String:
 	return String(item.display_name) if item != null else item_id
 
 
-## Для какой автоматизации пригодится материал: имена станков из MachineData.
+## Для какой автоматизации пригодится материал: имена станков из MachineData,
+## но ТОЛЬКО уже известных игроку — открытый чертёж или собранный станок.
+## Незнакомые станки не подсвечиваются: иначе лавка спойлерит список станков
+## раньше, чем игрок найдёт их чертежи. Пока не известен ни один — нейтральная
+## подпись; если материал вообще не нужен станкам — «Расходник».
 func _used_by_text(item_id: String) -> String:
 	var names: Array[String] = []
+	var used_anywhere := false
+	var known: Array = WorldState.blueprints_known
+	var built: Array = WorldState.machines_built
 	if Registry != null:
 		for blueprint in Registry.get_all_blueprints():
 			var required: Dictionary = blueprint.required_resources
 			if not required.has(item_id):
 				continue
-			var machine: MachineData = Registry.get_machine(String(blueprint.machine_id))
+			used_anywhere = true
+			var machine_id := String(blueprint.machine_id)
+			if not (known.has(machine_id) or built.has(machine_id)):
+				continue
+			var machine: MachineData = Registry.get_machine(machine_id)
 			var name := String(machine.display_name) if machine != null else String(blueprint.display_name)
 			if not names.has(name):
 				names.append(name)
 	if names.is_empty():
-		return "Расходник"
+		return "Материал для станков" if used_anywhere else "Расходник"
 	return "Нужно на: " + ", ".join(names)
+
+
+# ---------------------------------------------------------------------------
+# Масштаб окна (MinigameBase._apply_ui_scale)
+# ---------------------------------------------------------------------------
+
+## Размер, доступный оверлею в логических координатах. Якоря FULL_RECT дают его
+## же; в первом кадре size ещё нулевой — тогда опираемся на rect вьюпорта.
+func _available_size() -> Vector2:
+	var rect := get_viewport_rect().size
+	if rect.x > 0.0 and rect.y > 0.0:
+		return rect
+	return UI_BASE_SIZE
+
+
+## Ширина панели: базовая 860 × масштаб, но не шире окна — иначе на маленьком
+## или узком разрешении окно лавки обрезалось бы по краям.
+func _panel_width() -> float:
+	var available := _available_size().x
+	if available <= 0.0:
+		return _scaled(PANEL_WIDTH)
+	return minf(_scaled(PANEL_WIDTH), maxf(available - _scaled(PANEL_MARGIN_X), CARD_MIN_WIDTH))
+
+
+func _content_width() -> float:
+	return maxf(_panel_width() - _scaled(PANEL_MARGIN_X) * 2.0, 1.0)
+
+
+func _card_width() -> float:
+	return clampf(_scaled(CARD_MIN_WIDTH), 1.0, _content_width())
+
+
+## Масштаб UI: панель, отступы, шрифты, карточки, иконки и кнопки под текущий
+## физический размер окна. Вызывается базой в `_ready()` и при смене размера
+## окна, а также после каждой пересборки карточек (`_rebuild`).
+func _apply_ui_scale(_factor: float) -> void:
+	if _panel != null:
+		_panel.custom_minimum_size = Vector2(_panel_width(), 0.0)
+	if _margin != null:
+		_margin.add_theme_constant_override("margin_left", _scaled_int(PANEL_MARGIN_X))
+		_margin.add_theme_constant_override("margin_right", _scaled_int(PANEL_MARGIN_X))
+		_margin.add_theme_constant_override("margin_top", _scaled_int(PANEL_MARGIN_Y))
+		_margin.add_theme_constant_override("margin_bottom", _scaled_int(PANEL_MARGIN_Y))
+	if _vbox != null:
+		_vbox.add_theme_constant_override("separation", _scaled_int(BOX_SEPARATION))
+	if _content != null:
+		_content.add_theme_constant_override("separation", _scaled_int(BOX_SEPARATION))
+	if _scroll != null:
+		# Скролл занимает всё, что осталось от окна, но не больше базовой высоты:
+		# так на 720p окно целиком влезает, а на большом экране список выше.
+		var room := maxf(_scaled(160.0), _available_size().y - _scaled(NON_SCROLL_HEIGHT))
+		_scroll.custom_minimum_size = Vector2(0.0, minf(_scaled(SCROLL_MIN_HEIGHT), room))
+	for flow in [_sell_flow, _contracts_flow, _forest_flow, _infusion_flow, _equipment_flow]:
+		var container := flow as HFlowContainer
+		if container != null:
+			container.add_theme_constant_override("h_separation", _scaled_int(CARD_SEPARATION))
+			container.add_theme_constant_override("v_separation", _scaled_int(CARD_SEPARATION))
+	if _market_grid != null:
+		_market_grid.add_theme_constant_override("h_separation", _scaled_int(CARD_SEPARATION))
+		_market_grid.add_theme_constant_override("v_separation", _scaled_int(CARD_SEPARATION))
+		# Две колонки только если они реально влезают; иначе одна — без обрезки.
+		var two_columns := _content_width() >= _card_width() * 2.0 + _scaled(CARD_SEPARATION)
+		_market_grid.columns = 2 if two_columns else 1
+	for node in find_children("*", "Label", true, false):
+		var label := node as Label
+		if label != null and label.has_meta("base_font_size"):
+			label.add_theme_font_size_override(
+				"font_size", _scaled_int(float(label.get_meta("base_font_size")))
+			)
+	for node in find_children("*", "Button", true, false):
+		_scale_button(node as Button)
+	for node in find_children("*", "TextureRect", true, false):
+		var rect := node as TextureRect
+		if rect != null and rect.has_meta("base_size"):
+			rect.custom_minimum_size = (rect.get_meta("base_size") as Vector2) * ui_scale
+	for node in find_children("*", "PanelContainer", true, false):
+		var card := node as PanelContainer
+		if card != null and card.has_meta("accent"):
+			_style_card(card, card.get_meta("accent") as Color)
 
 
 func _set_status(text: String) -> void:

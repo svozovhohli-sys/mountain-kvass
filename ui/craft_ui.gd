@@ -48,13 +48,26 @@ func _add_blueprint_row(machine_id: String, blueprint: BlueprintData) -> void:
 
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.add_theme_constant_override("separation", 0)
+	text.add_theme_constant_override("separation", 3)
 	row.add_child(text)
 
 	var title := Label.new()
 	title.text = String(blueprint.display_name)
 	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85))
 	text.add_child(title)
+
+	# Понятная строка «какой бафф даёт станок» — из BlueprintData.description,
+	# а не из кода UI. Перенос по словам: длинный текст не налезает на соседей.
+	var description_text := String(blueprint.description).strip_edges()
+	if not description_text.is_empty():
+		var description := Label.new()
+		description.text = description_text
+		description.add_theme_font_size_override("font_size", 11)
+		description.add_theme_color_override("font_color", Color(0.7, 0.78, 0.66))
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.add_child(description)
 
 	var requirements := Label.new()
 	requirements.text = _requirements_text(blueprint.required_resources)
@@ -172,9 +185,18 @@ func _build_ui() -> void:
 	hint.add_theme_color_override("font_color", Color(0.72, 0.74, 0.68))
 	box.add_child(hint)
 
+	# Описания чертежей длинные: список живёт в скролле, чтобы окно не уезжало
+	# за пределы экрана на 720p.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 340)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+
 	_list = VBoxContainer.new()
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override("separation", 8)
-	box.add_child(_list)
+	scroll.add_child(_list)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 12)

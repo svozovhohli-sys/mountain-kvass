@@ -2,12 +2,18 @@ class_name BottlingStation
 extends StationInteractable
 ## Розлив и закупорка (этап 5). 1 fermented_kvass + 1 empty_bottle -> 1 бутылка.
 ##
-## Уровень налива — зоны «недолив / норма / пена». Любой исход даёт бутылку:
-## брак на розливе не уничтожает партию, он только пишется в качество.
+## Уровень налива — мини-игра «налив из ведра»: струя в горлышко, риска на
+## бутылке. Каждый исход даёт бутылку: брак на розливе не уничтожает партию,
+## он только пишется в качество ("thin" / "ok" / "foam").
 ##
 ## Сорт берётся из того, что реально стоит в бочке (Фаза 2): полуфабрикат
 ## `fermented_kvass_okroshka` идёт в свою бутылку, базовый — в классическую.
 ## Если в бочке лежат оба, решает сорт последней партии (bottle_sort).
+##
+## Добавка сусла (Фаза 2.3): если партию варили с ягодами или травами, бочка
+## помнит её в batch_quality["bottle_additive"] ("berry" / "herbal"), и розлив
+## даёт `bottle_kvass_berry` / `bottle_kvass_herbal`, а не классику. Старый ключ
+## "additive" (прямо от котла) — запасной путь для сейвов до этой правки.
 ##
 ## Фаза 2.2: скрафченный «Разливочный станок» (machine_id = auto_bottler) льёт
 ## сам — [E] запускает автомат без мини-игры. Уровень ровный («ok»), то есть
@@ -18,6 +24,11 @@ const OKROSHKA_KVASS := "fermented_kvass_okroshka"
 const BOTTLE := "empty_bottle"
 const PRODUCT := "bottle_kvass_classic"
 const PRODUCT_OKROSHKA := "bottle_kvass_okroshka"
+## Сорта с добавкой сусла (те же id, что Ids.ITEM_BOTTLE_KVASS_BERRY / HERBAL).
+const PRODUCT_BERRY := "bottle_kvass_berry"
+const PRODUCT_HERBAL := "bottle_kvass_herbal"
+## additive (ключ партии от котла) → сорт бутылки.
+const PRODUCT_BY_ADDITIVE := {"berry": PRODUCT_BERRY, "herbal": PRODUCT_HERBAL}
 
 ## Сорта берём из Ids (core/ids.gd): строки не расползаются по коду.
 const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
@@ -49,7 +60,7 @@ func get_prompt(_player: Node) -> String:
 
 
 ## Автомат работает без мини-игры: [E] сразу наливает и закупоривает бутылку.
-## Без станка — обычный ручной розлив через бегунок.
+## Без станка — ручной розлив ведром (PouringMinigame).
 func interact(player: Node) -> void:
 	if not has_auto_bottler():
 		super.interact(player)
@@ -73,32 +84,13 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if WorldState.get_item_count(BOTTLE) < 1:
 		EventBus.notification.emit("Нужны пустые бутылки")
 		return null
-	return TimingMinigame.new()
+	return PouringMinigame.new()
 
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Розлив и закупорка"
-	ctx["hint"] = "Держи уровень в норме: недолив и пена — брак, но бутылка всё равно уйдёт."
-	ctx["button"] = "Закупорить"
-	ctx["speed"] = 0.8
-	ctx["zones"] = [
-		{
-			"from": 0.0, "to": 0.38, "label": "Недолив", "value": "thin",
-			"color": Color(0.40, 0.50, 0.62, 0.55),
-			"marker_color": Color(0.78, 0.88, 1.0),
-		},
-		{
-			"from": 0.38, "to": 0.80, "label": "Норма", "value": "ok",
-			"color": Color(0.30, 0.55, 0.32, 0.6),
-			"marker_color": Color(0.72, 1.0, 0.66),
-		},
-		{
-			"from": 0.80, "to": 1.0, "label": "Пена", "value": "foam",
-			"color": Color(0.80, 0.74, 0.55, 0.6),
-			"marker_color": Color(1.0, 0.94, 0.68),
-		},
-	]
+	ctx["hint"] = "Веди ведро мышкой над бутылками и зажми ЛКМ, чтобы налить квас до риски. Мимо горлышка — лужа, выше риски — пена."
 	return ctx
 
 
@@ -160,7 +152,23 @@ func batch_item() -> String:
 
 
 func product_for(item_id: String) -> String:
-	return PRODUCT_OKROSHKA if item_id == OKROSHKA_KVASS else PRODUCT
+	if item_id == OKROSHKA_KVASS:
+		return PRODUCT_OKROSHKA
+	# Партия с добавкой сусла даёт свой сорт бутылки, а не классику.
+	var additive := batch_additive()
+	if PRODUCT_BY_ADDITIVE.has(additive):
+		return String(PRODUCT_BY_ADDITIVE[additive])
+	return PRODUCT
+
+
+## Добавка, с которой бродила партия: "berry" / "herbal" / "" (классика).
+## Бочка пишет её при закладке (bottle_additive); "additive" — запасной путь
+## для сейвов, где бочка ещё не переносила ключ.
+func batch_additive() -> String:
+	var additive := String(WorldState.batch_quality.get("bottle_additive", ""))
+	if not PRODUCT_BY_ADDITIVE.has(additive):
+		additive = String(WorldState.batch_quality.get("additive", ""))
+	return additive if PRODUCT_BY_ADDITIVE.has(additive) else ""
 
 
 func has_batch() -> bool:

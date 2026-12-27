@@ -9,8 +9,19 @@ extends MinigameBase
 ##
 ## Размеры рамы свёрстаны под базовые 1280×720 и пересчитываются множителем
 ## `ui_scale` (см. MinigameBase): шрифты, отступы, кнопки, полоски и холсты.
+## Итоговый масштаб ограничен видимой областью viewport, поэтому панель не
+## вылезает за экран даже при `ui_scale = 2.0`.
 
-const PANEL_WIDTH := 440.0
+## Желаемая базовая ширина панели. Не жёсткий потолок: `PanelContainer`
+## растягивается под фактический минимум содержимого (например, лоток + холст
+## варки ≈ 500 px), а `ui_scale` подстраивается под видимую область экрана.
+const PANEL_WIDTH := 460.0
+## Максимальная доля логического viewport, которую может занять панель.
+## Ширина с запасом под тень рамки, высота — под перенос длинной подсказки.
+const PANEL_FIT_WIDTH := 0.92
+const PANEL_FIT_HEIGHT := 0.90
+## Нижний предел масштаба: панель не должна выродиться в нечитаемую точку.
+const PANEL_MIN_SCALE := 0.25
 const PANEL_MARGIN_X := 22
 const PANEL_MARGIN_Y := 18
 const BOX_SEPARATION := 10
@@ -60,6 +71,9 @@ func _open() -> void:
 	_hint_label.text = String(context.get("hint", ""))
 	_status_label.text = ""
 	_on_open()
+	# Тексты заголовка/подсказки появились только сейчас — пересчитываем масштаб,
+	# чтобы перенос длинной подсказки тоже вошёл в габариты панели.
+	_refresh_ui_scale(true)
 
 
 ## Тёплые игры в headless не открываются: станция берёт `auto_result()`.
@@ -88,7 +102,26 @@ func _set_status(text: String, color: Color = COL_TEXT) -> void:
 
 
 ## Масштаб UI по размеру окна: рама, шрифты, отступы, кнопки, полоски и холсты.
+##
+## Ширина панели не фиксирована: `PANEL_WIDTH` — только желаемый минимум, а
+## `PanelContainer` растягивается под фактический минимум содержимого. Итоговый
+## масштаб дополнительно ограничен, чтобы панель целиком влезала в видимую
+## область логического viewport с запасом по краям (без обрезания и наслаивания),
+## даже если физическое окно даёт `ui_scale = 2.0`.
 func _apply_ui_scale(_factor: float) -> void:
+	# Первый проход — базовым масштабом: измеряем настоящий минимум панели.
+	ui_scale = 1.0
+	_apply_scaled_layout()
+	var base_size := _measure_base_panel()
+	ui_scale = maxf(_fit_ui_scale(_factor, base_size), PANEL_MIN_SCALE)
+	_apply_scaled_layout()
+	# Сразу даём автопереносу правильную ширину, иначе первый кадр посчитает
+	# высоту строк по их старой (крошечной) ширине и панель прыгнет.
+	_reserve_label_width(base_size.x)
+
+
+## Разложить уже построенный UI текущим `ui_scale` (без измерения).
+func _apply_scaled_layout() -> void:
 	if _panel != null:
 		_panel.custom_minimum_size = Vector2(_scaled(PANEL_WIDTH), 0.0)
 		_panel.add_theme_stylebox_override("panel", _panel_style())
@@ -113,6 +146,61 @@ func _apply_ui_scale(_factor: float) -> void:
 		_scale_bar(bar)
 	for canvas in _canvases:
 		_scale_canvas(canvas)
+
+
+## Базовый (при `ui_scale = 1.0`) габарит панели по её содержимому.
+func _measure_base_panel() -> Vector2:
+	if _panel == null:
+		return Vector2.ZERO
+	# Минимум автопереносящегося Label считается по его текущей (ещё не разложенной)
+	# ширине и может вернуть гигантскую высоту. На время замера убираем текст,
+	# узнаём ширину панели, а затем задаём строкам реальную ширину и возвращаем
+	# текст — так минимум учитывает настоящий перенос, а не «символ на строку».
+	var hint_text := ""
+	var status_text := ""
+	if _hint_label != null:
+		hint_text = _hint_label.text
+		_hint_label.text = ""
+	if _status_label != null:
+		status_text = _status_label.text
+		_status_label.text = ""
+	var blank_size := _panel.get_combined_minimum_size()
+	var inner_width := maxf(blank_size.x - _scaled(PANEL_MARGIN_X) * 2.0, 0.0)
+	if inner_width > 0.0:
+		if _hint_label != null:
+			_hint_label.size.x = inner_width
+		if _status_label != null:
+			_status_label.size.x = inner_width
+	if _hint_label != null:
+		_hint_label.text = hint_text
+	if _status_label != null:
+		_status_label.text = status_text
+	return _panel.get_combined_minimum_size()
+
+
+## Задать автопереносящимся строкам ширину панели при текущем масштабе.
+func _reserve_label_width(base_width: float) -> void:
+	var inner_width := (base_width - PANEL_MARGIN_X * 2.0) * ui_scale
+	if inner_width <= 0.0:
+		return
+	if _hint_label != null:
+		_hint_label.size.x = inner_width
+	if _status_label != null:
+		_status_label.size.x = inner_width
+
+
+## Ограничить масштаб так, чтобы панель с отступами влезала в видимую область.
+func _fit_ui_scale(desired: float, base_size: Vector2) -> float:
+	var viewport := get_viewport()
+	if viewport == null:
+		return desired
+	var view_size := viewport.get_visible_rect().size
+	var fitted := desired
+	if base_size.x > 0.0 and view_size.x > 0.0:
+		fitted = minf(fitted, view_size.x * PANEL_FIT_WIDTH / base_size.x)
+	if base_size.y > 0.0 and view_size.y > 0.0:
+		fitted = minf(fitted, view_size.y * PANEL_FIT_HEIGHT / base_size.y)
+	return fitted
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +323,7 @@ func _build_frame() -> void:
 	_status_label = Label.new()
 	_status_label.add_theme_color_override("font_color", COL_TEXT)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_box.add_child(_status_label)
 
 	var row := HBoxContainer.new()

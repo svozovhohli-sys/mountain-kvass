@@ -125,7 +125,11 @@ const CutscenePlayerScript := preload("res://ui/cutscene_player.gd")
 const SUN_WARM := Color(1.0, 0.71, 0.47)
 const SUN_NOON := Color(1.0, 0.94, 0.85)
 const SUN_NIGHT := Color(0.42, 0.52, 0.78)
-const SUN_NIGHT_ENERGY := 0.05
+## Ночная энергия «луны». DirectionalLight ночью не гасим совсем: даже такой
+## слабый холодный свет даёт вертикальным граням сруба, стен и крыши объём.
+## Полное выключение (как было раньше) оставляло ночью только чуть-чуть неба,
+## и дом с землёй читались как чёрная дыра.
+const SUN_NIGHT_ENERGY := 0.14
 ## Потолок энергии солнца. Держим ниже 1.0, а тени заполняет ambient пресета:
 ## иначе контраст света и тени получается слишком резким.
 const SUN_MAX_ENERGY := 0.88
@@ -180,9 +184,20 @@ const SKY_GROUND_HORIZON_COLORS := [
 	Color(0.180, 0.160, 0.190),
 	Color(0.085, 0.110, 0.185),
 ]
-## Множитель базового ambient_light_energy пресета: днём ярче, вечером и
-## ночью мягче — сумерки ощущаются как вечер, а не как «просто тусклый день».
-const SKY_AMBIENT_FACTORS := [0.50, 0.62, 0.85, 1.10, 0.90, 0.65, 0.50]
+## Множитель базового ambient_light_energy пресета: днём так, как задумано в
+## пресете, а ночью заметно выше — небо ночью почти не светит (его вклад мы
+## гасим через ambient_light_sky_contribution), поэтому без запаса ambient дом,
+## сруб и земля превращаются в чёрную дыру. Ночные кадры (0.00 и 0.95) — 1.35.
+const SKY_AMBIENT_FACTORS := [1.35, 0.95, 0.85, 1.10, 0.90, 0.95, 1.35]
+
+## Ночной ambient: мягкий лунный сине-серый. Цвет пресета (нейтральный 0.66)
+## ночью ничего не освещает, а тёмно-синее небо даёт почти ноль, поэтому
+## земля и сруб пропадают. К нему же сдвигаем ambient_light_color — плавно,
+## вместе с ночным «градусником» (см. _night_amount).
+const AMBIENT_NIGHT_COLOR := Color(0.50, 0.56, 0.72)
+## Вклад неба в ambient: днём небо — основной источник заполняющего света,
+## ночью его почти нет (иначе остаётся только 0.5–3% света и всё чёрное).
+const AMBIENT_NIGHT_SKY_CONTRIBUTION := 0.35
 
 ## Воздушная дымка. Цвет тумана — цвет горизонта, подмешанный к холодному
 ## оттенку: дальний лес и горные склоны тонут в голубоватой дымке, а не в серой
@@ -190,6 +205,14 @@ const SKY_AMBIENT_FACTORS := [0.50, 0.62, 0.85, 1.10, 0.90, 0.65, 0.50]
 ## ночью и на закате туман остаётся тёплым/тёмным и не светится молоком.
 const FOG_HAZE_COLOR := Color(0.580, 0.700, 0.880)
 const FOG_HAZE_BLEND := 0.8
+## Ночью долю холодной дымки приглушаем: иначе горы и дальний лес получают
+## ярко-синюю подсветку из тумана, хотя небо уже почти чёрное.
+const FOG_HAZE_BLEND_NIGHT := 0.2
+## Влияние тумана на небо: днём небо сквозь дымку светлеет, ночью — нет.
+const FOG_SKY_AFFECT_NIGHT := 0.2
+## Насколько затемняем albedo объёмного тумана в глубокую ночь. Albedo пресета
+## светло-бежевый; без затемнения туман остаётся светлым и «горит» на горах.
+const FOG_NIGHT_ALBEDO_DARKEN := 0.6
 ## Плотность тумана по времени суток (выровнено по SKY_STOPS): на рассвете
 ## дымка чуть гуще и «держит» глубину, в полдень прозрачнее, вечером снова
 ## поднимается. Значения — множители к fog_density пресета.
@@ -246,6 +269,13 @@ var _ambient_bases := {}
 ## Кэш нужен по той же причине, что и _ambient_bases: без него множитель каждый
 ## кадр применялся бы к уже изменённому значению, и туман «съел» бы долину.
 var _fog_bases := {}
+## Базы свойств, которые ночная динамика переводит к своим значениям: цвет
+## ambient, вклад неба в ambient и влияние тумана на небо. Кэш по env_id — по
+## той же причине, что у _ambient_bases и _fog_bases: иначе правка применялась
+## бы к уже изменённому значению и «ночь» уезжала бы от кадра к кадру.
+var _ambient_color_bases := {}
+var _sky_contribution_bases := {}
+var _fog_sky_bases := {}
 
 
 func _ready() -> void:
@@ -739,7 +769,12 @@ func _update_sun(time_of_day: float, delta := 0.0) -> void:
 	else:
 		sun.light_color = SUN_WARM.lerp(SUN_NIGHT, clampf(-elevation * 3.0, 0.0, 1.0))
 
-	sun.visible = elevation > -0.25
+	# Лунный свет: солнечный диск в небе ночью гаснет сам (он за горизонтом),
+	# поэтому DirectionalLight не выключаем, а держим слабым холодным светом
+	# SUN_NIGHT_ENERGY — на стенах, срубе и крыше появляется объём. Раньше
+	# sun.visible = false оставлял ночью только чуть-чуть неба, и дом с землёй
+	# превращались в чёрную дыру.
+	sun.visible = true
 
 
 ## Ночное небо: узел сам решает, насколько проявиться по времени суток, а
@@ -776,6 +811,10 @@ func _update_window_glow(time_of_day: float) -> void:
 ## ProceduralSkyMaterial (кастомный скайбокс), молча ничего не делаем.
 ## Цвета интерполируются между ключевыми кадрами SKY_* через smoothstep —
 ## на рассвете и закате переходы тянутся, а не переключаются.
+## Кроме неба и тумана здесь же живут ночные поправки Environment: вклад неба в
+## ambient, цвет ambient, albedo объёмного тумана и влияние тумана на небо. Все
+## они плавно переводятся ночным «градусником» (_night_amount), поэтому днём
+## долина остаётся ровно такой, как её настроили в пресете.
 func _apply_sky(time_of_day: float) -> void:
 	if world_environment == null:
 		return
@@ -813,12 +852,24 @@ func _apply_sky(time_of_day: float) -> void:
 	# если в пресете кастомный скайбокс, а не ProceduralSkyMaterial. К горизонту
 	# подмешиваем холодный оттенок: «голубизна» верха неба задаёт долю, поэтому
 	# днём дымка голубоватая, а ночью и на закате остаётся тёмной и тёплой.
+	# Ночью долю подмешивания приглушаем: иначе горы светятся ярко-синим из
+	# тумана, хотя небо над ними уже почти чёрное.
+	var nightness := _night_amount(time_of_day)
 	var coolness := clampf(top.b - top.r, 0.0, 1.0)
-	env.fog_light_color = horizon.lerp(FOG_HAZE_COLOR, FOG_HAZE_BLEND * coolness)
+	var haze_blend := lerpf(FOG_HAZE_BLEND, FOG_HAZE_BLEND_NIGHT, nightness)
+	env.fog_light_color = horizon.lerp(FOG_HAZE_COLOR, haze_blend * coolness)
 	_apply_fog_density(
 		env,
 		lerpf(float(FOG_DENSITY_FACTORS[index]), float(FOG_DENSITY_FACTORS[next]), blend)
 	)
+
+	# Объёмный туман светит albedo пресета: светло-бежевый (0.95, 0.92, 0.88)
+	# днём и ночью одинаковый. Поэтому красим albedo в цвет горизонта и вместе с
+	# небом затемняем — иначе туман и горы «горят» молоком и синим.
+	env.volumetric_fog_albedo = env.fog_light_color.darkened(FOG_NIGHT_ALBEDO_DARKEN * nightness)
+	# Влияние тумана на небо ночью почти убираем: светлое небо над горами давало
+	# синий пересвет, хотя звёзды должны читаться.
+	env.fog_sky_affect = lerpf(_base_fog_sky_affect(env), FOG_SKY_AFFECT_NIGHT, nightness)
 
 	# Базу берём из пресета по одному разу на каждый Environment: динамика только
 	# масштабирует её, чтобы «Низкие» оставались темнее «Высоких».
@@ -830,6 +881,49 @@ func _apply_sky(time_of_day: float) -> void:
 		float(SKY_AMBIENT_FACTORS[index]), float(SKY_AMBIENT_FACTORS[next]), blend
 	)
 	env.ambient_light_energy = _ambient_base * ambient_factor
+
+	# Ночью небо почти не светит: доля Sky падает до 0.35, а цвет ambient
+	# сдвигается к мягкому лунному сине-серому. Вместе с ночным множителем
+	# энергии этого хватает, чтобы сруб, земля и крыша читались силуэтом, а не
+	# проваливались в чёрную дыру.
+	env.ambient_light_sky_contribution = lerpf(
+		_base_sky_contribution(env), AMBIENT_NIGHT_SKY_CONTRIBUTION, nightness
+	)
+	env.ambient_light_color = _base_ambient_color(env).lerp(AMBIENT_NIGHT_COLOR, nightness)
+
+
+## Ночной «градусник»: 0 — день, 1 — глубокая ночь. Считаем по высоте солнца,
+## а не по часам: кривая совпадает с траекторией светила, поэтому ночные правки
+## сами включаются на закате и выключаются на рассвете. Сумерки размазаны по
+## высоте -0.15..0.10 — переход плавный, без «щелчка» на линии горизонта.
+func _night_amount(time_of_day: float) -> float:
+	var elevation := sin((time_of_day - 0.25) * TAU)
+	return 1.0 - smoothstep(-0.15, 0.10, elevation)
+
+
+## Базы свойств пресета для ночной динамики. Тот же приём, что у _ambient_bases:
+## запоминаем значение один раз на каждый Environment, иначе правка применялась
+## бы к уже изменённому значению (при смене пресета в паузе приходит новый
+## Environment — для него база берётся заново).
+func _base_ambient_color(env: Environment) -> Color:
+	var env_id := env.get_instance_id()
+	if not _ambient_color_bases.has(env_id):
+		_ambient_color_bases[env_id] = env.ambient_light_color
+	return _ambient_color_bases[env_id]
+
+
+func _base_sky_contribution(env: Environment) -> float:
+	var env_id := env.get_instance_id()
+	if not _sky_contribution_bases.has(env_id):
+		_sky_contribution_bases[env_id] = env.ambient_light_sky_contribution
+	return float(_sky_contribution_bases[env_id])
+
+
+func _base_fog_sky_affect(env: Environment) -> float:
+	var env_id := env.get_instance_id()
+	if not _fog_sky_bases.has(env_id):
+		_fog_sky_bases[env_id] = env.fog_sky_affect
+	return float(_fog_sky_bases[env_id])
 
 
 ## Плотность тумана: база пресета * суточный множитель. Кэш по instance_id, как

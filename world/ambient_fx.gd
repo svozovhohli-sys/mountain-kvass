@@ -6,21 +6,33 @@ extends RefCounted
 ##   * Radeon HD 8670M + gl_compatibility — CPU-частицы это просто несколько
 ##     десятков трансформов в MultiMesh, без compute-шейдеров и лишних буферов;
 ##   * 8–14 частиц на эффект: на глаз — живой дымок, по цене — ничто;
-##   * один эмиттер = 1 draw call, материал unshaded (без света и без текстур),
-##     поэтому сцена не получает ни одного лишнего шейдерного прохода.
+##   * один эмиттер = 1 draw call, материал без текстур (пар unshaded, дым
+##     затеняемый), поэтому сцена почти не получает лишних шейдерных проходов.
 ##
 ## Цвет частицы приходит через COLOR инстанса, поэтому у материала включён
 ## vertex_color_use_as_albedo — иначе плавное затухание (color_ramp) не видно.
+##
+## Ночь: дым из трубы раньше был unshaded-белым и на Forward+/Ultra ночью
+## читался как гирлянда светящихся шаров. Теперь он затеняемый (PER_PIXEL) и
+## дополнительно гасится через set_night_factor(): ValleyLife каждый кадр
+## передаёт ночной коэффициент всем узлам из группы SMOKE_GROUP.
 
 const SMOKE_COLOR := Color(0.86, 0.85, 0.82)
 const STEAM_COLOR := Color(0.94, 0.93, 0.89)
+## Группа, по которой ValleyLife находит дым из труб (дом, Стёпа, печь).
+const SMOKE_GROUP := "ambient_smoke"
+## Дневное альбедо пыха: белый множитель поверх color_ramp.
+const PUFF_DAY_ALBEDO := Color(1.0, 1.0, 1.0, 0.5)
+## Ночное: мягкий тёмно-серый с полупрозрачностью — силуэт дыма без белых шаров.
+const PUFF_NIGHT_ALBEDO := Color(0.24, 0.24, 0.25, 0.55)
 
 
 ## Дымок из трубы: медленно всплывает, слегка сносится ветром и тает.
 ## Живёт долго и стартует бодро, чтобы столбик успевал подняться высоко над
 ## крышами и уже там раствориться в небе, а не «клубился» у самого колпака.
 static func smoke(amount := 12) -> CPUParticles3D:
-	var particles := _base(amount, SMOKE_COLOR, 0.10)
+	# Дым затеняемый: цвет задаёт свет сцены, а не собственный белый альбедо.
+	var particles := _base(amount, SMOKE_COLOR, 0.10, true)
 	particles.lifetime = 4.6
 	particles.preprocess = 2.6          # столбик уже стоит в первом кадре
 	particles.spread = 10.0
@@ -31,7 +43,24 @@ static func smoke(amount := 12) -> CPUParticles3D:
 	particles.damping_max = 0.15
 	particles.scale_amount_min = 0.75
 	particles.scale_amount_max = 1.6
+	# Регистрируемся в группе: ValleyLife найдёт дым и передаст ему ночь.
+	particles.add_to_group(SMOKE_GROUP)
 	return particles
+
+
+## Ночная яркость дыма: 0.0 — полный день, 1.0 — глухая ночь.
+## albedo_color — общий множитель поверх color_ramp, поэтому гасится и плотная
+## середина, и хвост, а цвета самого градиента остаются нетронутыми.
+static func set_night_factor(particles: CPUParticles3D, night: float) -> void:
+	if particles == null or not is_instance_valid(particles):
+		return
+	var mesh := particles.mesh as PrimitiveMesh
+	if mesh == null:
+		return
+	var material := mesh.material as StandardMaterial3D
+	if material == null:
+		return
+	material.albedo_color = PUFF_DAY_ALBEDO.lerp(PUFF_NIGHT_ALBEDO, clampf(night, 0.0, 1.0))
 
 
 ## Пар над котлом: быстрее, мельче, с тёплым отсветом от топки в начале жизни.
@@ -54,7 +83,7 @@ static func steam(amount := 10) -> CPUParticles3D:
 # Общая настройка
 # ---------------------------------------------------------------------------
 
-static func _base(amount: int, color: Color, radius: float) -> CPUParticles3D:
+static func _base(amount: int, color: Color, radius: float, shaded := false) -> CPUParticles3D:
 	var particles := CPUParticles3D.new()
 	particles.amount = clampi(amount, 8, 14)
 	particles.lifetime = 2.0
@@ -63,7 +92,7 @@ static func _base(amount: int, color: Color, radius: float) -> CPUParticles3D:
 	particles.randomness = 0.6
 	particles.local_coords = false
 	particles.direction = Vector3.UP
-	particles.mesh = _puff_mesh()
+	particles.mesh = _puff_mesh(shaded)
 	particles.color = Color(1.0, 1.0, 1.0)
 	particles.color_ramp = _ramp(color, color)
 	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -72,22 +101,27 @@ static func _base(amount: int, color: Color, radius: float) -> CPUParticles3D:
 	return particles
 
 
-static func _puff_mesh() -> SphereMesh:
+static func _puff_mesh(shaded: bool) -> SphereMesh:
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.16
 	mesh.height = 0.32
 	mesh.radial_segments = 6
 	mesh.rings = 3
-	mesh.material = _puff_material()
+	mesh.material = _puff_material(shaded)
 	return mesh
 
 
-static func _puff_material() -> StandardMaterial3D:
+## shaded = true — дым из трубы: свет сцены сам решает, насколько он ярок, поэтому
+## ночью белого «шара» не получается даже без ночного коэффициента. Пар остаётся
+## unshaded: он мелкий, почти всегда стоит у топки и светится тёплым отсветом.
+static func _puff_material(shaded: bool) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if shaded:
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.vertex_color_use_as_albedo = true
-	material.albedo_color = Color(1.0, 1.0, 1.0, 0.5)
+	material.albedo_color = PUFF_DAY_ALBEDO
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.disable_receive_shadows = true
 	return material

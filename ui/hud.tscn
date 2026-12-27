@@ -42,7 +42,7 @@ anchor_bottom = 0.5
 offset_left = -260.0
 offset_top = 20.0
 offset_right = 260.0
-offset_bottom = 44.0
+offset_bottom = 74.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -51,6 +51,8 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
+autowrap_mode = 2
+clip_text = true
 
 [node name="AltPromptLabel" type="Label" parent="Root"]
 layout_mode = 1
@@ -60,9 +62,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -260.0
-offset_top = 44.0
+offset_top = 76.0
 offset_right = 260.0
-offset_bottom = 66.0
+offset_bottom = 102.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
@@ -71,12 +73,14 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 horizontal_alignment = 1
+autowrap_mode = 2
+clip_text = true
 
 [node name="StatsBox" type="VBoxContainer" parent="Root"]
 layout_mode = 1
 offset_left = 18.0
 offset_top = 12.0
-offset_right = 320.0
+offset_right = 360.0
 offset_bottom = 200.0
 mouse_filter = 2
 theme_override_constants/separation = 0
@@ -88,6 +92,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 17
 text = "День 1"
+clip_text = true
 
 [node name="ActLabel" type="Label" parent="Root/StatsBox"]
 layout_mode = 2
@@ -96,6 +101,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 13
 text = "Акт I — Первый ковш"
+clip_text = true
 
 [node name="TimeLabel" type="Label" parent="Root/StatsBox"]
 layout_mode = 2
@@ -104,6 +110,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 text = "07:12"
+clip_text = true
 
 [node name="MoneyLabel" type="Label" parent="Root/StatsBox"]
 layout_mode = 2
@@ -112,30 +119,37 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 text = "Деньги: 0 ₽"
+clip_text = true
 
 [node name="DebtLabel" type="Label" parent="Root/StatsBox"]
+visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.72, 0.66, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 text = "Долг: 1 000 000 ₽"
+clip_text = true
 
 [node name="DebtStageLabel" type="Label" parent="Root/StatsBox"]
+visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.85, 0.9, 0.78, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 13
 text = "Этап 1: 0 / 10 000 ₽"
+clip_text = true
 
 [node name="DebtTotalLabel" type="Label" parent="Root/StatsBox"]
+visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7, 0.7, 0.66, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 11
 text = "Всего долг: 1 000 000 ₽"
+clip_text = true
 
 [node name="PerfBox" type="PanelContainer" parent="Root"]
 layout_mode = 1
@@ -198,9 +212,9 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 18.0
-offset_top = -190.0
+offset_top = -258.0
 offset_right = 420.0
-offset_bottom = -58.0
+offset_bottom = -120.0
 grow_vertical = 0
 mouse_filter = 2
 alignment = 2
@@ -211,7 +225,7 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 18.0
-offset_top = -46.0
+offset_top = -112.0
 offset_right = 520.0
 offset_bottom = -14.0
 grow_vertical = 0
@@ -222,6 +236,7 @@ theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 15
 text = "Дело: -"
 autowrap_mode = 2
+vertical_alignment = 2
 
 [node name="CarriedLabel" type="Label" parent="Root"]
 layout_mode = 1

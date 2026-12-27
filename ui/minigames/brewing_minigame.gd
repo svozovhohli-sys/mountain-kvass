@@ -5,9 +5,12 @@ extends "res://ui/minigames/warm_minigame.gd"
 ## и плавно темнит сусло — от светлого до янтарного. Слишком быстрое кручение —
 ## брызги: лёгкое предупреждение и микро-штраф к качеству.
 ##
-## Добавки: слева лоток с ягодами и травами из инвентаря. Их можно перетащить
-## в котёл — сусло окрашивается (рубин для ягод, зелень для трав). Одна добавка
-## на партию: новая заменяет прошлую до завершения. Списание — в станции.
+## Добавки: слева лоток с ягодами и травами из инвентаря. Лоток открывается
+## только после урока бабки Нины (Story.FLAG_FORAGE_LESSON): до него добавок
+## в игре нет вовсе — ни слотов, ни замков, ни намёков. Когда лоток открыт,
+## добавку можно перетащить в котёл — сусло окрашивается (рубин для ягод,
+## зелень для трав). Одна добавка на партию: новая заменяет прошлую до
+## завершения. Списание — в станции.
 ##
 ## Авто-помешивание (context["auto_stir"] = true, есть «Мешалка сусла»): ложка
 ## крутится сама, качество всегда 100%, без таймера. Игрок успевает закинуть
@@ -105,6 +108,7 @@ func _build_content(content: VBoxContainer) -> void:
 	content.add_child(row)
 
 	_tray = _make_canvas(TRAY_SIZE)
+	_tray.visible = _additives_unlocked()
 	_tray.draw.connect(_on_tray_draw)
 	_tray.gui_input.connect(_on_tray_input)
 	row.add_child(_tray)
@@ -122,9 +126,17 @@ func _build_content(content: VBoxContainer) -> void:
 
 func _on_open() -> void:
 	_auto_stir = bool(context.get("auto_stir", false))
+	# Лоток добавок существует только после урока бабки Нины: до флага — ни слотов,
+	# ни замков, место под лоток не резервируется вовсе.
+	var tray_unlocked := _additives_unlocked()
+	_tray.visible = tray_unlocked
 	# Подсказка станции про огонь и температуру к этой игре не относится.
-	_hint_label.text = "Мешалка крутится сама. Закиньте ягоды или травы: когда сусло будет готово, варка завершится сама." \
-		if _auto_stir else "Зажми ЛКМ внутри котла и крути курсор по кругу — ровно, без брызг. Ягоды и травы перетаскивай из лотка в котёл."
+	var hint := "Мешалка крутится сама — сусло будет готово само." if _auto_stir \
+		else "Зажми ЛКМ внутри котла и крути курсор по кругу — ровно, без брызг."
+	if tray_unlocked:
+		hint += " Закиньте ягоды или травы из лотка." if _auto_stir \
+			else " Ягоды и травы перетаскивай из лотка в котёл."
+	_hint_label.text = hint
 	_progress = 0.0
 	_shown_progress = 0.0
 	_splash_penalty = 0.0
@@ -230,8 +242,10 @@ func _auto_tick(delta: float) -> void:
 func _update_auto_status() -> void:
 	if _progress >= 1.0:
 		_set_status("Однородно · качество 100%", COL_GOOD)
-	else:
+	elif _additives_unlocked():
 		_set_status("Мешалка сама: %d%% · закиньте добавку" % int(round(_progress * 100.0)), COL_TEXT)
+	else:
+		_set_status("Мешалка сама: %d%%" % int(round(_progress * 100.0)), COL_TEXT)
 
 
 func _complete(filled: bool) -> void:
@@ -284,6 +298,11 @@ func _update_status(calm: bool, splash: bool, measuring: bool) -> void:
 # Лоток и перетаскивание добавок
 # ---------------------------------------------------------------------------
 
+## Лоток добавок открыт только после урока бабки Нины (Story.FLAG_FORAGE_LESSON).
+func _additives_unlocked() -> bool:
+	return bool(WorldState.quest_flags.get(Story.FLAG_FORAGE_LESSON, false))
+
+
 func _tile_rect(index: int) -> Rect2:
 	return Rect2(8, 36 + index * 88, 80, 72)
 
@@ -296,7 +315,7 @@ func _tile_at(pos: Vector2) -> String:
 
 
 func _on_tray_input(event: InputEvent) -> void:
-	if _finished or not is_open():
+	if _finished or not is_open() or not _additives_unlocked():
 		return
 	if not (event is InputEventMouseButton):
 		return
@@ -315,6 +334,10 @@ func _on_tray_input(event: InputEvent) -> void:
 
 func _update_drag(delta: float) -> void:
 	if _drag_item == "":
+		return
+	# Лоток закрыли (флаг снят) — перетаскивание обрываем.
+	if not _additives_unlocked():
+		_drag_item = ""
 		return
 	var mouse := _canvas.get_local_mouse_position()
 	_ghost = _ghost.lerp(mouse, clampf(delta * 14.0, 0.0, 1.0))
@@ -355,6 +378,8 @@ func _draw_icon(canvas: Control, item: String, at: Vector2, size_f: float, alpha
 
 
 func _on_tray_draw() -> void:
+	if not _additives_unlocked():
+		return
 	var font := ThemeDB.fallback_font
 	_tray.draw_string(font, Vector2(8, 22), "Добавки", HORIZONTAL_ALIGNMENT_LEFT, 84, 14, COL_TEXT)
 	for i in TRAY_ITEMS.size():

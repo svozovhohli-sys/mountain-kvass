@@ -39,7 +39,7 @@ const SELF_CHECKOUT := {
 	"id": "self_checkout",
 	"flag": "has_self_checkout",
 	"name": "Касса самообслуживания",
-	"price": 2500,
+	"price": 5000,
 	"icon": "checkout",
 	"description": "Покупатель сам пробивает бутылку — продажа без торга, в один клик.",
 }

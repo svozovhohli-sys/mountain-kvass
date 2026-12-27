@@ -1,7 +1,8 @@
 class_name CoolingMinigame
 extends "res://ui/minigames/warm_minigame.gd"
-## Охлаждение сусла: термометр стартует с 90 °C. Кнопка «Размешать / Остудить»
-## сбивает температуру на ~4–5 °C, сусло остывает и само, но медленно.
+## Охлаждение сусла: термометр стартует с температуры партии (context["temp"],
+## по умолчанию 90 °C). Кнопка «Размешать / Остудить» сбивает температуру на
+## ~4–5 °C, сусло остывает и само, но медленно.
 ## Удержи температуру в коридоре 22–28 °C одну секунду — и сусло готово к бочке.
 ##
 ## Результат: value "ok" + temp (поймал коридор); value "cold" + temp —
@@ -17,7 +18,9 @@ const STIR_DROP := 4.5
 const STIR_JITTER := 1.0
 const SCALE_MIN := 15.0
 const SCALE_MAX := 95.0
-const CANVAS_SIZE := Vector2(400, 150)
+## Низ колбы термометра — TUBE_BOTTOM + 10 (центр) + 14 (радиус) = 152,
+## поэтому высота холста 168: колба не обрезается снизу.
+const CANVAS_SIZE := Vector2(400, 168)
 const TUBE_X := 92.0
 const TUBE_WIDTH := 22.0
 const TUBE_TOP := 12.0
@@ -58,7 +61,8 @@ func _build_content(content: VBoxContainer) -> void:
 
 
 func _on_open() -> void:
-	_temp = START_TEMP
+	# Термометр стартует с реальной температуры партии, а не всегда с 90 °C.
+	_temp = clampf(float(context.get("temp", START_TEMP)), 0.0, START_TEMP)
 	_hold = 0.0
 	_stirs = 0
 	_finished = false

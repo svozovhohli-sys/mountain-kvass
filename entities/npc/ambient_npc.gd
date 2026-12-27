@@ -144,9 +144,11 @@ func _nina_lesson() -> Array:
 	if not lesson_seen:
 		WorldState.quest_flags[Story.FLAG_FORAGE_LESSON] = true
 		out.append_array(NINA_FORAGE_LINES)
-		if not _flag(Story.FLAG_CONTRACTS_LESSON):
-			WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
-			out.append(CONTRACTS_NOTE)
+	# Доска заказов — только после открытия платежа (первая продажа): до этого
+	# «+50% за заказ» — спойлер о системе, которой игрок ещё не видел.
+	if not _flag(Story.FLAG_CONTRACTS_LESSON) and Story.is_payment_open():
+		WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
+		out.append(CONTRACTS_NOTE)
 	if not _flag(Story.FLAG_NINA_QUEST_DONE) and (lesson_seen or _has_forage()):
 		WorldState.quest_flags[Story.FLAG_NINA_QUEST_DONE] = true
 		EventBus.notification.emit("Баба Нина: лесные дары — твой квас")

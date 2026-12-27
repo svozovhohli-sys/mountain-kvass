@@ -147,8 +147,20 @@ func _refresh_clock() -> void:
 func _refresh_stats() -> void:
 	day_label.text = "День %d" % WorldState.day
 	money_label.text = "Деньги: %s ₽" % _format_money(WorldState.money)
+	var debt_open := _payment_open()
+	debt_label.visible = debt_open
+	debt_stage_label.visible = debt_open
+	debt_total_label.visible = debt_open
 	debt_label.text = "Долг: %s ₽" % _format_money(WorldState.debt)
 	_refresh_debt_stage()
+
+
+## Платёж по долгу ещё не открыт сюжетом? Тогда блок долга в HUD — спойлер:
+## прячем его целиком до первой продажи, пока игрок не узнал цифры.
+func _payment_open() -> bool:
+	if Story != null:
+		return bool(Story.is_payment_open())
+	return bool(WorldState.quest_flags.get("first_sale_done", false))
 
 
 ## Этап рассрочки и общий долг. Пороги — из Story.DEBT_STAGES (через хелпер окна долга).
@@ -284,7 +296,7 @@ func _quest_text(step_id: String) -> String:
 		"first_machine":
 			return "собрать первый станок на верстаке в сарае"
 		"automate":
-			return "собрать станки автоматизации: мешалку, сухаререзку или разливочный"
+			return "собрать улучшения для хозяйства и станков — варка и розлив пойдут сами"
 		"pay_debt":
 			return "погасить долг: осталось %s ₽ — платежи у Степана [R] или в лавке" % _format_money(WorldState.debt)
 		"ending_choice":
@@ -302,6 +314,9 @@ func _on_quest_updated(step_id: String, text: String) -> void:
 		quest_label.text = "Дело: %s" % _step_text(step_id)
 	else:
 		quest_label.text = "Дело: %s" % text
+	# Веха могла открыть платёж (награда/долг) без изменения денег — блок
+	# долга должен появиться сразу, а не после следующего платежа.
+	_refresh_stats()
 
 
 func _on_notification(text: String) -> void:

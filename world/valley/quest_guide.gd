@@ -51,7 +51,9 @@ const PLOT_POSITION := Vector3(-7.0, 0.0, -2.4)
 const PLOT_HEIGHT := 1.6
 const WORKBENCH_POSITION := Vector3(10.4, 0.0, -13.9)
 const WORKBENCH_HEIGHT := 3.8
-const SHOP_POSITION := Vector3(6.0, 0.0, 56.5)
+## Лавка у дороги: точка совпадает с узлом Stations/Shop в valley.tscn
+## (transform ... 55, 0, 54.5). Маркер ведёт к прилавку, а не в пустое поле.
+const SHOP_POSITION := Vector3(55.0, 0.0, 54.5)
 const SHOP_HEIGHT := 2.6
 ## Жители из ValleyBuilder (BABA_NINA_POSITION / MASTER_IGNAT_POSITION).
 const NINA_POSITION := Vector3(-6.2, 0.0, 5.2)

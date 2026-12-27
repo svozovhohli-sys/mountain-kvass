@@ -17,8 +17,11 @@ extends StationInteractable
 ## взмах, чтобы игрок не ждал впустую. Сон (advance_day) остужает партию сразу.
 ##
 ## Фаза 2.2: скрафченная «Мешалка сусла» (machine_id = auto_stirrer) крутит
-## лопасти сама, но охлаждение остаётся ручным: ускорения от мешалки нет,
-## вторая мини-игра «Охлаждение» честная. [E] по-прежнему даёт −8 °C за взмах.
+## лопасти сама и обдувает сусло холодным воздухом: новой партии этап охлаждения
+## не нужен — после варки она сразу готова к закваске (wort_temp не растёт),
+## мини-игра «Охлаждение» и tick_cooling() не требуются, слив в бочку и
+## автоварка не блокируются температурой. Уже горячая партия (старый сейв или
+## партия без мешалки) по-прежнему остужается вручную: tick_cooling() и [E] −8 °C.
 
 const BrewingScript := preload("res://ui/minigames/brewing_minigame.gd")
 const CoolingScript := preload("res://ui/minigames/cooling_minigame.gd")
@@ -40,7 +43,7 @@ const COOL_DEG_PER_GAME_HOUR := 36.0
 ## Один взмах/ковш холодной воды.
 const STIR_DROP_DEG := 8.0
 
-## Фаза 2.2: мешалка — станок с верстака (только флаг/визуал, охлаждение не меняет).
+## Фаза 2.2: мешалка — станок с верстака: сама мешает сусло и убирает охлаждение.
 const AUTO_STIRRER := "auto_stirrer"
 
 ## Добавки сусла: сорт → предмет инвентаря (списывается 1 шт.).
@@ -73,14 +76,15 @@ func _process(delta: float) -> void:
 
 
 ## Автоварка классики с мешалкой (альт-клавиша): мгновенно, качество ok, без мини-игры.
+## Мешалка убирает охлаждение, поэтому автоварка не ждёт остывания партии.
 func get_alt_prompt(_player: Node) -> String:
-	if not has_auto_stirrer() or is_wort_hot():
+	if not has_auto_stirrer():
 		return ""
 	return "[R] Автоварка классики (мешалка)"
 
 
 func alt_interact(_player: Node) -> void:
-	if not has_auto_stirrer() or is_wort_hot() or _busy or _minigame != null:
+	if not has_auto_stirrer() or _busy or _minigame != null:
 		return
 	boil("ok", 1.0)
 
@@ -89,7 +93,7 @@ func get_prompt(player: Node) -> String:
 	var temp := wort_temp()
 	if temp > PITCH_MAX_TEMP:
 		if has_auto_stirrer():
-			return "[E] Мешалка сусла: размешать вручную, %.0f °C (в бочку — 22–28 °C)" % temp
+			return "[E] Мешалка сусла: размешать вручную, %.0f °C — обдует и сразу в бочку" % temp
 		return "[E] Размешать сусло: %.0f °C (в бочку — 22–28 °C)" % temp
 	if temp > AMBIENT_TEMP + 0.5:
 		return "Сусло остыло: %.0f °C — можно переливать в бочку" % temp
@@ -102,7 +106,11 @@ func get_prompt(player: Node) -> String:
 
 ## Пока сусло горячее, [E] — это охлаждение (мини-игра «Охлаждение»).
 func _build_minigame(player: Node) -> MinigameBase:
-	if wort_temp() > PITCH_MAX_TEMP:
+	# С мешалкой этапа охлаждения нет: старая горячая партия (сейв / партия без
+	# мешалки) обдувается сразу, и мини-игра «Охлаждение» не открывается.
+	if is_wort_hot() and has_auto_stirrer():
+		_cool_instantly()
+	if is_wort_hot():
 		return CoolingScript.new()
 	if WorldState.get_item_count(RUSKS) < 1:
 		EventBus.notification.emit("Сначала нужны сухари")
@@ -119,6 +127,8 @@ func _make_context(player: Node) -> Dictionary:
 	if is_wort_hot():
 		ctx["title"] = "Охлаждение сусла"
 		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт."
+		# Термометр мини-игры стартует с реальной температуры партии, а не всегда с 90 °C.
+		ctx["temp"] = wort_temp()
 	else:
 		ctx["title"] = "Кипячение сусла"
 		ctx["hint"] = "Держи огонь и температуру 88–96 °C, мешай, чтобы пена не убежала."
@@ -150,7 +160,10 @@ func _finish_cooling(result: Dictionary) -> void:
 
 ## additive: "" (классика) / "berry" / "herbal". Добавка списывается 1 шт. при варке.
 func boil(quality: String = "ok", quality_score: float = 1.0, additive: String = "") -> bool:
-	if wort_temp() > PITCH_MAX_TEMP:
+	# С мешалкой охлаждение не блокирует варку: старая горячая партия обдувается сразу.
+	if is_wort_hot() and has_auto_stirrer():
+		_cool_instantly()
+	if is_wort_hot():
 		EventBus.notification.emit("Прошлая партия ещё горячая — сначала остудите")
 		return false
 	if WorldState.get_item_count(RUSKS) < 1:
@@ -178,11 +191,18 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 	# Числовое качество помешивания (0..1) — по образцу barrel_station «smoke».
 	WorldState.batch_quality["boil_quality"] = clampf(quality_score, 0.0, 1.0)
 	# Свежее сусло горячее: в бочку его пустят только после охлаждения.
-	_set_wort_temp(HOT_TEMP)
+	# С мешалкой охлаждения нет: она обдувает сусло, и партия сразу готова к закваске.
+	var with_stirrer := has_auto_stirrer()
+	if with_stirrer:
+		WorldState.batch_quality.erase("wort_temp")
+	else:
+		_set_wort_temp(HOT_TEMP)
 	WorldState.apply_intent({
 		"action": "set_station",
 		"station_id": station_id,
-		"data": {"state": "done", "payload": {"boil": quality, "wort_temp": HOT_TEMP}},
+		"data": {"state": "done", "payload": {
+			"boil": quality, "wort_temp": AMBIENT_TEMP if with_stirrer else HOT_TEMP,
+		}},
 	})
 	if player != null:
 		give_output(player, WORT)
@@ -193,9 +213,12 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 	elif additive == "herbal":
 		EventBus.notification.emit("Сварено травяное сусло! %.0f °C" % wort_temp())
 	elif quality == "spilled":
-		EventBus.notification.emit("Сусло убежало, но часть спасена — остудите до 22–28 °C")
-	elif has_auto_stirrer():
-		EventBus.notification.emit("Сусло готово: %.0f °C — остудите вручную до 22–28 °C" % wort_temp())
+		if with_stirrer:
+			EventBus.notification.emit("Сусло убежало, но часть спасена — мешалка обдула его: можно в бочку")
+		else:
+			EventBus.notification.emit("Сусло убежало, но часть спасена — остудите до 22–28 °C")
+	elif with_stirrer:
+		EventBus.notification.emit("Мешалка размешала и обдула сусло: %.0f °C — можно сразу в бочку" % wort_temp())
 	else:
 		EventBus.notification.emit("Сусло готово: %.0f °C — остудите до 22–28 °C" % wort_temp())
 	return true
@@ -222,13 +245,23 @@ func is_ready_for_pitching() -> bool:
 
 
 ## Охлаждение по реальному времени (вызывается из _process и тестами).
-## Мешалка (auto_stirrer) на скорость остывания не влияет.
+## Для горячей партии без мешалки (и для старых сейвов) скорость прежняя;
+## новая партия с мешалкой горячей не становится вовсе (см. boil()).
 func tick_cooling(real_seconds: float) -> void:
 	var temp := wort_temp()
 	if temp <= AMBIENT_TEMP or real_seconds <= 0.0:
 		return
 	var drop := COOL_DEG_PER_GAME_HOUR * real_seconds / REAL_SECONDS_PER_GAME_HOUR
 	_set_wort_temp(temp - drop)
+
+
+## Мешалка обдувает сусло: горячая партия сразу становится готовой к закваске.
+## Этап охлаждения (CoolingMinigame, tick_cooling, [E]-взмахи) пропадает.
+func _cool_instantly() -> void:
+	if wort_temp() <= AMBIENT_TEMP:
+		return
+	_set_wort_temp(AMBIENT_TEMP)
+	EventBus.notification.emit("Мешалка обдула сусло: %.0f °C — можно в бочку" % wort_temp())
 
 
 ## true — «Мешалка сусла» скрафчена на верстаке (Фаза 2.2).
