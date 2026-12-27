@@ -7,12 +7,20 @@ extends SceneTree
 ## Как и в test_core/test_step2, автолоады ищутся через /root: в режиме
 ## `--script` глобальные имена компилируются позже этого файла.
 ##
-## Тест проходит полный цикл Фазы 1 через публичные методы станций
-## (plant/water/harvest/roast/boil/ferment/bottle/craft) и WorldState intents —
-## ровно то же, что делает игрок руками, только без мыши.
+## Тест проходит полный цикл Фазы 1..2.2 через публичные методы станций
+## (plant/water/harvest/roast/boil/ferment/bottle/craft) и WorldState intents,
+## но предметы существуют физически: руки игрока (CarryComponent), кузов
+## тачки и кузов пикапа, а не скрытый словарь-инвентарь. Станции спрашивают
+## ItemAccess.count_near у своей точки, поэтому тест возит тачку/пикап к
+## станкам ровно так же, как это делал бы игрок.
 
 const VALLEY_PATH := "res://world/valley/valley.tscn"
 const TEST_LABEL_ID := "step3_lbl"
+
+const ItemAccessScript := preload("res://core/item_access.gd")
+const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+
+const PLAYER_START := Vector3(0.0, 0.2, 8.4)
 
 var _world: Node
 var _bus: Node
@@ -167,29 +175,52 @@ func _test_scene() -> void:
 func _test_cycle() -> void:
 	print("\n[Цикл: рожь -> квас -> этикетка -> продажа -> крафт]")
 	_world.reset_new_game()
-	_layers_wait()
+	await process_frame
+
+	# Во дворе стоит декоративная бутылка кваса (STARTER_PROPS в valley.gd).
+	# Она физическая и настоящая, поэтому дальше считаем бутылки относительно неё.
+	var yard_bottle := _ground_count("bottle_kvass_classic")
+	_check_eq(yard_bottle, 1, "во дворе есть декоративная бутылка (STARTER_PROPS)")
+
+	# --- Тачка-склад на время цикла ---------------------------------------
+	# Руки вмещают ровно один предмет, а варка/брожение требуют держать сразу
+	# сусло и дрожжи, партию и тару. Поэтому на цикл тачку собираем фикстурой —
+	# это тот же физический кузов, а не скрытый инвентарь. Настоящий крафт
+	# тачки проверим ниже, когда появится пикап и освободится место.
+	_world.apply_intent({"action": "craft_machine", "machine_id": "handcart"})
+	await process_frame
+	var cart := _cart()
+	_check(cart != null and bool(cart.call("is_built")),
+		"тестовая тачка-склад собрана (фикстура цикла)")
 
 	# --- Степан: стартовый набор -------------------------------------------
 	var stepan := _node("Stations/Stepan")
 	stepan.call("interact", _player)
 	await process_frame
-	_check_eq(int(_world.get_item_count("rye_seeds")), 4, "Степан выдал 4 rye_seeds")
-	_check_eq(int(_world.get_item_count("yeast")), 2, "Степан выдал 2 yeast")
-	_check_eq(int(_world.get_item_count("empty_bottle")), 4, "Степан выдал 4 empty_bottle")
-	_check_eq(int(_world.get_item_count("rye_grain")), 2, "Степан выдал 2 rye_grain")
+	_check_eq(_prop_count("stepan_starter_prop", "rye_seeds"), 4,
+		"Степан выдал 4 rye_seeds физическими предметами")
+	_check_eq(_prop_count("stepan_starter_prop", "yeast"), 2,
+		"Степан выдал 2 yeast физическими предметами")
+	_check_eq(_prop_count("stepan_starter_prop", "empty_bottle"), 4,
+		"Степан выдал 4 empty_bottle физическими предметами")
+	_check_eq(_prop_count("stepan_starter_prop", "rye_grain"), 2,
+		"Степан выдал 2 rye_grain физическими предметами")
 	_check(bool(_world.quest_flags.get("stepan_intro_done", false)), "флаг stepan_intro_done")
 	_check_eq(String(_world.quest_step), "grow_rye", "квест перешёл на grow_rye")
-	_close_dialog("StepanDialog")
+	await _close_dialog("StepanDialog")
 
 	# --- Огород: посадить, полить, подождать, собрать ----------------------
 	var plot := _node("Stations/Plot01")
+	_check(_take_prop("rye_seeds"), "семя ржи взято в руки")
+	_check_eq(_hand(), "rye_seeds", "семя ржи в руках игрока")
 	_check(bool(plot.call("plant")), "посев ржи на Plot01")
+	_check(not bool(_carry.call("is_carrying")), "семя израсходовано из рук")
 	var plot_data: Dictionary = _world.get_plot("plot_01")
 	_check_eq(String(plot_data.get("crop", "")), "rye", "на грядке выросла рожь (crop)")
 	_check(is_equal_approx(float(plot_data.get("growth", 0.0)), 0.2), "рост стартует с 0.2")
 
 	_node("Stations/Stream").call("interact", _player)
-	_check_eq(String(_carry.get("carried_item_id")), "water_bucket", "ручей даёт ведро в руки")
+	_check_eq(_hand(), "water_bucket", "ручей даёт ведро в руки")
 	_check(bool(_carry.call("is_carrying_heavy")), "ведро считается тяжёлым (−25% скорости)")
 
 	_check(bool(plot.call("water", _player)), "полив грядки из ведра")
@@ -204,23 +235,28 @@ func _test_cycle() -> void:
 	await process_frame
 	_check(bool(plot.call("is_ripe")), "рожь созрела после двух дней")
 
-	var grain_before := int(_world.get_item_count("rye_grain"))
+	_park_cart_at(plot)
 	_check(bool(plot.call("harvest", _player)), "сбор ржи")
-	_check_eq(int(_world.get_item_count("rye_grain")), grain_before + 3, "сбор даёт +3 rye_grain")
+	_check_eq(_cart_count("rye_grain"), 3, "сбор даёт +3 rye_grain в кузов тачки")
 	_check_eq(String(_world.get_plot("plot_01").get("crop", "")), "", "грядка снова пустая")
 
 	# --- Печь: зерно -> сухари --------------------------------------------
 	var oven := _node("Stations/OvenStation")
+	_park_cart_at(oven)
 	_check(bool(oven.call("roast", "medium")), "обжарка 2 rye_grain -> 2 rye_rusks")
-	_check_eq(int(_world.get_item_count("rye_rusks")), 2, "сухарей 2")
+	_check_eq(_cart_count("rye_rusks"), 2, "сухарей 2 в кузове у печи")
+	_check_eq(_cart_count("rye_grain"), 1, "на обжарку ушло 2 зерна")
 	_check_eq(String(_world.batch_quality.get("roast", "")), "medium", "качество обжарки = medium")
 
 	# --- Котёл: сухари + вода -> горячее сусло ----------------------------
 	var boiler := _node("Stations/BoilerStation")
+	_park_cart_at(boiler)
 	_node("Stations/Stream").call("interact", _player)
+	_check_eq(_hand(), "water_bucket", "ручей даёт ведро под сусло")
 	_check(bool(boiler.call("boil", "ok")), "кипячение -> сусло")
-	_check_eq(String(_carry.get("carried_item_id")), "wort_bucket", "сусло в руках")
-	_check_eq(int(_world.get_item_count("rye_rusks")), 1, "один сухарь израсходован")
+	_check(not bool(_carry.call("is_carrying")), "ведро израсходовано из рук при варке")
+	_check_eq(_cart_count("rye_rusks"), 1, "один сухарь израсходован")
+	_check_eq(_cart_count("wort_bucket"), 1, "сусло — в кузове тачки у котла")
 	_check(is_equal_approx(float(boiler.call("wort_temp")), 90.0), "сусло после варки 90 °C")
 	_check(String(boiler.call("get_prompt", _player)).contains("Размешать"),
 		"подсказка котла предлагает размешать сусло")
@@ -229,11 +265,12 @@ func _test_cycle() -> void:
 
 	# --- Шаг охлаждения: в бочку нельзя лить 90 °C ------------------------
 	var barrel := _node("Stations/BarrelStation")
+	_park_cart_at(barrel)
 	_check(String(barrel.call("get_prompt", _player)).contains("горяч"),
 		"бочка подсказывает остудить сусло")
 	_check(not bool(barrel.call("ferment", "optimal")), "горячее сусло в бочку не льётся")
-	_check_eq(int(_world.get_item_count("wort_bucket")), 0, "ведро сусла осталось у игрока")
-	_check_eq(int(_world.get_item_count("fermented_kvass")), 0, "партия не испорчена")
+	_check_eq(_cart_count("wort_bucket"), 1, "ведро сусла осталось в кузове, не в бочке")
+	_check_eq(_world_total("fermented_kvass"), 0, "партия не испорчена")
 
 	# Автоматическое остывание по игровому времени: 30 реальных секунд = 40 минут.
 	boiler.call("tick_cooling", 30.0)
@@ -252,21 +289,29 @@ func _test_cycle() -> void:
 	_check(bool(boiler.call("is_ready_for_pitching")), "сусло готово к закваске")
 
 	# --- Бочка: сусло + дрожжи -> квас ------------------------------------
+	_check(_take_prop("yeast"), "закваска взята в руки")
+	_check(_stow_hands_to_cart(), "закваска убрана в кузов к бочке")
+	_check_eq(_cart_count("yeast"), 1, "дрожжи ждут у бочки в кузове")
 	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 6 fermented_kvass (ящик)")
-	_check_eq(int(_world.get_item_count("fermented_kvass")), 6, "кваса 6")
-	_check_eq(int(_world.get_item_count("yeast")), 1, "дрожжи израсходованы (осталось 1)")
+	_check_eq(_cart_count("fermented_kvass"), 6, "кваса 6 в кузове")
+	_check_eq(_cart_count("yeast"), 0, "дрожжи израсходованы из кузова")
+	_check_eq(_world_total("yeast"), 1, "вторая закваска осталась в мире")
 	_check_eq(String(_world.batch_quality.get("ferment", "")), "optimal", "качество брожения = optimal")
 	_check(not _world.batch_quality.has("wort_temp"), "после брожения температура сброшена")
 	_check(not bool(_carry.call("is_carrying")), "руки освободились после бочки")
 
 	# --- Розлив ------------------------------------------------------------
+	_check(_take_prop("empty_bottle"), "пустая бутылка взята в руки")
+	_check(_stow_hands_to_cart(), "пустая бутылка убрана в кузов")
+	_check_eq(_cart_count("empty_bottle"), 1, "пустая тара ждёт у розлива")
 	var bottling := _node("Stations/BottlingStation")
+	_park_cart_at(bottling)
+	_stand_at(bottling.global_position)
 	_check(bool(bottling.call("bottle", "ok")), "розлив -> бутылка кваса")
-	# Готовая бутылка уходит в руки игрока; [F] (drop_carry) кладёт её в инвентарь.
-	_check_eq(String(_carry.get("carried_item_id")), "bottle_kvass_classic", "бутылка в руках после розлива")
-	_carry.call("drop_carry")
-	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 1, "бутылок кваса 1")
-	_check_eq(int(_world.get_item_count("empty_bottle")), 3, "пустых бутылок осталось 3")
+	# Готовая бутылка уходит в руки игрока только когда он рядом со столом розлива.
+	_check_eq(_hand(), "bottle_kvass_classic", "бутылка в руках после розлива")
+	_check_eq(_cart_count("empty_bottle"), 0, "пустая бутылка израсходована")
+	_check_eq(_cart_count("fermented_kvass"), 5, "кваса осталось 5")
 
 	# --- Этикетка ---------------------------------------------------------
 	var price_before := _price()
@@ -305,7 +350,8 @@ func _test_cycle() -> void:
 		shop_ui.call("sell_bottle")
 		await process_frame
 		_check_eq(int(_world.money), price_before, "первая продажа дала %d ₽" % price_before)
-		_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 0, "бутылка продана")
+		_check_eq(_world_total("bottle_kvass_classic"), yard_bottle,
+			"бутылка продана и ушла из мира (на дворе остаётся только декоративная)")
 		_check(bool(_world.quest_flags.get("first_sale_done", false)), "флаг first_sale_done")
 		shop_ui.call("cancel")
 		await process_frame
@@ -319,6 +365,7 @@ func _test_cycle() -> void:
 	_check_eq(String(_world.batch_quality.get("sort", "")), "okroshka", "выбран окрошечный сорт")
 
 	_node("Stations/Stream").call("interact", _player)
+	_park_cart_at(boiler)
 	_check(bool(boiler.call("boil", "ok")), "вторая варка (сусло под окрошечный)")
 	_check(is_equal_approx(float(boiler.call("wort_temp")), 90.0), "новая партия снова горячая")
 	var pitch_loops := 0
@@ -327,20 +374,33 @@ func _test_cycle() -> void:
 		pitch_loops += 1
 	_check(bool(boiler.call("is_ready_for_pitching")), "вторая партия остыла до 22–28 °C")
 
+	# Под вторую партию нужно место: две классики выгружаем на землю (они
+	# остаются физическими предметами, а не исчезают из учёта).
+	_check(_unload_from_cart("fermented_kvass", 2),
+		"две классики выгружены на землю — место под окрошечную партию")
+	_check_eq(_cart_count("fermented_kvass"), 3, "в кузове осталось 3 классики")
+
+	_check(_take_prop("yeast"), "вторая закваска взята в руки")
+	_check(_stow_hands_to_cart(), "вторая закваска убрана в кузов")
+	_park_cart_at(barrel)
 	_check(bool(barrel.call("ferment", "optimal")), "окрошечное брожение")
-	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 6, "окрошечного кваса 6")
-	_check_eq(int(_world.get_item_count("fermented_kvass")), 5, "остаток классики не тронут")
-	_check_eq(int(_world.get_item_count("yeast")), 0, "дрожжи кончились")
+	_check_eq(_cart_count("fermented_kvass_okroshka"), 6, "окрошечного кваса 6 в кузове")
+	_check_eq(_world_total("fermented_kvass"), 5, "остаток классики не тронут")
+	_check_eq(_world_total("yeast"), 0, "дрожжи кончились во всём мире")
 	_check_eq(String(_world.batch_quality.get("sort", "")), "classic_rye",
 		"выбор сорта сброшен на классический после партии")
 	_check_eq(String(_world.batch_quality.get("bottle_sort", "")), "okroshka",
 		"розлив помнит сорт последней партии")
 
+	_check(_unload_from_cart("fermented_kvass", 1),
+		"ещё одна классика на землю — место под пустую тару")
+	_check(_take_prop("empty_bottle"), "пустая бутылка под окрошечный розлив")
+	_check(_stow_hands_to_cart(), "тара убрана в кузов")
+	_park_cart_at(bottling)
+	_stand_at(bottling.global_position)
 	_check(bool(bottling.call("bottle", "ok")), "розлив окрошечного")
-	_check_eq(String(_carry.get("carried_item_id")), "bottle_kvass_okroshka", "окрошечная в руках")
-	_carry.call("drop_carry")
-	_check_eq(int(_world.get_item_count("bottle_kvass_okroshka")), 1, "бутылка окрошечного")
-	_check_eq(int(_world.get_item_count("fermented_kvass_okroshka")), 5, "осталось 5 окрошечного кваса")
+	_check_eq(_hand(), "bottle_kvass_okroshka", "окрошечная в руках")
+	_check_eq(_cart_count("fermented_kvass_okroshka"), 5, "осталось 5 окрошечного кваса")
 
 	shop.call("interact", _player)
 	await process_frame
@@ -352,8 +412,7 @@ func _test_cycle() -> void:
 		shop_ui.call("sell_okroshka")
 		await process_frame
 		_check_eq(int(_world.money), okroshka_money + 190, "лавка приняла окрошечный за 190 ₽")
-		_check_eq(int(_world.get_item_count("bottle_kvass_okroshka")), 0,
-			"бутылка окрошечного продана")
+		_check_eq(_world_total("bottle_kvass_okroshka"), 0, "бутылка окрошечного продана")
 		shop_ui.call("cancel")
 		await process_frame
 
@@ -366,7 +425,7 @@ func _test_cycle() -> void:
 		"открыт чертёж штампа (bp_label_stamp -> machine label_stamp)")
 	_check(bool(_world.quest_flags.get("bp_label_stamp_known", false)), "флаг bp_label_stamp_known")
 	_check(bool(_world.quest_flags.get("stepan_reward_paid", false)), "флаг stepan_reward_paid")
-	_close_dialog("StepanDialog")
+	await _close_dialog("StepanDialog")
 
 	# --- Верстак: без чертежа станок не собирается ------------------------
 	var gate_bench := _node("Stations/Workbench")
@@ -437,46 +496,109 @@ func _test_cycle() -> void:
 	bottler_pickup.call("interact", _player)
 	_check((_world.blueprints_known as Array).has("auto_bottler"), "подобран чертёж разливочного станка")
 
+	# --- Игнат отдаёт ключи от пикапа после Акта I ------------------------
+	ignat.call("interact", _player)
+	await process_frame
+	_check(bool(_world.quest_flags.get("truck_unlocked", false)),
+		"Игнат отдал ключи от пикапа после Акта I")
+	await _close_dialog("MasterIgnatDialog")
+	var truck := _truck()
+	_check(truck != null and bool(truck.call("has_keys")), "у пикапа есть ключи")
+
 	# --- Материалы у сарая ------------------------------------------------
+	# Товар продаётся, а кузов тачки нужен под доски и лом: партию с рук
+	# раскладываем на землю у двора — предметы остаются в мире.
+	_check(_drop_cart_all(), "кузов тачки освобождён под материалы")
+	_check_eq(int(cart.call("cargo_total")), 0, "тачка пуста перед сбором материалов")
+
+	_park_cart_at(gate_bench)
 	for entry in [
 		["Stations/ResourceBirch", "birch_wood", 2],
-		["Stations/ResourcePine", "pine_wood", 3],
-		["Stations/ResourceScrap", "scrap_metal", 4],
 		["Stations/ResourceCloth", "cloth", 1],
+		["Stations/ResourceScrap", "scrap_metal", 4],
+	]:
+		var pile := _node(String(entry[0]))
+		pile.call("interact", _player)
+		_check_eq(_cart_count(String(entry[1])), int(entry[2]),
+			"кучка даёт %s ×%d в кузов" % [String(entry[1]), int(entry[2])])
+
+	# --- Крафт штампа этикеток -------------------------------------------
+	_stand_at(gate_bench.global_position)
+	gate_bench.call("interact", _player)
+	await process_frame
+	var stamp_ui := _layer_node("CraftUi")
+	_check(stamp_ui != null, "верстак открывает UI для штампа")
+	if stamp_ui != null:
+		_check(bool(stamp_ui.call("craft", "label_stamp")), "крафт штампа этикеток")
+		_check((_world.machines_built as Array).has("label_stamp"), "label_stamp собран")
+		_check_eq(_cart_count("birch_wood"), 0, "берёза израсходована")
+		_check_eq(_cart_count("cloth"), 0, "ткань израсходована")
+		_check_eq(_cart_count("scrap_metal"), 2, "из лома осталось 2 — под тачку")
+		stamp_ui.call("cancel")
+		await process_frame
+
+	# Остаток материалов: сосна и верёвка.
+	_stand_at(PLAYER_START)
+	for entry in [
+		["Stations/ResourcePine", "pine_wood", 3],
 		["Stations/ResourceRope", "rope", 1],
 	]:
 		var pile := _node(String(entry[0]))
 		pile.call("interact", _player)
-		_check_eq(int(_world.get_item_count(String(entry[1]))), int(entry[2]),
-			"кучка даёт %s ×%d" % [entry[1], int(entry[2])])
+		_check_eq(_cart_count(String(entry[1])), int(entry[2]),
+			"кучка даёт %s ×%d в кузов" % [String(entry[1]), int(entry[2])])
 
-	# --- Верстак: крафт обоих станков -------------------------------------
-	var workbench := _node("Stations/Workbench")
-	workbench.call("interact", _player)
+	# --- Настоящий крафт тачки: ресурсы уже в кузове ----------------------
+	# Тачку-фикстуру убираем, ресурсы перекладываем в пикап и собираем тачку
+	# по-настоящему — списание идёт из физического кузова машины.
+	_check(_move_cart_to_truck(), "материалы переложены из тачки в пикап")
+	_check_eq(int(cart.call("cargo_total")), 0, "тачка пуста перед настоящим крафтом")
+	_check_eq(_truck_count("pine_wood"), 3, "сосна в кузове пикапа")
+	_check_eq(_truck_count("rope"), 1, "верёвка в кузове пикапа")
+	_check_eq(_truck_count("scrap_metal"), 2, "лом в кузове пикапа")
+
+	_world.machines_built.erase("handcart")
 	await process_frame
-	var craft_ui := _layer_node("CraftUi")
-	_check(craft_ui != null, "верстак открывает UI крафта")
-	if craft_ui != null:
-		_check(bool(craft_ui.call("craft", "label_stamp")), "крафт штампа этикеток")
-		_check(bool(craft_ui.call("craft", "handcart")), "крафт тачки")
-		_check((_world.machines_built as Array).has("label_stamp"), "label_stamp собран")
-		_check((_world.machines_built as Array).has("handcart"), "handcart собран")
-		_check_eq(int(_world.get_item_count("birch_wood")), 0, "берёза израсходована")
-		_check_eq(int(_world.get_item_count("pine_wood")), 0, "сосна израсходована")
-		_check_eq(int(_world.get_item_count("scrap_metal")), 0, "лом израсходован")
-		_check_eq(int(_world.get_item_count("cloth")), 0, "ткань израсходована")
-		_check_eq(int(_world.get_item_count("rope")), 0, "верёвка израсходована")
+	_check(not bool(cart.call("is_built")), "тачка-фикстура убрана перед настоящим крафтом")
+	_park_truck_at(gate_bench)
+	_stand_at(gate_bench.global_position)
+	gate_bench.call("interact", _player)
+	await process_frame
+	var cart_ui := _layer_node("CraftUi")
+	_check(cart_ui != null, "верстак открывает UI для настоящей тачки")
+	if cart_ui != null:
+		_check(bool(cart_ui.call("craft", "handcart")), "крафт тачки из досок, лома и верёвки")
+		_check((_world.machines_built as Array).has("handcart"), "handcart собран по-настоящему")
+		_check_eq(_truck_count("pine_wood"), 0, "сосна списана из пикапа")
+		_check_eq(_truck_count("rope"), 0, "верёвка списана из пикапа")
+		_check_eq(_truck_count("scrap_metal"), 0, "лом списан из пикапа")
+		cart_ui.call("cancel")
+		await process_frame
 
-		# --- Фаза 2.2: станки автоматизации (3 шт.) ------------------------
-		for entry in [["pine_wood", 8], ["birch_wood", 3], ["scrap_metal", 9], ["cloth", 2], ["rope", 2]]:
-			_world.apply_intent({"action": "add_item", "item_id": String(entry[0]), "qty": int(entry[1])})
-		_check(bool(craft_ui.call("craft", "auto_stirrer")), "крафт мешалки сусла (auto_stirrer)")
-		_check(bool(craft_ui.call("craft", "bread_cutter")), "крафт сухарорезки (bread_cutter)")
-		_check(bool(craft_ui.call("craft", "auto_bottler")), "крафт разливочного станка (auto_bottler)")
+	# --- Фаза 2.2: станки автоматизации (3 шт.) --------------------------
+	_check(_stock_truck("pine_wood", 5), "сосна для автоматизации — в кузове пикапа")
+	_check(_stock_truck("birch_wood", 2), "берёза для автоматизации — в кузове пикапа")
+	_check(_stock_truck("scrap_metal", 7), "лом для автоматизации — в кузове пикапа")
+	_check(_stock_truck("cloth", 1), "ткань для автоматизации — в кузове пикапа")
+	_check(_stock_truck("rope", 1), "верёвка для автоматизации — в кузове пикапа")
+
+	gate_bench.call("interact", _player)
+	await process_frame
+	var auto_ui := _layer_node("CraftUi")
+	_check(auto_ui != null, "верстак открывает UI автоматизации")
+	if auto_ui != null:
+		_check(bool(auto_ui.call("craft", "auto_stirrer")), "крафт мешалки сусла (auto_stirrer)")
+		_check(bool(auto_ui.call("craft", "bread_cutter")), "крафт сухарорезки (bread_cutter)")
+		_check(bool(auto_ui.call("craft", "auto_bottler")), "крафт разливочного станка (auto_bottler)")
 		_check((_world.machines_built as Array).has("auto_stirrer"), "auto_stirrer собран")
 		_check((_world.machines_built as Array).has("bread_cutter"), "bread_cutter собран")
 		_check((_world.machines_built as Array).has("auto_bottler"), "auto_bottler собран")
-		craft_ui.call("cancel")
+		_check_eq(_truck_count("pine_wood"), 0, "сосна автоматизации израсходована")
+		_check_eq(_truck_count("birch_wood"), 0, "берёза автоматизации израсходована")
+		_check_eq(_truck_count("scrap_metal"), 0, "лом автоматизации израсходован")
+		_check_eq(_truck_count("cloth"), 0, "ткань автоматизации израсходована")
+		_check_eq(_truck_count("rope"), 0, "верёвка автоматизации израсходована")
+		auto_ui.call("cancel")
 		await process_frame
 
 	# --- Мешалка не ускоряет остывание: охлаждение одинаковое с ней и без неё ---
@@ -503,9 +625,11 @@ func _test_cycle() -> void:
 	# --- Штамп на партию --------------------------------------------------
 	# Штампуются только реально готовые бутылки: без них стол не клеит этикетки.
 	var label_station := _node("Stations/LabelStation")
-	_check_eq(int(label_station.call("ready_bottle_count")), 0, "до розлива готовых бутылок нет")
-	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 3})
-	_check_eq(int(label_station.call("ready_bottle_count")), 3, "штамп видит 3 готовые бутылки")
+	_check_eq(int(label_station.call("ready_bottle_count")), 0, "до новой партии готовых бутылок нет")
+	_check(_stock_truck("bottle_kvass_classic", 3), "три готовые бутылки погружены в пикап")
+	_park_truck_at(label_station)
+	_check_eq(int(label_station.call("ready_bottle_count")), 3,
+		"штамп видит 3 готовые бутылки в кузове пикапа")
 	_check(String(label_station.call("get_alt_prompt", _player)).contains("Штамп"),
 		"после крафта у стола этикеток есть [R] Штамп")
 	label_station.call("alt_interact", _player)
@@ -513,55 +637,64 @@ func _test_cycle() -> void:
 		var bottle_band := _node("Stations/LabelStation/BottlePreview/Bottle%d/Label" % index) as MeshInstance3D
 		_check(bottle_band != null and bottle_band.visible,
 			"штамп наклеил этикетку на бутылку %d" % index)
-	# В headless физичные бутылки не спавнятся: инвентарь остаётся источником правды.
 	_check(label_station.get_node_or_null("StampedBottles") == null,
-		"в headless штамп не спавнит физичные бутылки")
+		"штамп не подменяет физичные бутылки фейковыми")
 	_check_eq(int(label_station.call("ready_bottle_count")), 3,
-		"штамп не тратит бутылки из инвентаря")
+		"штамп не тратит бутылки из кузова")
 
 	# --- Лавка: уксус, покупка, долг --------------------------------------
-	_world.apply_intent({"action": "add_item", "item_id": "vinegar_kvass", "qty": 1})
+	_check(_stock_truck("vinegar_kvass", 1), "уксусный квас доставлен в пикап")
+	_park_truck_at(shop)
 	shop.call("interact", _player)
 	await process_frame
 	shop_ui = _layer_node("ShopUi")
 	if shop_ui != null:
 		var money := int(_world.money)
 		shop_ui.call("sell_vinegar")
-		_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽")
+		_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽ из кузова")
 
-		var bottles := int(_world.get_item_count("empty_bottle"))
+		_stand_at(shop.global_position)
+		var bottles_before := _world_total("empty_bottle")
 		money = int(_world.money)
 		shop_ui.call("buy_item", "empty_bottle", 15)
 		_check_eq(int(_world.money), money - 15, "пустая бутылка стоит 15 ₽")
-		_check_eq(int(_world.get_item_count("empty_bottle")), bottles + 1, "бутылка в инвентаре")
+		_check_eq(_hand(), "empty_bottle", "купленная бутылка — физически в руках")
+		_check_eq(_world_total("empty_bottle"), bottles_before + 1, "бутылка появилась в мире")
 
 		var debt := int(_world.debt)
 		shop_ui.call("pay_debt", 100)
 		_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
+
+		if _hand() == "empty_bottle":
+			_carry.call("drop_carry")
 		shop_ui.call("cancel")
 		await process_frame
 
 	# --- Сухарорезка: ровная нарезка даёт лишний сухарь -------------------
-	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 2})
-	var rusks_before := int(_world.get_item_count("rye_rusks"))
+	_park_cart_at(oven)
+	_check(_stock_cart("rye_grain", 2), "2 меры зерна в кузове у печи")
+	var rusks_before := _cart_count("rye_rusks")
 	_check(bool(oven.call("roast", "medium")), "обжарка идёт и с сухарорезкой")
-	_check_eq(int(_world.get_item_count("rye_rusks")), rusks_before + 3,
+	_check_eq(_cart_count("rye_rusks"), rusks_before + 3,
 		"сухарорезка даёт 3 сухаря вместо 2")
 
 	# --- Автомат розлива: без мини-игры -----------------------------------
+	_park_cart_at(bottling)
+	_check(_stock_cart("fermented_kvass", 1), "квас для автомата розлива — в кузове")
+	_check(_stock_cart("empty_bottle", 1), "пустая тара для автомата — в кузове")
 	var batch_id := String(bottling.call("batch_item"))
 	var product_id := String(bottling.call("product_for", batch_id))
-	var product_before := int(_world.get_item_count(product_id))
-	var empties_before := int(_world.get_item_count("empty_bottle"))
-	var batch_before := int(_world.get_item_count(batch_id))
+	var product_before := _cart_count(product_id)
+	var empties_before := _cart_count("empty_bottle")
+	var batch_before := _cart_count(batch_id)
 	bottling.call("interact", _player)
 	await process_frame
-	_check(String(_carry.get("carried_item_id")) != product_id, "автомат не кладёт бутылку в руки игрока")
-	_check_eq(int(_world.get_item_count(product_id)), product_before + 1,
-		"автомат разлил бутылку (%s)" % product_id)
-	_check_eq(int(_world.get_item_count(batch_id)), batch_before - 1,
+	_check(_hand() != product_id, "автомат не кладёт бутылку в руки игрока")
+	_check_eq(_cart_count(product_id), product_before + 1,
+		"автомат разлил бутылку в кузов (%s)" % product_id)
+	_check_eq(_cart_count(batch_id), batch_before - 1,
 		"автомат израсходовал квас из бочки")
-	_check_eq(int(_world.get_item_count("empty_bottle")), empties_before - 1,
+	_check_eq(_cart_count("empty_bottle"), empties_before - 1,
 		"автомат израсходовал пустую бутылку")
 	_check(not _has_open_minigame(), "автомат розлива работает без мини-игры")
 	_check_eq(String(_world.batch_quality.get("bottle", "")), "ok",
@@ -575,7 +708,7 @@ func _test_cycle() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Хелперы
+# Хелперы: физические предметы, руки, кузов тачки и пикапа
 # ---------------------------------------------------------------------------
 
 func _node(path: String) -> Node:
@@ -612,8 +745,196 @@ func _price() -> int:
 	return int(shop.call("price_for_current_batch")) if shop != null else 0
 
 
-func _layers_wait() -> void:
-	pass
+# --- Физическое состояние мира --------------------------------------------
+
+func _cart() -> Node:
+	return get_first_node_in_group("handcart")
+
+
+func _truck() -> Node:
+	return get_first_node_in_group("pickup_truck")
+
+
+func _hand() -> String:
+	return String(_carry.get("carried_item_id"))
+
+
+func _cart_count(item_id: String) -> int:
+	var cart := _cart()
+	if cart == null or not cart.has_method("count_of"):
+		return 0
+	return int(cart.call("count_of", item_id))
+
+
+func _truck_count(item_id: String) -> int:
+	var truck := _truck()
+	if truck == null or not truck.has_method("count_of"):
+		return 0
+	return int(truck.call("count_of", item_id))
+
+
+## Сколько item_id лежит физическими телами (PhysProp) на земле.
+func _ground_count(item_id: String) -> int:
+	var total := 0
+	for node in get_nodes_in_group("phys_prop"):
+		if node.is_queued_for_deletion() or bool(node.get("_collected")):
+			continue
+		if String(node.get("item_id")) == item_id:
+			total += 1
+	return total
+
+
+## Сколько item_id в руках, тачке, пикапе и на земле. Нужно для проверок
+## «предмет не пропал, а лежит в мире».
+func _world_total(item_id: String) -> int:
+	return int(_hand() == item_id) + _cart_count(item_id) \
+		+ _truck_count(item_id) + _ground_count(item_id)
+
+
+## Сколько item_id лежит в физических пропах конкретной группы (стартовый набор).
+func _prop_count(group: String, item_id: String) -> int:
+	var total := 0
+	for node in get_nodes_in_group(group):
+		if node.is_queued_for_deletion() or bool(node.get("_collected")):
+			continue
+		if String(node.get("item_id")) == item_id:
+			total += 1
+	return total
+
+
+## Взять первый физический предмет этого вида в руки ([E] по пропу).
+func _take_prop(item_id: String) -> bool:
+	for node in get_nodes_in_group("phys_prop"):
+		if node.is_queued_for_deletion() or bool(node.get("_collected")):
+			continue
+		if String(node.get("item_id")) != item_id:
+			continue
+		node.call("interact", _player)
+		return _hand() == item_id
+	return false
+
+
+## Переложить то, что в руках, в кузов тачки. true — руки снова пусты.
+func _stow_hands_to_cart() -> bool:
+	if not bool(_carry.call("is_carrying")):
+		return true
+	var cart := _cart()
+	if cart == null or not bool(cart.call("is_built")):
+		return false
+	cart.call("interact", _player)
+	return not bool(_carry.call("is_carrying"))
+
+
+## Выгрузить из кузова на землю qty штук item_id (место под следующую партию).
+func _unload_from_cart(item_id: String, qty: int) -> bool:
+	var cart := _cart()
+	if cart == null:
+		return false
+	for _index in qty:
+		var taken := String(cart.call("take_item", item_id))
+		if taken.is_empty():
+			return false
+		if not bool(_carry.call("pick_up", taken)):
+			cart.call("add_item", taken)
+			return false
+		_carry.call("drop_carry")
+	return true
+
+
+## Выгрузить весь кузов тачки на землю.
+func _drop_cart_all() -> bool:
+	var cart := _cart()
+	if cart == null:
+		return false
+	while int(cart.call("cargo_total")) > 0:
+		var taken := String(cart.call("take_item"))
+		if taken.is_empty():
+			break
+		if not bool(_carry.call("pick_up", taken)):
+			cart.call("add_item", taken)
+			return false
+		_carry.call("drop_carry")
+	return true
+
+
+## Переложить весь груз тачки в кузов пикапа: предметы идут через руки.
+func _move_cart_to_truck() -> int:
+	var cart := _cart()
+	var truck := _truck()
+	if cart == null or truck == null:
+		return 0
+	var moved := 0
+	while int(cart.call("cargo_total")) > 0:
+		var taken := String(cart.call("take_item"))
+		if taken.is_empty():
+			break
+		if not bool(_carry.call("pick_up", taken)):
+			cart.call("add_item", taken)
+			break
+		if bool(truck.call("load_from_player", _player)):
+			moved += 1
+		else:
+			_carry.call("drop_carry")
+	return moved
+
+
+## Физически «найти» предмет и взять его в руки: спавним PhysProp у игрока и
+## сразу жмём [E]. Так тестовые материалы проходят через руки, а не минуют их.
+func _give_hands(item_id: String) -> bool:
+	var prop: Node = PhysPropScript.new()
+	prop.set("item_id", item_id)
+	root.add_child(prop)
+	var body := prop as Node3D
+	if body != null:
+		body.global_position = _player.global_position + Vector3(0.0, 0.6, 0.0)
+	prop.call("interact", _player)
+	return _hand() == item_id
+
+
+## Пополнить кузов тачки физическими предметами (руки -> тачка).
+func _stock_cart(item_id: String, qty: int) -> bool:
+	for _index in qty:
+		if not _give_hands(item_id):
+			return false
+		if not _stow_hands_to_cart():
+			return false
+	return true
+
+
+## Пополнить кузов пикапа физическими предметами (руки -> кузов).
+func _stock_truck(item_id: String, qty: int) -> bool:
+	var truck := _truck()
+	if truck == null:
+		return false
+	for _index in qty:
+		if not _give_hands(item_id):
+			return false
+		if not bool(truck.call("load_from_player", _player)):
+			_carry.call("drop_carry")
+			return false
+	return true
+
+
+## Ставим тачку к станку и «отходим» игроком: тогда выход станции падает
+## в кузов, а не в руки (руки берут выход, только когда игрок рядом).
+func _park_cart_at(station: Node) -> void:
+	var cart := _cart() as Node3D
+	var anchor := station as Node3D
+	if cart != null and anchor != null:
+		cart.global_position = anchor.global_position + Vector3(0.0, 0.05, 0.0)
+	_stand_at(PLAYER_START)
+
+
+func _park_truck_at(station: Node) -> void:
+	var truck := _truck() as Node3D
+	var anchor := station as Node3D
+	if truck != null and anchor != null:
+		truck.global_position = anchor.global_position + Vector3(0.0, 0.05, 0.0)
+
+
+func _stand_at(point: Vector3) -> void:
+	if _player is Node3D:
+		(_player as Node3D).global_position = point + Vector3(0.0, 0.2, 0.0)
 
 
 func _check(condition: bool, message: String) -> void:

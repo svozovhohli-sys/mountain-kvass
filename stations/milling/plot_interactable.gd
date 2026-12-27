@@ -24,7 +24,7 @@ extends StationInteractable
 ##
 ## Затаптывание: по растущей ржи нельзя бегать. Два прохода по грядке
 ## (с паузой не меньше TRAMPLE_COOLDOWN) или прыжок прямо на неё ломают рожь —
-## она сбрасывается в пустую грядку, а семена возвращаются в инвентарь.
+## она сбрасывается в пустую грядку, а семена снова падают рядом с грядкой.
 ## Игрок «на ржи», когда стоит на её коллайдере: рядом с грядкой ([E] полить
 ## или собрать) зона не срабатывает, иначе полив ломал бы собственный урожай.
 
@@ -67,7 +67,9 @@ const SWAY_SPEED := 1.6
 ## Затаптывание ржи.
 ## TRAMPLE_HITS проходов (каждый не раньше чем через TRAMPLE_COOLDOWN секунд)
 ## ломают рожь; приземление с прыжка — сразу.
-const TRAMPLE_SEEDS := 2
+## Возврат семян равен расходу на посадку (1), иначе посадка и затаптывание
+## превращаются в бесконечный источник семян.
+const TRAMPLE_SEEDS := 1
 const TRAMPLE_HITS := 2
 const TRAMPLE_COOLDOWN := 0.7
 ## Игрок считается стоящим на ржи, если его ноги не ниже кромки коллайдера
@@ -110,16 +112,16 @@ func _exit_tree() -> void:
 # Подсказки и действие
 # ---------------------------------------------------------------------------
 
-func get_prompt(player: Node) -> String:
+func get_prompt(_player: Node) -> String:
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty():
-		if WorldState.get_item_count(SEED_ITEM) > 0:
+		if has_input(SEED_ITEM):
 			return "[E] Посадить рожь"
 		return "Нужны семена ржи"
 	if is_ripe():
 		return "[E] Собрать рожь (+%d)" % HARVEST_QTY
 	if not bool(plot.get("watered", false)):
-		if has_input(player, WATER_ITEM):
+		if has_input(WATER_ITEM):
 			return "[E] Прополоть и полить рожь"
 		return "Рожь хочет пить — нужно ведро воды"
 	# Рожь зреет по времени: пока ждём, у игрока есть другие дела во дворе.
@@ -128,14 +130,14 @@ func get_prompt(player: Node) -> String:
 
 
 ## [R] на растущей грядке: удобрение из инвентаря ускоряет рост.
-func get_alt_prompt(player: Node) -> String:
-	if not can_fertilize(player):
+func get_alt_prompt(_player: Node) -> String:
+	if not can_fertilize():
 		return ""
 	return "[R] Удобрить рожь (+%d%% роста)" % int(round(FERTILIZER_BOOST * 100.0))
 
 
 func alt_interact(player: Node) -> void:
-	if not can_fertilize(player):
+	if not can_fertilize():
 		return
 	if not WorldState.try_claim(station_id, 0):
 		EventBus.notification.emit("Грядка занята")
@@ -173,13 +175,13 @@ func interact(player: Node) -> void:
 # Действия (публичные: их же дёргает test_step3)
 # ---------------------------------------------------------------------------
 
-## Растущая непролитая рожь + ведро в руках/инвентаре: полив идёт через прополку.
-func _needs_weeding(player: Node) -> bool:
+## Растущая непролитая рожь + ведро в руках/тачке: полив идёт через прополку.
+func _needs_weeding(_player: Node) -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	return not String(plot.get("crop", "")).is_empty() \
 		and not is_ripe() \
 		and not bool(plot.get("watered", false)) \
-		and has_input(player, WATER_ITEM)
+		and has_input(WATER_ITEM)
 
 
 func _build_minigame(player: Node) -> MinigameBase:
@@ -245,16 +247,16 @@ func plant() -> bool:
 	return true
 
 
-func water(player: Node) -> bool:
+func water(_player: Node) -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty():
 		return false
 	if bool(plot.get("watered", false)):
 		return false
-	if not has_input(player, WATER_ITEM):
+	if not has_input(WATER_ITEM):
 		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return false
-	if not take_input(player, WATER_ITEM):
+	if not take_input(WATER_ITEM):
 		return false
 
 	WorldState.apply_intent({
@@ -267,7 +269,7 @@ func water(player: Node) -> bool:
 	return true
 
 
-func harvest(player: Node) -> bool:
+func harvest(_player: Node) -> bool:
 	if not is_ripe():
 		return false
 	# Качество грядки уходит в партию: именно из этого зерна потом варят квас.
@@ -283,29 +285,30 @@ func harvest(player: Node) -> bool:
 	if not bool(result.get("ok", false)):
 		return false
 	WorldState.batch_quality["grain"] = grain_quality
-	WorldState.apply_intent({"action": "add_item", "item_id": HARVEST_ITEM, "qty": HARVEST_QTY})
+	# Урожай — физический: в руки, в тачку или кучкой у грядки.
+	give_output(HARVEST_ITEM, HARVEST_QTY)
 	EventBus.notification.emit(
 		"Собрано зерно: +%d (качество %d%%)" % [HARVEST_QTY, int(round(grain_quality * 100.0))]
 	)
-	# Зерно уже в инвентаре — закрываем веху grow_rye. Story сам не даст
+	# Зерно уже в мире — закрываем веху grow_rye. Story сам не даст
 	# откатить чужую веху и сам разошлёт EventBus.quest_updated (маркер уедет).
 	Story.on_rye_harvested()
 	return true
 
 
-## Растущую рожь можно удобрить: 1 fertilizer из рук/инвентаря — +50% роста.
-func can_fertilize(player: Node) -> bool:
+## Растущую рожь можно удобрить: 1 fertilizer из рук/тачки — +50% роста.
+func can_fertilize(_player: Node = null) -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	return not String(plot.get("crop", "")).is_empty() \
 		and not is_ripe() \
-		and has_input(player, FERTILIZER_ITEM)
+		and has_input(FERTILIZER_ITEM)
 
 
-func fertilize(player: Node) -> bool:
+func fertilize(_player: Node = null) -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty() or is_ripe():
 		return false
-	if not take_input(player, FERTILIZER_ITEM):
+	if not take_input(FERTILIZER_ITEM):
 		EventBus.notification.emit("Нет удобрения — купите в лавке у дороги")
 		return false
 
@@ -345,7 +348,7 @@ func trample(hits: int = 1) -> bool:
 	return break_crop()
 
 
-## Сломать рожь: грядка снова пустая и вскопанная, семена — в инвентарь.
+## Сломать рожь: грядка снова пустая и вскопанная, семена — в мир.
 func break_crop() -> bool:
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty():
@@ -360,7 +363,7 @@ func break_crop() -> bool:
 	})
 	if not bool(result.get("ok", false)):
 		return false
-	WorldState.apply_intent({"action": "add_item", "item_id": SEED_ITEM, "qty": TRAMPLE_SEEDS})
+	give_output(SEED_ITEM, TRAMPLE_SEEDS)
 	EventBus.notification.emit("Рожь затоптана. Семена подобраны: +%d" % TRAMPLE_SEEDS)
 	_refresh_visual()
 	return true
@@ -476,8 +479,9 @@ func _on_day_changed(_day: int, _time_of_day: float) -> void:
 	var plot := WorldState.get_plot(plot_id)
 	if String(plot.get("crop", "")).is_empty() or float(plot.get("growth", 0.0)) >= 1.0:
 		return
-	# advance_day сам сбрасывает полив, поэтому «политость» смотрим до сна
-	# по факту: сухая грядка тоже подрастает за день, просто медленнее.
+	# WorldState шлёт day_changed ДО сброса полива (dry_plots), поэтому здесь
+	# watered ещё правдив: политой грядке достаётся «политый» прирост, сухой —
+	# меньший. Так же ведут себя сон, естественная полночь и трата времени.
 	var step := GROWTH_PER_DAY_WATERED if bool(plot.get("watered", false)) else GROWTH_PER_DAY_DRY
 	WorldState.apply_intent({
 		"action": "set_plot",

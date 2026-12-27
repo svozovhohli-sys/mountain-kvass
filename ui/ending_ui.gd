@@ -2,7 +2,7 @@ extends Control
 ## Финальный экран: выбор концовки и эпилог.
 ##
 ## Показывается HUD-ом, когда Story сообщает, что долг закрыт
-## (EventBus.ending_ready). Экран модальный: Esc и Tab не закрывают его,
+## (EventBus.ending_ready). Экран модальный: Esc не закрывает его,
 ## выбор делает игрок. После эпилога можно остаться в долине (свободная игра,
 ## хозяйство сохраняется) или начать новую историю.
 ##
@@ -32,10 +32,10 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	# Финал нельзя случайно закрыть паузой или инвентарём.
+	# Финал нельзя случайно закрыть паузой.
 	if not _is_open:
 		return
-	if event.is_action_pressed("pause_menu") or event.is_action_pressed("inventory_toggle"):
+	if event.is_action_pressed("pause_menu"):
 		get_viewport().set_input_as_handled()
 
 
@@ -65,7 +65,7 @@ func _show_choice() -> void:
 	_add_button("Остаться в долине — круг замкнётся", choose.bind("creditor"))
 	_add_button("Уехать в город — квас станет легендой", choose.bind("celebrity"))
 	if Story.is_school_ending_unlocked():
-		_add_button("Открыть школу квасоваров - вари с людьми", choose.bind("school"))
+		_add_button("Открыть школу квасоваров — вари с людьми", choose.bind("school"))
 	_add_hint("После эпилога можно остаться в долине: хозяйство и все станки сохранятся.")
 
 

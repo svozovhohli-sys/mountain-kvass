@@ -7,7 +7,7 @@ extends Node
 ##
 ## Сценарий: массив шагов {"t": сек, "action": "press|release|hold|mouse_move|click", "key": "E",
 ## "dx": 0, "dy": 0, "duration": сек, "button": 1}. Клавиши — имена Godot (A, E, Tab, Escape, Up, ...).
-## Снимки: по таймеру (--shot-every) и по событиям: inventory_open, dialog_open/dialog_end,
+## Снимки: по таймеру (--shot-every) и по событиям: dialog_open/dialog_end,
 ## minigame_start/minigame_end. Лог: <папка>/log.txt.
 ##
 ## Интерактивный режим для внешнего агента — `--live-dir=DIR` (тоже включает модуль):
@@ -34,7 +34,8 @@ var _shot_counter := 0
 var _pending_shots: Array[Dictionary] = []
 var _log_lines: PackedStringArray = []
 var _hud: Node = null
-var _inventory_was_open := false
+## Проверка новой модели предметов выполнена для текущего HUD (см. _check_inventory).
+var _inventory_checked := false
 var _finishing := false
 ## Реальное время: отсчёт от старта модуля (Time, а не delta — пауза дерева его не гасит).
 var _start_msec := 0
@@ -232,15 +233,32 @@ func _exec(step: Dictionary) -> void:
 			_log("ввод: клик кнопкой %d" % button)
 
 
+## Старого инвентаря в игре нет: предмет лежит в руках, в тачке, в кузове пикапа
+## или физическим телом в мире (core/item_access.gd). Один раз на живой HUD
+## проверяем, что новая модель не откатилась, и пишем результат в лог:
+##   * HUD.is_inventory_open() всегда false (заглушка для внешних вызовов);
+##   * в HUD нет узла Root/InventoryPanel — старой панели со слотами;
+##   * компактный бейдж ноши Root/CarriedLabel на месте.
 func _check_inventory() -> void:
 	if not is_instance_valid(_hud):
 		_hud = get_tree().get_first_node_in_group("hud")
+		_inventory_checked = false
 	if _hud == null or not _hud.has_method("is_inventory_open"):
 		return
-	var open := bool(_hud.call("is_inventory_open"))
-	if open and not _inventory_was_open:
-		_queue_shot("inventory_open")
-	_inventory_was_open = open
+	if _inventory_checked:
+		return
+	_inventory_checked = true
+	var problems := PackedStringArray()
+	if bool(_hud.call("is_inventory_open")):
+		problems.append("HUD.is_inventory_open() == true")
+	if _hud.get_node_or_null("Root/InventoryPanel") != null:
+		problems.append("в HUD есть устаревший Root/InventoryPanel")
+	if _hud.get_node_or_null("Root/CarriedLabel") == null:
+		problems.append("в HUD нет бейджа ноши Root/CarriedLabel")
+	if problems.is_empty():
+		_log("проверка: инвентаря нет, бейдж ноши на месте")
+	else:
+		_log("ошибка: инвентарь/HUD — %s" % ", ".join(problems))
 
 
 ## Открытие диалога и лавки: смена is_open() у оверлеев (узел создаётся раньше open()).

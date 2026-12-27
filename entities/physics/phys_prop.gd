@@ -13,7 +13,8 @@ extends RigidBody3D
 ## StaticBody3D: игрок ищет цель по группе, а не по типу узла.
 ##
 ## Модель строится по item_id процедурно (как у ResourcePickup): на глаз видно,
-## что лежит — бутылка с этикеткой и пробкой или компактная кучка материала.
+## что лежит — бутылка с этикеткой и пробкой, кадка с водой/суслом, льняной
+## мешочек зерна, пачка дрожжей, гроздь ягод, пучок трав и т.п.
 ## Никаких .tres-моделей и импорта: низкополигональные примитивы + 1 материал
 ## на деталь, тени выключены ради draw calls.
 
@@ -41,6 +42,39 @@ const CLOTH_BLUE := Color(0.28, 0.38, 0.56)
 const SCRAP_STEEL := Color(0.34, 0.36, 0.39)
 const SCRAP_RUST := Color(0.45, 0.27, 0.17)
 const CORK_COLOR := Color(0.72, 0.55, 0.33)
+
+## Силуэты складских предметов. Правило то же, что у ресурсов долины: ни один
+## канал albedo не выше 0.90 — на GL Compatibility белый цвет выжигает блики.
+const BUCKET_WOOD := Color(0.56, 0.37, 0.19)
+const BUCKET_HOOP := Color(0.30, 0.28, 0.25)
+const BUCKET_HANDLE := Color(0.44, 0.42, 0.38)
+const WATER_FILL := Color(0.34, 0.52, 0.64)
+const WORT_FILL := Color(0.76, 0.53, 0.21)
+
+const SACK_SEEDS := Color(0.56, 0.58, 0.34)
+const SACK_SEEDS_TIE := Color(0.36, 0.38, 0.20)
+const SACK_GRAIN := Color(0.80, 0.68, 0.38)
+const SACK_GRAIN_TIE := Color(0.56, 0.44, 0.22)
+const SACK_RUSKS := Color(0.62, 0.42, 0.25)
+const SACK_RUSKS_TIE := Color(0.42, 0.26, 0.14)
+const SACK_FLOUR := Color(0.88, 0.85, 0.76)
+const SACK_FLOUR_TIE := Color(0.66, 0.62, 0.52)
+const SACK_FERTILIZER := Color(0.38, 0.30, 0.20)
+const SACK_FERTILIZER_TIE := Color(0.30, 0.44, 0.24)
+
+const YEAST_PACK := Color(0.88, 0.84, 0.64)
+const YEAST_BAND := Color(0.50, 0.32, 0.17)
+
+const BERRY_BODY := Color(0.44, 0.09, 0.16)
+const BERRY_LEAF := Color(0.30, 0.46, 0.20)
+const HERB_STEM := Color(0.30, 0.44, 0.19)
+const HERB_LEAF := Color(0.40, 0.55, 0.23)
+const HERB_TIE := Color(0.60, 0.50, 0.30)
+
+## Мешки: сыпучее и хлебное лежит в льняных мешочках, отличается только цветом.
+const SACK_IDS: Array[String] = [
+	"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer",
+]
 
 const KVASS_CLASSIC_GLASS := Color(0.16, 0.30, 0.16)
 const KVASS_OKROSHKA_GLASS := Color(0.52, 0.30, 0.12)
@@ -127,18 +161,18 @@ func get_display_name() -> String:
 # Взаимодействие
 # ---------------------------------------------------------------------------
 
-## [E]: пустые руки — берём в руки; Shift — сразу в инвентарь.
-## Занятые руки без Shift — предмет остаётся лежать (подсказка об этом).
+## [E]: взять предмет в руки. Если руки заняты — предмет остаётся лежать,
+## и подсказка честно об этом говорит.
 func get_prompt(player: Node = null) -> String:
 	if _collected:
 		return ""
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
-		return "[Shift+E] В инвентарь: %s" % get_display_name()
-	return "[E] Взять: %s   [Shift+E] в инвентарь" % get_display_name()
+		return "Руки заняты: %s" % get_display_name()
+	return "[E] Взять: %s" % get_display_name()
 
 
-## Альтернативного действия у пропа нет: [E] сам решает руки/инвентарь.
+## Альтернативного действия у пропа нет: предмет всегда берётся [E] в руки.
 func get_alt_prompt(_player: Node = null) -> String:
 	return ""
 
@@ -147,25 +181,13 @@ func interact(player: Node) -> void:
 	if _collected:
 		return
 	var carry := _carry_of(player)
-	var to_inventory := Input.is_key_pressed(KEY_SHIFT)
-
-	if not to_inventory:
-		if carry == null or bool(carry.call("is_carrying")):
-			EventBus.notification.emit("Руки заняты: %s остаётся лежать" % get_display_name())
-			return
-		if not bool(carry.call("pick_up", item_id, {"from_world": true})):
-			return
-		_collect()
+	if carry == null:
 		return
-
-	# Shift: предмет уходит в инвентарь, физическое тело из мира убираем.
-	var stored: Dictionary = WorldState.apply_intent({
-		"action": "add_item", "item_id": item_id, "qty": 1,
-	})
-	if not bool(stored.get("ok", false)):
-		EventBus.notification.emit("Не удалось убрать %s" % get_display_name())
+	if bool(carry.call("is_carrying")):
+		EventBus.notification.emit("Руки заняты: %s остаётся лежать" % get_display_name())
 		return
-	EventBus.notification.emit("В инвентарь: %s" % get_display_name())
+	if not bool(carry.call("pick_up", item_id, {"from_world": true})):
+		return
 	_collect()
 
 
@@ -214,12 +236,23 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 	var root := Node3D.new()
 	if BOTTLE_IDS.has(p_item_id):
 		_bottle(root, p_item_id, label_id)
+	elif p_item_id == "water_bucket" or p_item_id == "wort_bucket":
+		_bucket(root, p_item_id == "wort_bucket")
+	elif SACK_IDS.has(p_item_id):
+		_sack(root, p_item_id)
+	elif p_item_id == "yeast":
+		_yeast_pack(root)
+	elif p_item_id == "forest_berries":
+		_berries(root)
+	elif p_item_id == "wild_herbs":
+		_herbs(root)
 	elif p_item_id == "rope":
 		_rope(root)
-	elif p_item_id == "pine_wood":
-		_logs(root, PINE_BARK, PINE_CUT, Color(0.0, 0.0, 0.0, 0.0))
 	elif p_item_id == "birch_wood":
 		_logs(root, BIRCH_BARK, BIRCH_CUT, BIRCH_MARK)
+	elif p_item_id == "pine_wood" or p_item_id == "wood" \
+			or p_item_id == "firewood":
+		_logs(root, PINE_BARK, PINE_CUT, Color(0.0, 0.0, 0.0, 0.0))
 	elif p_item_id == "cloth":
 		_cloth(root)
 	elif p_item_id == "scrap_metal":
@@ -242,7 +275,17 @@ static func build_shape(p_item_id: String) -> Shape3D:
 	match p_item_id:
 		"rope":
 			box.size = Vector3(0.26, 0.16, 0.26)
-		"pine_wood", "birch_wood":
+		"water_bucket", "wort_bucket":
+			box.size = Vector3(0.27, 0.24, 0.27)
+		"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer":
+			box.size = Vector3(0.24, 0.27, 0.22)
+		"yeast":
+			box.size = Vector3(0.16, 0.12, 0.09)
+		"forest_berries":
+			box.size = Vector3(0.21, 0.14, 0.18)
+		"wild_herbs":
+			box.size = Vector3(0.18, 0.24, 0.14)
+		"pine_wood", "birch_wood", "wood", "firewood":
 			box.size = Vector3(0.36, 0.22, 0.26)
 		"cloth":
 			box.size = Vector3(0.34, 0.24, 0.26)
@@ -273,16 +316,21 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 			label = VINEGAR_LABEL
 		"empty_bottle":
 			glass = EMPTY_GLASS
-	_add_cylinder(root, 0.045, 0.22, -0.04, glass, 0.25)
-	_add_cylinder(root, 0.036, 0.04, 0.085, glass, 0.25)
-	_add_cylinder(root, 0.019, 0.09, 0.105, glass, 0.25)
-	# Пустая бутылка: без этикетки и пробки.
+	var body := _add_cylinder(root, 0.045, 0.22, -0.04, glass, 0.25)
+	var shoulder := _add_cylinder(root, 0.036, 0.04, 0.085, glass, 0.25)
+	var neck := _add_cylinder(root, 0.019, 0.09, 0.105, glass, 0.25)
+	# Пустая тара: без этикетки и пробки, стекло светлее и полупрозрачное —
+	# такую бутылку видно с земли сразу, не подходя к ней.
 	if p_item_id != "empty_bottle":
 		var label_id := p_label_id if not p_label_id.is_empty() else String(WorldState.active_label_id)
 		var label_part := _add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
 		label_part.material_override = label_material(label_id, label)
 		_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
 		_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+	else:
+		var empty_glass := _glass_material(EMPTY_GLASS)
+		for part: MeshInstance3D in [body, shoulder, neck]:
+			part.material_override = empty_glass
 	# Масштабируем детали, а не root: CarryCrate задаёт root.scale сам.
 	for child in root.get_children():
 		var part := child as Node3D
@@ -354,6 +402,115 @@ static func _scrap(root: Node3D) -> void:
 		Vector3.ZERO, Vector3(0.12, 0.0, 0.06))
 
 
+## Ведро-кадка: деревянная стенка (усечённый цилиндр), дно, обруч, поверхность
+## жидкости внутри и простая дужка поперёк кромки.
+##
+## Почему стенка без верхней крышки: у CylinderMesh крышка легла бы ровно в
+## плоскость жидкости и мигала (z-fighting, ср. HeldItemModels._bucket). Стенка
+## двусторонняя, чтобы изнутри кадка не выглядела дырявой.
+## Низ модели на y = -0.11 — ровно на коллайдере (0.22 высоты).
+static func _bucket(root: Node3D, is_wort: bool) -> void:
+	var fill := WORT_FILL if is_wort else WATER_FILL
+	var r_bottom := 0.098
+	var r_top := 0.125
+	var height := 0.22
+	var half := height * 0.5
+
+	var wall := _add_cylinder_ex(root, Vector3.ZERO, r_top, r_bottom, height,
+		BUCKET_WOOD, 0.85, 0.0, Vector3.ZERO, false, true, true)
+	wall.name = "BucketWall"
+
+	# Обруч: короткий цилиндр чуть шире стенки на своей высоте.
+	var hoop_y := 0.055
+	var hoop_r := lerpf(r_bottom, r_top, (hoop_y + half) / height) + 0.005
+	_add_cylinder_ex(root, Vector3(0.0, hoop_y, 0.0), hoop_r, hoop_r, 0.024,
+		BUCKET_HOOP, 0.45, 0.55)
+
+	# Жидкость: ниже кромки и чуть уже внутренней стенки — совпадающих граней нет.
+	_add_cylinder_ex(root, Vector3(0.0, 0.062, 0.0), 0.112, 0.112,
+		0.012, fill, 0.25)
+
+	# Дужка: тонкий брусок поперёк кромки, упирается концами в борта.
+	_add_cylinder_ex(root, Vector3(0.0, 0.116, 0.0), 0.008, 0.008, 0.245,
+		BUCKET_HANDLE, 0.4, 0.5, Vector3(0.0, 0.0, 90.0))
+
+
+## Мешок (семена/зерно/сухари/мука/удобрение): пузатое тело, сужающаяся шея и
+## завязка. Отличаются только цветом ткани и бечёвки: издалека силуэт один,
+## вблизи цвет читает содержимое (олива / пшеница / румяная корка).
+## Низ на y = -0.13, верх «уха» на y = +0.126 — в коллайдере 0.27 высоты.
+static func _sack(root: Node3D, p_item_id: String) -> void:
+	var bag := SACK_SEEDS
+	var tie := SACK_SEEDS_TIE
+	match p_item_id:
+		"rye_grain":
+			bag = SACK_GRAIN
+			tie = SACK_GRAIN_TIE
+		"rye_rusks":
+			bag = SACK_RUSKS
+			tie = SACK_RUSKS_TIE
+		"rye_flour":
+			bag = SACK_FLOUR
+			tie = SACK_FLOUR_TIE
+		"fertilizer":
+			bag = SACK_FERTILIZER
+			tie = SACK_FERTILIZER_TIE
+	# Тело: сплюснутая сфера — мешок «пузатый», а не бочка.
+	_add_sphere(root, Vector3(0.0, -0.030, 0.0), Vector3(0.118, 0.100, 0.105),
+		bag, 0.95)
+	# Шея: цилиндр с сужением вверх (в руке такой мешок держат за горло).
+	_add_cylinder_ex(root, Vector3(0.0, 0.078, 0.0), 0.036, 0.075, 0.095,
+		bag.lightened(0.04), 0.95)
+	# Завязка: кольцо бечёвки, шире шеи на своей высоте.
+	_add_cylinder_ex(root, Vector3(0.0, 0.096, 0.0), 0.054, 0.054, 0.026,
+		tie, 0.95)
+
+
+## Дрожжи: кремово-жёлтая пачка-брикет, коричневая полоса-обёртка и верхний
+## подворот бумаги. Плоская и компактная — на земле читается как пачка, а не
+## как брусок.
+static func _yeast_pack(root: Node3D) -> void:
+	_add_box(root, Vector3(0.145, 0.105, 0.075), Vector3(0.0, -0.005, 0.0),
+		YEAST_PACK, 0.85)
+	_add_box(root, Vector3(0.152, 0.032, 0.082), Vector3(0.0, -0.012, 0.0),
+		YEAST_BAND, 0.9)
+	_add_box(root, Vector3(0.138, 0.012, 0.078), Vector3(0.0, 0.051, 0.0),
+		YEAST_PACK.darkened(0.08), 0.9)
+
+
+## Дары леса: ягоды — гроздь тёмно-бордовых шариков на зелёном листке.
+static func _berries(root: Node3D) -> void:
+	# Листок под ягодами: сплюснутая сфера, читается как лист, а не как диск.
+	_add_sphere(root, Vector3(0.0, -0.055, 0.0), Vector3(0.105, 0.012, 0.078),
+		BERRY_LEAF, 0.9)
+	# x, y, z, радиус — гроздь из четырёх ягод разного размера.
+	for spec: Vector4 in [
+		Vector4(-0.038, -0.016, 0.012, 0.038),
+		Vector4(0.032, -0.020, 0.024, 0.036),
+		Vector4(0.008, 0.010, -0.028, 0.034),
+		Vector4(0.050, 0.004, -0.008, 0.030),
+	]:
+		_add_sphere(root, Vector3(spec.x, spec.y, spec.z),
+			Vector3(spec.w, spec.w * 0.92, spec.w), BERRY_BODY, 0.5)
+
+
+## Дары леса: травы — пучок зелёных стеблей с листьями и перевязью у корня.
+static func _herbs(root: Node3D) -> void:
+	var base := Vector3(0.0, -0.115, 0.0)
+	for i in 5:
+		var angle := TAU * float(i) / 5.0
+		var spread := 0.055 if i > 0 else 0.0
+		var top := Vector3(sin(angle) * spread,
+			0.055 + 0.012 * float(i % 2), cos(angle) * spread)
+		_add_segment(root, base, top, 0.006, HERB_STEM, 0.9)
+		# Лист на конце стебля: вытянутая сплюснутая сфера.
+		_add_sphere(root, top + Vector3(0.0, 0.020, 0.0),
+			Vector3(0.026, 0.038, 0.020), HERB_LEAF, 0.85)
+	# Перевязь у основания — пучок читается собранным, а не раскиданным.
+	_add_cylinder_ex(root, Vector3(0.0, -0.082, 0.0), 0.020, 0.021, 0.030,
+		HERB_TIE, 0.9)
+
+
 # ---------------------------------------------------------------------------
 # Примитивы
 # ---------------------------------------------------------------------------
@@ -388,6 +545,8 @@ static func label_material(label_id: String, paper: Color) -> StandardMaterial3D
 		material = _material(paper, 0.9)
 	else:
 		material = _material(Color(1, 1, 1, 1), 0.85)
+		# Текстура этикетки не тонируется: белый множитель 1.0, а не обрезка 0.9.
+		material.albedo_color = Color(1, 1, 1, 1)
 		material.albedo_texture = texture
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
@@ -407,9 +566,93 @@ static func _add_box(root: Node3D, size: Vector3, position: Vector3, color: Colo
 	root.add_child(instance)
 
 
-static func _material(color: Color, roughness: float, metallic: float = 0.0) -> StandardMaterial3D:
+static func _material(color: Color, roughness: float, metallic: float = 0.0,
+		double_sided: bool = false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_color = color
+	material.albedo_color = _tone_safe(color)
 	material.roughness = roughness
 	material.metallic = metallic
+	if double_sided:
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
+
+
+## Потолок albedo 0.90 по каналам RGB: на GL Compatibility почти-белый цвет
+## выжигает блики (см. docs/GRAPHICS_PLAN.md, палитра долины). Альфа не трогается.
+static func _tone_safe(color: Color) -> Color:
+	return Color(minf(color.r, 0.90), minf(color.g, 0.90), minf(color.b, 0.90),
+		color.a)
+
+
+## Стекло пустой бутылки: светлее и полупрозрачнее полной, чтобы пустую тару
+## видно было сразу. Обычный StandardMaterial3D, без кастомных шейдеров.
+static func _glass_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(color.r, color.g, color.b, 0.45)
+	material.roughness = 0.12
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+
+## Цилиндр с точным центром и управляемыми торцами: стенке кадки верхняя
+## крышка не нужна (иначе она копланарна жидкости), жидкости — нужны обе.
+static func _add_cylinder_ex(root: Node3D, center: Vector3, top_radius: float,
+		bottom_radius: float, height: float, color: Color, roughness: float,
+		metallic: float = 0.0, rotation_deg: Vector3 = Vector3.ZERO,
+		cap_top: bool = true, cap_bottom: bool = true,
+		double_sided: bool = false) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top_radius
+	mesh.bottom_radius = bottom_radius
+	mesh.height = height
+	mesh.radial_segments = 12
+	mesh.rings = 1
+	mesh.cap_top = cap_top
+	mesh.cap_bottom = cap_bottom
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = center
+	instance.rotation_degrees = rotation_deg
+	instance.material_override = _material(color, roughness, metallic, double_sided)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+	return instance
+
+
+## Эллипсоид: SphereMesh единичного радиуса, сжатый масштабом узла.
+static func _add_sphere(root: Node3D, center: Vector3, radii: Vector3, color: Color,
+		roughness: float) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 2.0
+	mesh.radial_segments = 10
+	mesh.rings = 5
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = center
+	instance.scale = radii
+	instance.material_override = _material(color, roughness)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+	return instance
+
+
+## Тонкий цилиндр между двумя точками: стебли трав, веточки.
+static func _add_segment(root: Node3D, from: Vector3, to: Vector3, radius: float,
+		color: Color, roughness: float) -> MeshInstance3D:
+	var direction := to - from
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = maxf(direction.length(), 0.001)
+	mesh.radial_segments = 6
+	mesh.rings = 1
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.transform = Transform3D(
+		Basis(Quaternion(Vector3.UP, direction.normalized())), (from + to) * 0.5)
+	instance.material_override = _material(color, roughness)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+	return instance

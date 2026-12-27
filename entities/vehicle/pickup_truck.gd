@@ -6,10 +6,10 @@ extends InteractableBase
 ## даёт ящик (6+) — приходится бегать. Пикап собирает товар в кузов и отвозит
 ## его в лавку оптом:
 ##
-##   [E]         — погрузить 1 шт. (из рук, иначе первый подходящий из инвентаря)
+##   [E]         — погрузить 1 шт. (из рук, иначе первый подходящий из запаса)
 ##   [Shift+E]   — погрузить всё выбранного вида (бутылки/дары) разом
 ##   [F]         — сесть за руль (рядом с машиной) и выйти обратно
-##   [R]         — выгрузить кузов обратно в инвентарь
+##   [R]         — выгрузить кузов физически рядом с машиной (руки/тачка/куча)
 ##
 ## Продажа — только у прилавка лавки (ShopInteractable), пикап должен стоять в
 ## радиусе SHOP_RANGE. Сесть за руль можно, только если Игнат уже отдал машину
@@ -17,7 +17,7 @@ extends InteractableBase
 ## нет вовсе: не видно, коллайдеры выключены, подсказок нет (_sync_availability).
 ##
 ## Грузятся только «товарные» предметы: бутылки кваса/уксуса и лесные дары
-## (теги bottle / sale / forage). Плюс ящик кваса, если он лежит в инвентаре.
+## (теги bottle / sale / forage). Плюс ящик кваса — физическое тело в руках.
 ## Вместимость кузова — MAX_ITEMS; на борту Label3D-счётчик «КУЗОВ n/24».
 ##
 ## Оптовая доставка: если в кузове ≥ WHOLESALE_MIN_BOTTLES бутылок кваса, лавка
@@ -713,7 +713,7 @@ func load_from_player(player: Node) -> bool:
 
 	var item_id := _pick_inventory_item()
 	if item_id.is_empty():
-		EventBus.notification.emit("Нечего грузить: квас разлит в бутылки, а дары — в инвентаре")
+		EventBus.notification.emit("Нечего грузить: возьми бутылку в руки или подвези тачку")
 		return false
 	if not _take_from_inventory(item_id, 1):
 		return false
@@ -752,7 +752,7 @@ func load_all_from_player(player: Node) -> int:
 		target_id = _pick_inventory_item()
 	if target_id.is_empty():
 		if moved == 0:
-			EventBus.notification.emit("Нечего грузить: в инвентаре нет товара")
+			EventBus.notification.emit("Нечего грузить: возьми товар в руки или подвези тачку")
 		return moved
 
 	while not is_full() and _take_from_inventory(target_id, 1):
@@ -810,25 +810,28 @@ func _load_crate(crate: CarryCrate) -> int:
 	return moved
 
 
-## Вернуть весь кузов в инвентарь. Возвращает число выгруженных.
+## Выгрузить кузов физически рядом с машиной: руки игрока → ближайшая тачка →
+## PhysProp у кузова. Невидимого инвентаря в игре нет, поэтому товар не
+## «прячется в рюкзак», а падает у борта (или сразу в руки, если игрок рядом и
+## руки пусты). Возвращает число выгруженных единиц.
 func unload_all(_player: Node = null) -> int:
 	if items.is_empty():
 		EventBus.notification.emit("Кузов пуст")
 		return 0
+	var tree := get_tree()
 	var moved := 0
 	while not items.is_empty():
-		var item_id: String = items.pop_back()
-		var result: Dictionary = WorldState.apply_intent({
-			"action": "add_item", "item_id": item_id, "qty": 1,
-		})
-		if not bool(result.get("ok", false)):
-			# Инвентарь не принял — возвращаем единицу обратно, ничего не теряем.
-			items.append(item_id)
+		var item_id: String = items.back()
+		# give_near отдаёт по одной: руки → тачка → проп у машины. 0 — мир не
+		# принял предмет; единицу оставляем в кузове, ничего не теряем.
+		if ItemAccess.give_near(tree, global_position, item_id, 1, true) < 1:
 			break
+		items.pop_back()
 		moved += 1
 	_refresh_cargo()
 	if moved > 0:
-		EventBus.notification.emit("Выгружено из кузова: %d шт." % moved)
+		_sound_call("play_cargo", [CARGO_SOUND_POS])
+		EventBus.notification.emit("Выгружено из кузова: %d шт. — у машины" % moved)
 	return moved
 
 
@@ -1032,8 +1035,8 @@ func get_prompt(player: Node) -> String:
 	return "%s · %s" % [load, seat]
 
 
-## [R] у пикапа — только выгрузка кузова в инвентарь. Продажи здесь нет:
-## товар сдаётся лавке у прилавка (ShopInteractable).
+## [R] у пикапа — только выгрузка кузова наружу (руки/тачка/куча у борта).
+## Продажи здесь нет: товар сдаётся лавке у прилавка (ShopInteractable).
 func get_alt_prompt(_player: Node) -> String:
 	if items.is_empty():
 		return ""
@@ -1103,7 +1106,7 @@ func _release_packing() -> void:
 # ---------------------------------------------------------------------------
 
 ## Что вообще можно положить в кузов: бутылки (тег bottle), товар на продажу
-## (sale), лесные дары (forage) и ящик кваса — если он в инвентаре.
+## (sale), лесные дары (forage) и ящик кваса — физическое тело из рук.
 func is_loadable(item_id: String) -> bool:
 	if item_id.is_empty() or not Ids.is_valid_id(item_id):
 		return false

@@ -24,11 +24,12 @@ const PLOT_DEFAULTS := {
 	"watered": false,
 	"quality": 1.0,
 }
-## Стартовый инвентарь новой партии: одно ведро воды.
-## Вёдра в долине не кончаются — их даёт колодец во дворе и ручей за огородом,
-## — но своё ведро под рукой с первого кадра: иначе первую грядку не полить,
-## пока не обежишь двор. DESIGN: «вёдра и котелок — стартовые».
-const STARTER_INVENTORY := {"water_bucket": 1}
+## Стартового инвентаря больше нет. Ведро воды игрок набирает сам — из колодца
+## во дворе или из ручья за огородом, — а стартовые предметы Дед Степан теперь
+## раскладывает физически во дворе (см. StepanNpc._spawn_starter_props()).
+## Словарь inventory и его интенты остаются только ради совместимости с ещё не
+## переведёнными на физический мир станками и старыми сейвами (уйдут на Шаге Б/В).
+const STARTER_INVENTORY := {}
 const STATION_DEFAULTS := {
 	"tier": 0,
 	"state": "idle",
@@ -162,9 +163,13 @@ func _intent_add_money(intent: Dictionary) -> Dictionary:
 	var amount := int(intent.get("amount", 0))
 	if amount == 0:
 		return _fail("invalid_amount")
-	money += amount
+	# Баланс не уходит в минус: трата больше наличных обнуляет кошелёк, а не
+	# уводит его в долг по недосмотру. Реальный долг живёт только в `debt`.
+	var before := money
+	money = maxi(0, money + amount)
+	var delta := money - before
 	EventBus.money_changed.emit(money, debt)
-	return {"ok": true, "money": money, "debt": debt, "delta": amount}
+	return {"ok": true, "money": money, "debt": debt, "delta": delta}
 
 
 func _intent_pay_debt(intent: Dictionary) -> Dictionary:
@@ -291,13 +296,21 @@ func _intent_advance_day(intent: Dictionary) -> Dictionary:
 	var days := maxi(1, int(intent.get("days", 1)))
 	day += days
 	time_of_day = clampf(float(intent.get("time_of_day", DEFAULT_TIME_OF_DAY)), 0.0, 1.0)
-	# Новый день — полив нужно обновлять заново.
+	# Сначала сигнал, потом сброс полива: грядка в обработчике day_changed должна
+	# ещё видеть watered=true и получить «политый» прирост за день, а не «сухой».
+	EventBus.day_changed.emit(day, time_of_day)
+	dry_plots()
+	return {"ok": true, "day": day, "time_of_day": time_of_day}
+
+
+## Новый день — полив нужно обновлять заново. Вызывать ТОЛЬКО после
+## EventBus.day_changed: все три пути перелистывания суток (сон, естественная
+## полночь в Valley, трата времени) сбрасывают полив одинаково.
+func dry_plots() -> void:
 	for plot_id in plots:
 		if bool(plots[plot_id].get("watered", false)):
 			plots[plot_id]["watered"] = false
 			EventBus.plot_changed.emit(plot_id)
-	EventBus.day_changed.emit(day, time_of_day)
-	return {"ok": true, "day": day, "time_of_day": time_of_day}
 
 
 ## Сдвинуть часы вперёд на минуты, не перескакивая через день целиком. Так
@@ -313,6 +326,7 @@ func _intent_spend_time(intent: Dictionary) -> Dictionary:
 	if days > 0:
 		day += days
 		EventBus.day_changed.emit(day, time_of_day)
+		dry_plots()
 	return {"ok": true, "minutes": minutes, "day": day, "time_of_day": time_of_day}
 
 

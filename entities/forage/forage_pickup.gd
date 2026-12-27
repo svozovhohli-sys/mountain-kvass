@@ -52,16 +52,17 @@ func get_alt_prompt(_player: Node) -> String:
 func interact(_player: Node) -> void:
 	if _collected:
 		return
-	var qty := maxi(amount, 1)
-	var result: Dictionary = WorldState.apply_intent({
-		"action": "add_item",
-		"item_id": String(item_id),
-		"qty": qty,
-	})
-	if not bool(result.get("ok", false)):
-		EventBus.notification.emit("Не удалось собрать: %s" % display_name)
+	var wanted := maxi(amount, 1)
+	# Сбор — физическая добыча: в руки, затем в ближайшую тачку. Если не приняли
+	# никуда, кустик не пустеет и игрок получает подсказку освободить руки.
+	var given := ItemAccess.give_near(get_tree(), global_position, String(item_id), wanted, false)
+	if given <= 0:
+		EventBus.notification.emit("Руки заняты: %s остаётся на кусте" % display_name)
 		return
-	EventBus.notification.emit("Собрано: %s ×%d" % [display_name, qty])
+	amount = wanted - given
+	EventBus.notification.emit("Собрано: %s ×%d" % [display_name, given])
+	if amount > 0:
+		return
 	_set_collected(true)
 
 

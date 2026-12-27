@@ -20,6 +20,7 @@ res://
 │   ├── save_manager.gd
 │   ├── label_store.gd
 │   ├── event_bus.gd
+│   ├── item_access.gd        # ItemAccess: руки → тачка → кузов → PhysProp (§3.1)
 │   └── ids.gd                # генерация/валидация детерминированных ID
 ├── data/                     # .tres ресурсы (данные, не логика)
 │   ├── items/                # ItemData
@@ -39,10 +40,12 @@ res://
 │   ├── bottling/             # розлив, укупорка
 │   └── labels/               # штамп, автопринтер
 ├── entities/                 # дом, игрок, NPC, пропсы, радио
-│   ├── player/               # player.tscn, carry_component.gd
+│   ├── player/               # player.tscn, carry_component.gd, player_footsteps.gd
 │   ├── npc/                  # Степан, Нина, Игнат
+│   ├── physics/              # phys_prop.gd, carry_crate.gd — предметы мира
 │   └── props/                # porch_radio.tscn, бочки, ящики
 ├── ui/                       # HUD, меню, доска контрактов, label_canvas
+│   └── minigames/            # 2D-мини-игры станков (pouring_minigame.gd и др.)
 ├── assets/
 │   ├── models/
 │   │   ├── cc0_adapted/      # CC0 с доработкой под стиль
@@ -80,7 +83,8 @@ res://
 money, debt, day, time_of_day
 plots: Dictionary[plot_id -> {crop, growth, watered}]
 stations: Dictionary[station_id -> {tier, state, progress, locked_by}]
-inventory: Dictionary[item_id -> qty]   # + контейнеры (тачка, ящик) по container_id
+inventory: Dictionary[item_id -> qty]   # легаси для старых сейвов/станков; в игре пуст (§3.1)
+containers: Dictionary[container_id -> {item_id: qty}]  # легаси; кузова живут в узлах
 contracts: Dictionary[contract_id -> {status, deadline}]
 blueprints_known: Array[machine_id]
 ending_flag: String  # "" | "creditor" | "celebrity"
@@ -90,6 +94,7 @@ ending_flag: String  # "" | "creditor" | "celebrity"
 - Никакой визуальный узел не хранит «настоящее» состояние. Визуал читает `WorldState` и слушает сигналы `EventBus`.
 - Запись только через методы `WorldState` (`set_station_state`, `add_item`, `consume`, `advance_day`).
 - Все изменения эмитят сигнал через `EventBus` — UI и визуалы подписываются, а не опрашивают.
+- **Предметы — не строки в словаре.** Единица предмета живёт в руках, в кузове тачки/пикапа или физическим `PhysProp` в мире; `WorldState.inventory` пуст и читается только старыми сейвами (§3.1).
 
 ### 2.2 Детерминированные ID
 
@@ -128,27 +133,39 @@ release(station_id, requester_id)   # по завершении мини-игр�
 
 ---
 
-## 3. Гибридная система взаимодействия
+## 3. Физическая модель предметов и взаимодействие
 
-Два чётко разделённых механизма. **Никаких тяжёлых `RigidBody3D`-куч** — физика только там, где она даёт ощущение веса.
+**Инвентаря-сетки нет.** Старая панель `InventoryPanel` и экшен `inventory_toggle` удалены; `HUD.is_inventory_open()` оставлен заглушкой, которая всегда возвращает `false` (его спрашивают PauseMenu и `TestDriver`), а ношу показывает компактный бейдж `Root/CarriedLabel`. Единица предмета существует ровно в одном месте: в руках (`CarryComponent`), в кузове тачки или пикапа, либо физическим телом `PhysProp` в мире. **Никаких тяжёлых `RigidBody3D`-куч** — физика только там, где она даёт ощущение веса.
 
-### 3.1 `CarryComponent` — крупные предметы
+Раскладка ввода: `[E]` (`interact`) — взять/положить/погрузить/взаимодействовать, `[F]` (`drop_carry`) — поставить ношу на землю (и выйти из машины), `[R]` (`alt_interact`) — достать из кузова/альтернативное действие, **ПКМ** (`throw_item`) — бросок.
+
+### 3.1 `ItemAccess` — единый слой доступа к предметам
+
+Файл: `res://core/item_access.gd` (`class_name ItemAccess extends RefCounted`, все методы статические — чистая функция над деревом сцены, а не узел).
+
+- Единая цепочка **руки → тачка → кузов пикапа → `PhysProp`**: `count_near()`, `consume_near()`, `give_near()`.
+- `consume_near()` списывает в порядке руки → `handcart` → `pickup_truck`; `give_near()` выдаёт в пустые руки (если игрок рядом), иначе в незаполненную тачку, иначе роняет `PhysProp` у точки действия.
+- Радиус `REACH = 8 м`; несобранная тачка и пикап без ключей хранилищем не считаются.
+- Кузов транспорта читается duck typing'ом (`count_of` / `add_item` / `take_item` / `items` + `_refresh_cargo()`), чтобы `ItemAccess` не тянул `preload` транспорта и не создавал циклов.
+- Колодец, ручей, кучи материалов, лесной сбор и станки спрашивают «сколько рядом / списать / выдать» только через `ItemAccess`: правила одинаковы везде, и предмет не может «пропасть» в невидимом инвентаре.
+
+### 3.2 `CarryComponent` — предметы в руках
 
 Файл: `res://entities/player/carry_component.gd` (Node на игроке).
 
-- Держит до 1 крупного предмета в руках (`carry_slot`) или в тачке (`container_id` тачки).
+- Держит до 1 предмета в руках; крупные предметы (кега, ящик) дают наклон камеры и штраф скорости. `[F]` (`drop_carry`) ставит предмет на землю новым `PhysProp` — вещь остаётся в мире.
 - «Лёгкая физика»: предмет следует за `Marker3D` в руках через `move_toward` + лёгкое покачивание (spring по углу), **не** `RigidBody3D`.
-- Ограничения: скорость ↓ (−25 %), нельзя войти в мини-игру станка с занятыми руками, нельзя лазать.
-- Предметы с тегом `heavy` (кега, ящик) при переноске дают лёгкий наклон камеры — тактильность без физ-симуляции.
-- Перенос в тачке = предметы складываются в `container_id`, физика только у тачки (1 `RigidBody3D`).
+- Ограничения: скорость ↓ (−25 %), нельзя войти в мини-игру станка с занятыми руками, нельзя лазать; собранная тачка снимает штраф ноши.
+- **Бросок `[ПКМ]`** (`throw_item` → `player._release_throw()` → `CarryComponent.throw_carried()`): замах растёт по времени удержания, короткое нажатие даёт ближний бросок (`THROW_MIN_SPEED`), полный замах — дальний (`THROW_MAX_SPEED`). Брошенный предмет — один `PhysProp`/`CarryCrate` с линейной и угловой скоростью, «второй копии» не появляется.
 
-### 3.2 `StationInteractable` — тактильные мини-игры
+### 3.3 `StationInteractable` — тактильные мини-игры
 
 Файл: `res://stations/base/station_interactable.gd`.
 
 - `Interactable`-зона. По нажатию: `try_claim` → камера/фокус переходит на мини-игру станка → игрок выполняет действия → `release`.
-- Мини-игра = `Control` (UI) или `SubViewport`-сцена, **не** отдельный 3D-мир.
-- Наследование: `minigame_base.gd` → `MillMinigame`, `BoilMinigame`, `FillMinigame`, `LabelStampMinigame` и т.д.
+- Мини-игра = `Control` (UI) или `SubViewport`-сцена, **не** отдельный 3D-мир. 2D-мини-игры станков живут в `res://ui/minigames/`.
+- Наследование: `minigame_base.gd` → `MillMinigame`, `BoilMinigame`, `PouringMinigame`, `LabelStampMinigame` и т.д.
+- `PouringMinigame` (`ui/minigames/pouring_minigame.gd`, наследует `WarmMinigame`): розлив из ведра мышкой — ведро ходит за курсором, зажатая ЛКМ наклоняет его, струя в горлышко растит уровень, мимо — лужа, выше риски — пена. Контракт результата общий: `finished({"value": "ok"|"thin"|"foam", ...})`.
 - Результат мини-игры — прирост `progress` в `WorldState`, один вызов на завершение.
 
 Таблица разделения:
@@ -156,12 +173,22 @@ release(station_id, requester_id)   # по завершении мини-игр�
 | Действие | Механизм | Физика |
 |---|---|---|
 | Нести ящик/кегу | `CarryComponent` | spring-позиционирование, без RigidBody |
-| Катить тачку | `CarryComponent` + 1 `RigidBody3D` | минимальная |
+| Бросить предмет (ПКМ) | `CarryComponent.throw_carried` → `PhysProp` | да, импульс + вращение |
+| Катить тачку | `handcart_prop.gd` (1 `RigidBody3D`) | минимальная |
 | Молоть/кипятить/разливать | `StationInteractable` + мини-игра | нет |
 | Рисовать этикетку | `ui/label_canvas` (2D) | нет |
 | Слушать радио | `PorchRadio` | нет |
+| Идти по земле | `PlayerFootsteps` (синтез WAV) | нет |
 
-### 3.3 `PorchRadio`
+### 3.4 `PlayerFootsteps` — шаги
+
+Файл: `res://entities/player/player_footsteps.gd` (`class_name PlayerFootsteps extends Node3D`).
+
+- Внешних `.ogg`/`.wav` в проекте нет: 4 варианта шага на поверхность (`grass` / `dirt` / `gravel` / `wood`) синтезируются в `_ready()` в 16-битные mono `AudioStreamWAV` 22050 Гц.
+- Публичный API — `step(is_sprinting, surface_hint)`; играются обычные (не 3D) `AudioStreamPlayer` по кругу, с разбросом громкости и pitch, поэтому спринт не обрезает хвост предыдущего шага.
+- В headless и на Dummy-драйвере узел не создаёт плееров и `step()` молча выходит.
+
+### 3.5 `PorchRadio`
 
 Файл: `res://entities/props/porch_radio.tscn`.
 
@@ -292,8 +319,8 @@ Image (RGBA 128×128 или 256×256)
   },
   "plots": [ { "id": "plot_01", "crop": "rye", "growth": 0.4, "watered": true } ],
   "stations": [ { "id": "mill_mill_02", "tier": 2, "progress": 0.7, "state": "fermenting" } ],
-  "inventory": { "bottle_kvass_classic": 14, "rye": 8 },
-  "containers": { "cart_01": { "bottle_kvass_classic": 12 } },
+  "inventory": {},
+  "containers": {},
   "contracts": [ { "id": "c_s1", "status": "active", "deadline": 7 } ],
   "blueprints_known": [ "label_stamp", "handcart" ],
   "labels": [ { "id": "classic_b1", "png": "user://labels/classic_b1.png" } ]
@@ -301,6 +328,7 @@ Image (RGBA 128×128 или 256×256)
 ```
 
 **Правила:**
+- `inventory`/`containers` — легаси-словари прошлых версий: в новой игре пусты, при загрузке старых сейвов читаются и больше не пополняются (предметы живут в узлах, §3.1).
 - `goto`/загрузка: `SaveManager.load_slot(i)` → `WorldState.from_dict()`; неизвестные ключи игнорируются, `version` выше текущего — отказ с сообщением.
 - PNG-этикетки **не** кладутся внутрь JSON — только ссылки (`user://labels/<id>.png`).
 - Атомарная запись: пишем в `slot_1.json.tmp`, потом `rename` — защита от обрыва.

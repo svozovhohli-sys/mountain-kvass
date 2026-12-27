@@ -136,14 +136,36 @@ static func get_contract(contract_id: String) -> Dictionary:
 
 
 ## Хватает ли товара, чтобы закрыть заказ прямо сейчас.
-static func can_deliver(contract: Dictionary) -> bool:
+## tree задан (обычная игра) — товар считается физически вокруг origin через
+## ItemAccess: руки игрока → тачка → кузов пикапа, ровно как у прилавка.
+## Без дерева сцены (юнит-тесты) — мягкий откат на легаси-WorldState.inventory.
+static func can_deliver(contract: Dictionary, tree: SceneTree = null, origin := Vector3.ZERO) -> bool:
 	if contract.is_empty():
 		return false
 	var item_id := String(contract.get("item_id", ""))
 	var qty := int(contract.get("qty", 0))
 	if item_id.is_empty() or qty <= 0:
 		return false
-	return WorldState.get_item_count(item_id) >= qty
+	return _count_for_delivery(tree, origin, item_id) >= qty
+
+
+## Сколько товара реально доступно для сдачи. Единственный источник правды:
+## ItemAccess рядом с origin, иначе (нет дерева) — легаси-инвентарь WorldState.
+static func _count_for_delivery(tree: SceneTree, origin: Vector3, item_id: String) -> int:
+	if tree != null:
+		return ItemAccess.count_near(tree, origin, item_id)
+	return WorldState.get_item_count(item_id)
+
+
+## Списать qty товара для заказа. true — списано ровно qty, иначе ничего не
+## трогаем (ItemAccess.consume_near берёт по одному, поэтому сверяем остаток).
+static func _consume_for_delivery(tree: SceneTree, origin: Vector3, item_id: String, qty: int) -> bool:
+	if tree != null:
+		return ItemAccess.consume_near(tree, origin, item_id, qty) >= qty
+	var consumed: Dictionary = WorldState.apply_intent({
+		"action": "consume_item", "item_id": item_id, "qty": qty,
+	})
+	return bool(consumed.get("ok", false))
 
 
 ## Сколько дней осталось до срока (0 — сдавать сегодня в последний раз).
@@ -158,8 +180,9 @@ static func completed_count() -> int:
 
 
 ## Сдать заказ: списать товар, выплатить награду, отметить заказ выполненным.
-## Деньги и предметы идут через apply_intent — как и вся остальная экономика.
-static func deliver(contract_id: String) -> Dictionary:
+## Деньги идут через apply_intent — как и вся остальная экономика. Товар при
+## заданном tree списывается физически через ItemAccess там же, где считался.
+static func deliver(contract_id: String, tree: SceneTree = null, origin := Vector3.ZERO) -> Dictionary:
 	var contract := get_contract(contract_id)
 	if contract.is_empty():
 		return {"ok": false, "error": "unknown_contract"}
@@ -170,16 +193,13 @@ static func deliver(contract_id: String) -> Dictionary:
 		contract["status"] = STATUS_EXPIRED
 		EventBus.contracts_changed.emit()
 		return {"ok": false, "error": "not_active"}
-	if not can_deliver(contract):
+	if not can_deliver(contract, tree, origin):
 		return {"ok": false, "error": "not_enough"}
 
 	var item_id := String(contract.get("item_id", ""))
 	var qty := int(contract.get("qty", 1))
-	var consumed: Dictionary = WorldState.apply_intent({
-		"action": "consume_item", "item_id": item_id, "qty": qty,
-	})
-	if not bool(consumed.get("ok", false)):
-		return {"ok": false, "error": String(consumed.get("error", "consume_failed"))}
+	if not _consume_for_delivery(tree, origin, item_id, qty):
+		return {"ok": false, "error": "not_enough"}
 
 	var reward := int(contract.get("reward", 0))
 	if reward > 0:

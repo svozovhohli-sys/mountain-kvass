@@ -147,10 +147,8 @@ func get_prompt(player: Node = null) -> String:
 	if carry != null and bool(carry.call("is_carrying")):
 		return "[E] Положить в ящик (%s)" % count
 	if not items.is_empty():
-		return "[E] Достать: %s (%s)   [Shift+E] из инвентаря" % [
-			_item_name(items.back()), count,
-		]
-	return "[E] Ящик пуст (%s)   [Shift+E] из инвентаря" % count
+		return "[E] Достать: %s (%s)" % [_item_name(items.back()), count]
+	return "[E] Ящик пуст (%s)" % count
 
 
 func get_alt_prompt(_player: Node = null) -> String:
@@ -159,8 +157,8 @@ func get_alt_prompt(_player: Node = null) -> String:
 	return "[R] Взять ящик"
 
 
-## [E]: из рук в ящик или наоборот; Shift+E — положить первый предмет из
-## инвентаря (когда руки пусты, чтобы не путать два разных «положить»).
+## [E]: из рук в ящик или наоборот. Пустые руки + Shift — честная подсказка:
+## ящик принимает только то, что держат в руках (невидимого инвентаря нет).
 func interact(player: Node) -> void:
 	if carried:
 		return
@@ -171,11 +169,11 @@ func interact(player: Node) -> void:
 		return
 
 	if Input.is_key_pressed(KEY_SHIFT):
-		_deposit_from_inventory()
+		EventBus.notification.emit("Возьмите предмет в руки [E] — ящик принимает только из рук")
 		return
 
 	if items.is_empty():
-		EventBus.notification.emit("Ящик пуст. Положите предмет из рук [E] или из инвентаря [Shift+E].")
+		EventBus.notification.emit("Ящик пуст. Положите предмет из рук [E].")
 		return
 	if carry == null:
 		return
@@ -250,7 +248,7 @@ func put_down(player: Node = null) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Обмен с руками и инвентарём
+# Обмен с руками
 # ---------------------------------------------------------------------------
 
 func _deposit_from_hands(carry: Node) -> void:
@@ -265,40 +263,6 @@ func _deposit_from_hands(carry: Node) -> void:
 	EventBus.notification.emit("В ящик: %s (%d/%d)" % [
 		_item_name(item_id), items.size(), MAX_ITEMS,
 	])
-
-
-## Первый подходящий предмет из инвентаря — в ящик. Никакого UI: ящик не склад,
-## а переноска, поэтому и порядок простой — «что первое лежит».
-func _deposit_from_inventory() -> bool:
-	if is_full():
-		EventBus.notification.emit("Ящик полон (%d/%d)" % [items.size(), MAX_ITEMS])
-		return false
-	var item_id := _first_inventory_item()
-	if item_id.is_empty():
-		EventBus.notification.emit("В инвентаре нет предметов")
-		return false
-	var taken: Dictionary = WorldState.apply_intent({
-		"action": "consume_item", "item_id": item_id, "qty": 1,
-	})
-	if not bool(taken.get("ok", false)):
-		return false
-	if not add_item(item_id):
-		WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": 1})
-		return false
-	EventBus.notification.emit("Из инвентаря в ящик: %s (%d/%d)" % [
-		_item_name(item_id), items.size(), MAX_ITEMS,
-	])
-	return true
-
-
-func _first_inventory_item() -> String:
-	for key in WorldState.inventory:
-		var item_id := String(key)
-		if item_id == CRATE_ITEM_ID:
-			continue
-		if int(WorldState.inventory[key]) > 0 and Ids.is_valid_id(item_id):
-			return item_id
-	return ""
 
 
 func _item_name(item_id: String) -> String:

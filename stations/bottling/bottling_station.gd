@@ -52,7 +52,7 @@ func _ready() -> void:
 func get_prompt(_player: Node) -> String:
 	if not has_batch():
 		return "[E] Нужен готовый квас в бочке"
-	if WorldState.get_item_count(BOTTLE) < 1:
+	if not has_input(BOTTLE):
 		return "[E] Нужны пустые бутылки (лавка)"
 	if has_auto_bottler():
 		return "[E] Автомат розлива: налить и закупорить"
@@ -81,7 +81,7 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_batch():
 		EventBus.notification.emit("Сначала дождитесь брожения")
 		return null
-	if WorldState.get_item_count(BOTTLE) < 1:
+	if not has_input(BOTTLE):
 		EventBus.notification.emit("Нужны пустые бутылки")
 		return null
 	return PouringMinigame.new()
@@ -98,13 +98,13 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	bottle(String(result.get("value", "ok")))
 
 
-## `auto` — розлив автоматом (auto_bottler): бутылка всегда в инвентарь, руки не трогаем.
+## `auto` — розлив автоматом (auto_bottler): без мини-игры, бутылка сразу в мир.
 func bottle(quality: String = "ok", auto: bool = false) -> bool:
 	var batch := batch_item()
-	if WorldState.get_item_count(batch) < 1:
+	if not has_input(batch):
 		EventBus.notification.emit("Сначала дождитесь брожения")
 		return false
-	if WorldState.get_item_count(BOTTLE) < 1:
+	if not has_input(BOTTLE):
 		EventBus.notification.emit("Нужны пустые бутылки")
 		return false
 	if not consume_item(batch, 1):
@@ -119,18 +119,19 @@ func bottle(quality: String = "ok", auto: bool = false) -> bool:
 		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
 	})
 	if auto:
-		WorldState.apply_intent({"action": "add_item", "item_id": product_for(batch), "qty": 1})
+		# Автомат льёт сам: бутылка уходит в мир так же, как с рук, но без мини-игры.
+		give_output(product_for(batch))
 		EventBus.notification.emit("Бутылка закупорена")
 		return true
-	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), иначе в инвентарь.
-	var player := get_tree().get_first_node_in_group("player")
-	var carry := _carry(player)
+	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), иначе в тачку
+	# или кучкой у стола розлива.
+	var carry := ItemAccess.get_carry(_item_tree())
 	var to_hands := carry != null and not bool(carry.call("is_carrying"))
-	give_output(player, product_for(batch))
+	give_output(product_for(batch))
 	if to_hands:
-		EventBus.notification.emit("Бутылка закупорена — в руках. Отнесите к этикеткам; [F] — в инвентарь")
+		EventBus.notification.emit("Бутылка закупорена — в руках. Отнесите к этикеткам; [F] — на землю")
 	else:
-		EventBus.notification.emit("Бутылка закупорена — в инвентаре")
+		EventBus.notification.emit("Бутылка закупорена — рядом со столом")
 	return true
 
 
@@ -142,11 +143,11 @@ func bottle(quality: String = "ok", auto: bool = false) -> bool:
 ## Таблица приоритетов детерминирована, чтобы тесты и лавка видели одно и то же.
 func batch_item() -> String:
 	var sort := String(WorldState.batch_quality.get("bottle_sort", SORT_CLASSIC))
-	if sort == SORT_OKROSHKA and WorldState.get_item_count(OKROSHKA_KVASS) > 0:
+	if sort == SORT_OKROSHKA and has_input(OKROSHKA_KVASS):
 		return OKROSHKA_KVASS
-	if WorldState.get_item_count(KVASS) > 0:
+	if has_input(KVASS):
 		return KVASS
-	if WorldState.get_item_count(OKROSHKA_KVASS) > 0:
+	if has_input(OKROSHKA_KVASS):
 		return OKROSHKA_KVASS
 	return KVASS
 
@@ -172,7 +173,7 @@ func batch_additive() -> String:
 
 
 func has_batch() -> bool:
-	return WorldState.get_item_count(KVASS) > 0 or WorldState.get_item_count(OKROSHKA_KVASS) > 0
+	return has_input(KVASS) or has_input(OKROSHKA_KVASS)
 
 
 ## true — «Разливочный станок» скрафчен на верстаке (Фаза 2.2).

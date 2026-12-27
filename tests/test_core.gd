@@ -241,7 +241,6 @@ func _test_input_map() -> void:
 		"interact": [KEY_E],
 		"alt_interact": [KEY_R],
 		"drop_carry": [KEY_F],
-		"inventory_toggle": [KEY_TAB, KEY_I],
 		"pause_menu": [KEY_ESCAPE],
 		"toggle_perf_hud": [KEY_F3],
 		"quick_save": [KEY_F5],
@@ -255,6 +254,20 @@ func _test_input_map() -> void:
 				bound.has(int(keycode)),
 				"%s привязан к физической клавише %s" % [action, OS.get_keycode_string(int(keycode))]
 			)
+	# Бросок предмета — правая кнопка мыши, а не клавиша.
+	_check(InputMap.has_action("throw_item"), "InputMap.has_action(throw_item)")
+	_check(
+		_mouse_buttons("throw_item").has(MOUSE_BUTTON_RIGHT),
+		"throw_item привязан к правой кнопке мыши"
+	)
+
+
+func _mouse_buttons(action: String) -> Array:
+	var out: Array = []
+	for event in InputMap.action_get_events(action):
+		if event is InputEventMouseButton:
+			out.append(int((event as InputEventMouseButton).button_index))
+	return out
 
 
 func _physical_keycodes(action: String) -> Array:

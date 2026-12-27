@@ -122,17 +122,47 @@ func _test_loading() -> void:
 	_check_eq(int(_world.get_item_count("forest_berries")), 0,
 		"ягоды ушли из инвентаря в кузов")
 
+	# Физический контракт [E]: предмет из рук уходит в кузов, руки пустеют.
+	_check(_carry != null, "у игрока есть CarryComponent")
+	if _carry != null:
+		_check(bool(_carry.call("pick_up", "bottle_kvass_classic")), "бутылка взята в руки")
+		_check(bool(_truck.call("load_from_player", _player)), "[E] грузит предмет из рук")
+		_check_eq(int(_truck.call("cargo_total")), 9, "в кузове 9 единиц (8 + 1 из рук)")
+		_check(not bool(_carry.call("is_carrying")), "после погрузки руки пусты")
+
 
 func _test_unloading() -> void:
-	print("\n[Выгрузка обратно]")
+	print("\n[Физическая выгрузка рядом с пикапом]")
 	var before := int(_truck.call("cargo_total"))
+	var bottles_before := _props_of("bottle_kvass_classic")
+	var berries_before := _props_of("forest_berries")
 	var unloaded := int(_truck.call("unload_all", _player))
 	_check_eq(unloaded, before, "выгружено столько же, сколько лежало")
 	_check_eq(int(_truck.call("cargo_total")), 0, "после выгрузки кузов пуст")
-	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 6,
-		"бутылки вернулись в инвентарь")
-	_check_eq(int(_world.get_item_count("forest_berries")), 2,
-		"ягоды вернулись в инвентарь")
+
+	# Невидимого инвентаря у пикапа больше нет: груз уходит в руки и физические
+	# тела у борта. Считаем «руки + новые PhysProp» — мир принял всё.
+	var in_hands := 1 if (_carry != null and bool(_carry.call("is_carrying"))) else 0
+	var new_props := 0
+	for node in _props_of("bottle_kvass_classic"):
+		if not bottles_before.has(node):
+			new_props += 1
+	for node in _props_of("forest_berries"):
+		if not berries_before.has(node):
+			new_props += 1
+	_check_eq(new_props + in_hands, before,
+		"весь груз выгружен физически: руки + тела у кузова")
+	_check(new_props > 0, "рядом с пикапом появились физические предметы")
+	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 0,
+		"выгрузка не прячет бутылки в невидимом инвентаре")
+	_check_eq(int(_world.get_item_count("forest_berries")), 0,
+		"выгрузка не прячет ягоды в невидимом инвентаре")
+
+	# Фикстура: убираем выгруженный груз из мира и освобождаем руки.
+	_free_new_props("bottle_kvass_classic", bottles_before)
+	_free_new_props("forest_berries", berries_before)
+	if _carry != null and bool(_carry.call("is_carrying")):
+		_carry.call("consume_carried")
 
 
 func _test_wholesale() -> void:
@@ -217,18 +247,30 @@ func _test_shop_counter() -> void:
 	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
 		"пустой кузов больше не предлагается у прилавка")
 
-	# [R] у самого пикапа больше не продаёт: только выгрузка обратно в инвентарь.
+	# [R] у самого пикапа больше не продаёт: только физическая выгрузка у борта.
 	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 2})
 	_truck.call("load_all_from_player", _player)
 	var truck_prompt := String(_truck.call("get_alt_prompt", _player))
 	_check(truck_prompt.contains("Выгрузить"),
 		"[R] у пикапа предлагает только выгрузку: '%s'" % truck_prompt)
 	money_before = int(_world.money)
+	var props_before_truck := _props_of("bottle_kvass_classic")
+	var hands_before := _carry != null and bool(_carry.call("is_carrying"))
 	_truck.call("alt_interact", _player)
 	_check_eq(int(_world.money), money_before, "[R] у пикапа не продаёт товар")
 	_check_eq(int(_truck.call("cargo_total")), 0, "[R] у пикапа выгружает кузов")
-	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 2,
-		"выгруженные бутылки вернулись в инвентарь")
+	var landed := 0
+	for node in _props_of("bottle_kvass_classic"):
+		if not props_before_truck.has(node):
+			landed += 1
+	if _carry != null and not hands_before and bool(_carry.call("is_carrying")):
+		landed += 1
+	_check_eq(landed, 2, "выгруженные бутылки лежат у пикапа физически (руки/тела)")
+	_check_eq(int(_world.get_item_count("bottle_kvass_classic")), 0,
+		"выгруженные бутылки не уходят в невидимый инвентарь")
+	_free_new_props("bottle_kvass_classic", props_before_truck)
+	if _carry != null and bool(_carry.call("is_carrying")):
+		_carry.call("consume_carried")
 
 	(_truck as Node3D).global_transform = parked_transform
 	await _frames(3)
@@ -394,6 +436,23 @@ func _grant_keys() -> void:
 func _frames(count: int) -> void:
 	for _i in count:
 		await physics_frame
+
+
+## Физические тела предмета в дереве. После перехода на физическую выгрузку
+## у пикапа в этой группе лежит всё, что «вывалилось» из кузова.
+func _props_of(item_id: String) -> Array:
+	var found: Array = []
+	for node in get_nodes_in_group("phys_prop"):
+		if String(node.get("item_id")) == item_id:
+			found.append(node)
+	return found
+
+
+## Убрать тела, появившиеся после замера: тест не должен оставлять мусор в мире.
+func _free_new_props(item_id: String, before: Array) -> void:
+	for node in _props_of(item_id):
+		if not before.has(node):
+			node.queue_free()
 
 
 # ---------------------------------------------------------------------------

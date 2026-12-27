@@ -54,9 +54,20 @@ func get_prompt(_player: Node) -> String:
 func interact(_player: Node) -> void:
 	if _taken:
 		return
+	# Материалы попадают в мир, а не в невидимый инвентарь: сначала в руки,
+	# затем в ближайшую тачку. Не приняли никуда — кучка остаётся лежать.
+	var given := ItemAccess.give_near(get_tree(), global_position, item_id, qty, false)
+	if given <= 0:
+		EventBus.notification.emit("Руки заняты: %s остаётся лежать" % display_name)
+		return
+	if given < qty:
+		qty -= given
+		EventBus.notification.emit("Взято: %s ×%d (ещё %d осталось)" % [
+			display_name, given, qty,
+		])
+		return
 	_taken = true
-	WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": qty})
-	EventBus.notification.emit("Взято: %s ×%d" % [display_name, qty])
+	EventBus.notification.emit("Взято: %s ×%d" % [display_name, given])
 	_set_empty()
 
 

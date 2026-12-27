@@ -13,7 +13,7 @@ extends "res://ui/minigames/warm_minigame.gd"
 ## Контракт результата тот же, что был у «бегунка» розлива, — цены и тесты не
 ## ломаются: `finished({"value": "ok"|"thin"|"foam", "label": String, "fill": float})`.
 ## Игра заканчивается автозавершением (все три бутылки налиты до риски) или
-## кнопкой «Готово», доступной после первой же бутылки.
+## кнопкой «Готово», доступной, как только в любой бутылке наберётся `READY_FILL`.
 
 const CANVAS_SIZE := Vector2(480.0, 260.0)
 const BOTTLE_COUNT := 3
@@ -252,6 +252,25 @@ func _started() -> bool:
 	return false
 
 
+## Есть ли хоть капля в бутылках: до первой капли подсказываем, что делать.
+func _poured_count() -> int:
+	var count := 0
+	for fill in _fills:
+		if fill > 0.0:
+			count += 1
+	return count
+
+
+## Средний налив в процентах (перелив в горлышке считается как 100%).
+func _average_percent() -> int:
+	if _fills.is_empty():
+		return 0
+	var total := 0.0
+	for fill in _fills:
+		total += clampf(fill, 0.0, 1.0)
+	return int(round(total / float(_fills.size()) * 100.0))
+
+
 # ---------------------------------------------------------------------------
 # Итог
 # ---------------------------------------------------------------------------
@@ -295,28 +314,39 @@ func _complete(reason: String) -> void:
 
 
 ## Статус пересобирается только при смене состояния, чтобы Label не дёргался.
+##
+## Кнопку «Готово» синхронизируем ДО раннего выхода по ключу: её доступность
+## определяется `READY_FILL` (0.30), а не `FULL_FILL` (0.72). Иначе ровный недолив
+## (по 0.40 в каждой бутылке, итог «thin») навсегда оставлял бы кнопку запертой,
+## пока хоть одна бутылка не дойдёт до риски.
 func _update_status() -> void:
+	_done_button.disabled = not _started()
 	var key := _status_key_now()
 	if key == _status_key:
 		return
 	_status_key = key
-	_done_button.disabled = not _started()
 	if _overfilled_count() > 0:
 		_set_status("Перелив: пена выше горлышка — итог будет «Пена»", COL_BAD)
 	elif _pouring and _pour_amount() > 0.0 and _bottle_at(_bucket_x) < 0:
 		_set_status("Мимо! Держи струю в горлышке бутылки", COL_BAD)
+	elif _poured_count() == 0:
+		_set_status("Налей до риски: веди ведро над бутылкой и держи ЛКМ")
 	else:
-		_set_status("Налито %d из %d · веди ведро над бутылкой и держи ЛКМ" % [
-			_full_count(), BOTTLE_COUNT,
+		# Живой прогресс: ключ меняется вместе с процентом, поэтому строка
+		# обновляется и при частичном наливе, не дожидаясь ни одной полной бутылки.
+		_set_status("До риски %d из %d · налив %d%% · жми «Готово», когда решишь" % [
+			_full_count(), BOTTLE_COUNT, _average_percent(),
 		])
 
 
+## Ключ состояния строки статуса. Процент налива входит в ключ, чтобы при
+## частичном розливе игрок видел растущий прогресс.
 func _status_key_now() -> String:
 	if _overfilled_count() > 0:
 		return "over%d" % _full_count()
 	if _pouring and _pour_amount() > 0.0 and _bottle_at(_bucket_x) < 0:
 		return "miss%d" % _full_count()
-	return "fill%d" % _full_count()
+	return "fill%d_%d" % [_full_count(), _average_percent()]
 
 
 # ---------------------------------------------------------------------------

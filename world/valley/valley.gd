@@ -112,6 +112,10 @@ const STARTER_PROPS := [
 	["bottle_kvass_classic", Vector3(17.5, 0.0, 22.0)],
 	["pine_wood", Vector3(19.5, 0.0, 22.0)],
 ]
+## Флаг «стартовые пропы уже разложены» в WorldState.quest_flags. Без него после
+## перезапуска сцены пропы спавнились бы заново, даже если игрок их давно подобрал
+## и сохранился (и получил бы дубли поверх сейва).
+const STARTER_PROPS_FLAG := "valley_starter_props_spawned"
 ## Высота спавна над землёй: тело чуть падает и укладывается само.
 const CARRY_PROP_LIFT := 0.3
 
@@ -597,12 +601,17 @@ func _ensure_carry_props() -> void:
 	holder.add_child(crate)
 	crate.global_position = _carry_ground_point(CARRY_CRATE_POSITION)
 
+	# Стартовые пропы — один раз на сохранение мира: после того как игрок их
+	# подобрал и сохранился, сцена не должна раскладывать их заново.
+	if bool(WorldState.quest_flags.get(STARTER_PROPS_FLAG, false)):
+		return
 	for entry in STARTER_PROPS:
 		var prop := PhysPropScript.new()
 		prop.item_id = String(entry[0])
 		prop.name = "PhysProp_%s" % String(entry[0])
 		holder.add_child(prop)
 		prop.global_position = _carry_ground_point(entry[1] as Vector3)
+	WorldState.quest_flags[STARTER_PROPS_FLAG] = true
 
 
 ## Точка спавна: высота рельефа в этой точке плюс запас, чтобы тело не
@@ -702,7 +711,10 @@ func _tick_day(delta: float) -> void:
 		time_of_day -= 1.0
 		WorldState.day += 1
 		_last_day = WorldState.day
+		# Полив сбрасываем ПОСЛЕ day_changed — ровно как сон (advance_day):
+		# грядка должна увидеть watered=true и получить «политый» прирост.
 		EventBus.day_changed.emit(WorldState.day, WorldState.time_of_day)
+		WorldState.dry_plots()
 	WorldState.time_of_day = time_of_day
 	_update_sun(time_of_day, delta)
 	# Фонари, светлячки, облака и птицы живут в ValleyLife: он сам решает, что

@@ -137,7 +137,7 @@ func _lesson_lines() -> Array:
 
 
 ## Нина: первый повторный [E] — урок про лес и котёл; квест закрывается на
-## следующем разговоре или раньше, если ягоды/травы уже в инвентаре.
+## следующем разговоре или раньше, если ягоды/травы уже при себе (руки/тачка/кузов).
 func _nina_lesson() -> Array:
 	var out: Array = []
 	var lesson_seen := _flag(Story.FLAG_FORAGE_LESSON)
@@ -176,8 +176,14 @@ func _flag(flag: String) -> bool:
 	return bool(WorldState.quest_flags.get(flag, false))
 
 
-## Ягоды или травы в инвентаре — Нина считает урок усвоенным.
+## Ягоды или травы «при себе» (руки, ближайшая тачка, кузов пикапа) — Нина
+## считает урок усвоенным. Невидимого инвентаря нет, поэтому смотрим физический
+## слой ItemAccess; без игрока в дереве (юнит-тест) — прежний запасной счётчик.
 func _has_forage() -> bool:
+	var tree := get_tree()
+	if tree != null and ItemAccess.get_player(tree) != null:
+		return ItemAccess.count_near(tree, global_position, "forest_berries") > 0 \
+				or ItemAccess.count_near(tree, global_position, "wild_herbs") > 0
 	return WorldState.get_item_count("forest_berries") > 0 or WorldState.get_item_count("wild_herbs") > 0
 
 

@@ -111,14 +111,17 @@ func _open() -> void:
 	_result_label.text = ""
 	_action_button.text = "Назвать цену (Пробел)"
 	_action_button.disabled = false
-	_rng.randomize()
+	# seed НЕ перетираем: _ready() уже перемешал генератор, а тест успевает
+	# выставить свой `_rng.seed` перед open(). Каждый торг всё равно получает
+	# новые зоны — генератор идёт дальше по своей последовательности.
 	_roll_zones()
 	_build_zones()
 	_update_marker()
 
 
 ## Новое случайное положение зелёной зоны и жёлтых вокруг неё. Публично
-## видны через `zone_at`; тесты могут задать `_rng.seed` до `open()`.
+## видны через `zone_at`; тесты могут задать `_rng.seed` до `open()` —
+## поэтому seed здесь НЕ перетирается (перемешиваем только в _ready()).
 func _roll_zones() -> void:
 	var left := _rng.randf_range(GOOD_MIN_LEFT, GOOD_MAX_LEFT)
 	var good_right := left + GOOD_WIDTH

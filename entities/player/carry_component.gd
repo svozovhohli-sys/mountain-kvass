@@ -4,8 +4,8 @@ extends Node
 ##
 ## Почему не RigidBody3D: на HD 8670M десяток rigid body — уже слайд-шоу
 ## (см. DEVLOG #001). Предмет — обычный MeshInstance3D, который плавно догоняет
-## HeldItemAnchor перед камерой. Ронять его «в мир» не нужно: drop_carry()
-## убирает предмет в инвентарь или «выливает» его.
+## HeldItemAnchor перед камерой. drop_carry() не прячет предмет в «рюкзак», а
+## ставит его на землю перед игроком физическим PhysProp — вещь остаётся в мире.
 ##
 ## Скорость и наклон камеры живут здесь же: это свойства экипировки, а не игрока,
 ## и станкам/мини-играм нужен один вызов get_speed_multiplier().
@@ -37,6 +37,10 @@ const PHYS_MASK := 1
 const THROW_LIFT := Vector3(0.0, 1.8, 0.0)
 ## Лёгкий крутящий момент, чтобы полёт читался живым, но не «вертелся волчком».
 const THROW_SPIN := 2.5
+## [F] «оставить»: предмет встаёт в 1.1 м перед игроком и на 0.35 м над землёй —
+## ровно на высоте, с которой физика сама укладывает его на грунт.
+const DROP_FORWARD := 1.1
+const DROP_LIFT := 0.35
 
 ## Куда предмет «встаёт» перед камерой. Задаётся в player.tscn.
 ## HeldItemAnchor сам покачивается на ходу и мягко отстаёт при повороте головы.
@@ -102,7 +106,8 @@ func get_carried_display_name() -> String:
 ## Взять предмет в руки. false — уже заняты или id некорректный.
 ##
 ## meta["from_inventory"] = true — предмет вычитается из инвентаря при взятии
-## (так будут работать станки; drop_carry() вернёт его обратно).
+## (так будут работать станки). drop_carry() в инвентарь больше не возвращает:
+## предмет остаётся в мире физическим телом — «рюкзака» в игре нет.
 func pick_up(item_id: String, meta: Dictionary = {}) -> bool:
 	if not Ids.is_valid_id(item_id):
 		push_warning("CarryComponent.pick_up: некорректный item_id '%s'" % item_id)
@@ -126,7 +131,8 @@ func pick_up(item_id: String, meta: Dictionary = {}) -> bool:
 	return true
 
 
-## Взять 1 шт. предмета из инвентаря в руки (клик по ячейке в открытом инвентаре).
+## Взять 1 шт. предмета из инвентаря в руки. Остаток совместимости до Шага Б/В:
+## UI инвентаря в HUD уже нет, метод зовут только старые тесты и будущие станки.
 ## Если руки заняты — сначала текущий предмет возвращается в инвентарь (без выливания воды).
 ## Возвращает "" при успехе, иначе код причины; при ошибке состояние не меняется.
 func take_from_inventory(item_id: String) -> String:
@@ -163,36 +169,30 @@ func consume_carried() -> String:
 	return item_id
 
 
-## Убрать предмет из рук: в инвентарь («вылитые» вёдра просто исчезают).
-## Никаких физических куч в мире — только состояние и уведомление.
+## Оставить предмет [F]: перед игроком появляется PhysProp с тем же item_id.
+## В «невидимый рюкзак» не уходит ничего — вещь остаётся в мире и берётся снова [E].
+## Объект мира (переносной ящик CarryCrate) возвращается на землю сам: новый
+## PhysProp не спавним, иначе получилась бы «вторая» копия.
 func drop_carry() -> void:
 	if not is_carrying():
 		return
 
 	var item_id := carried_item_id
 	var display_name := get_carried_display_name()
-	# Объект мира (например, переносной ящик CarryCrate) возвращается на землю
-	# сам: в инвентарь его не кладём, иначе получилась бы «вторая» копия.
 	var is_world_object := bool(carried_meta.get("world_object", false))
-	# Ведро, взятое из инвентаря, возвращаем в инвентарь, а не выливаем.
-	var from_inventory := bool(carried_meta.get("from_inventory", false))
 	_clear()
 
 	if is_world_object:
 		EventBus.notification.emit("Опущено: %s" % display_name)
 		return
 
-	if item_id == "water_bucket" and not from_inventory:
-		EventBus.notification.emit("Вода вылита на землю.")
+	var dropped: Node = _spawn_prop(item_id, {}, _drop_point(), Vector3.ZERO, Vector3.ZERO)
+	if dropped == null:
+		# Мир не принял тело (нет сцены) — предмет лучше вернуть в руки, чем потерять.
+		pick_up(item_id)
+		EventBus.notification.emit("Не удалось оставить %s" % display_name)
 		return
-
-	var stored: Dictionary = WorldState.apply_intent({
-		"action": "add_item", "item_id": item_id, "qty": 1,
-	})
-	if bool(stored.get("ok", false)):
-		EventBus.notification.emit("Убрано в инвентарь: %s" % display_name)
-	else:
-		EventBus.notification.emit("Не удалось убрать %s" % display_name)
+	EventBus.notification.emit("Оставлено: %s" % display_name)
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +218,7 @@ func throw_carried(origin: Vector3, direction: Vector3, speed: float) -> Node:
 
 	var thrown: Node = _throw_world_object(origin, launch, spin)
 	if thrown == null:
-		thrown = _spawn_thrown_prop(item_id, item_meta, origin, launch, spin)
+		thrown = _spawn_prop(item_id, item_meta, origin, launch, spin)
 	if thrown == null:
 		# Мир не принял тело (нет сцены) — предмет лучше оставить в руках, чем потерять.
 		return null
@@ -267,7 +267,8 @@ func _find_world_object() -> RigidBody3D:
 
 
 ## Обычный предмет в мире: новый PhysProp с тем же item_id/метой, сразу по физике.
-func _spawn_thrown_prop(item_id: String, item_meta: Dictionary, origin: Vector3,
+## Общий путь для [ПКМ]-броска и [F]-«оставить» (там скорости нулевые).
+func _spawn_prop(item_id: String, item_meta: Dictionary, origin: Vector3,
 		launch: Vector3, spin: Vector3) -> Node:
 	var parent: Node = get_tree().current_scene
 	if parent == null:
@@ -283,6 +284,20 @@ func _spawn_thrown_prop(item_id: String, item_meta: Dictionary, origin: Vector3,
 	prop.angular_velocity = spin
 	prop.sleeping = false
 	return prop
+
+
+## Точка [F]-«оставить»: чуть впереди игрока и над землёй (см. DROP_FORWARD/DROP_LIFT).
+## Смотрит туда же, куда и тело игрока (-Z базиса), — предмет ложится на виду.
+func _drop_point() -> Vector3:
+	var player := get_parent() as Node3D
+	if player == null:
+		return Vector3(0.0, DROP_LIFT, 0.0)
+	var forward := -player.global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.0001:
+		forward = Vector3.FORWARD
+	return player.global_position + forward.normalized() * DROP_FORWARD \
+			+ Vector3(0.0, DROP_LIFT, 0.0)
 
 
 ## Ось «кувырка» броска: поперёк направления полёта, с запасом для броска вверх.

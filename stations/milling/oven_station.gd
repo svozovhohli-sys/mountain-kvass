@@ -79,13 +79,13 @@ func _flue_mesh(height: float) -> Mesh:
 
 
 func get_prompt(_player: Node) -> String:
-	if WorldState.get_item_count(GRAIN) < GRAIN_COST:
+	if not has_input(GRAIN, GRAIN_COST):
 		return "[E] Нужно %d меры зерна" % GRAIN_COST
 	return super.get_prompt(_player)
 
 
 func _build_minigame(_player: Node) -> MinigameBase:
-	if WorldState.get_item_count(GRAIN) < GRAIN_COST:
+	if not has_input(GRAIN, GRAIN_COST):
 		EventBus.notification.emit("Нужно %d меры зерна" % GRAIN_COST)
 		return null
 	return BakingScript.new()
@@ -116,7 +116,8 @@ func roast(roast_mode: String) -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"roast": mode, "rusks": out}},
 	})
-	WorldState.apply_intent({"action": "add_item", "item_id": RUSKS, "qty": out})
+	# Сухари — физически: в руки, в тачку или кучкой у печи.
+	give_output(RUSKS, out)
 	if has_bread_cutter():
 		EventBus.notification.emit(
 			"Сухари готовы: обжарка %s — сухарорезка дала +%d" % [ROAST_NAMES[mode], CUTTER_BONUS]

@@ -71,12 +71,12 @@ func _ready() -> void:
 	add_child(KvassModels.build_barrel())
 
 
-func get_prompt(player: Node) -> String:
+func get_prompt(_player: Node) -> String:
 	if is_wort_hot():
 		return "[E] Сусло горячее: %.0f °C — остудите в котле" % wort_temp()
-	if not has_input(player, WORT):
+	if not has_input(WORT):
 		return "[E] Нужно ведро сусла"
-	if WorldState.get_item_count(YEAST) < 1:
+	if not has_input(YEAST):
 		return "[E] Нужна закваска (дрожжи)"
 	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % OUTPUT_QTY
 
@@ -103,7 +103,7 @@ func alt_interact(_player: Node) -> void:
 	EventBus.notification.emit("Сорт партии: %s" % SORT_NAMES[sort])
 
 
-func _build_minigame(player: Node) -> MinigameBase:
+func _build_minigame(_player: Node) -> MinigameBase:
 	if _smoky_session:
 		return SmokyHoneyScript.new()
 	if is_wort_hot():
@@ -111,10 +111,10 @@ func _build_minigame(player: Node) -> MinigameBase:
 			"Сусло %.0f °C: дрожжи сварятся — остудите до 22–28 °C в котле" % wort_temp()
 		)
 		return null
-	if not has_input(player, WORT):
+	if not has_input(WORT):
 		EventBus.notification.emit("Сначала сварите сусло")
 		return null
-	if WorldState.get_item_count(YEAST) < 1:
+	if not has_input(YEAST):
 		EventBus.notification.emit("Нужна закваска")
 		return null
 	return FermentingScript.new()
@@ -151,14 +151,13 @@ func ferment(quality: String) -> bool:
 			"Сусло %.0f °C: дрожжи сварятся — остудите до 22–28 °C в котле" % wort_temp()
 		)
 		return false
-	var player := get_tree().get_first_node_in_group("player")
-	if player == null or not has_input(player, WORT):
+	if not has_input(WORT):
 		EventBus.notification.emit("Сначала сварите сусло")
 		return false
-	if WorldState.get_item_count(YEAST) < 1:
+	if not has_input(YEAST):
 		EventBus.notification.emit("Нужна закваска")
 		return false
-	if not take_input(player, WORT):
+	if not take_input(WORT):
 		return false
 	if not consume_item(YEAST, 1):
 		return false
@@ -182,7 +181,8 @@ func ferment(quality: String) -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"ferment": mode, "sort": sort, "additive": additive}},
 	})
-	WorldState.apply_intent({"action": "add_item", "item_id": item, "qty": OUTPUT_QTY})
+	# Ящик кваса — физически: в руки, в тачку или штабелем у бочки.
+	give_output(item, OUTPUT_QTY)
 	var additive_note := " · %s добавка" % ADDITIVE_NAMES[additive] if additive != "" else ""
 	EventBus.notification.emit(
 		"Брожение (%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, FERMENT_NAMES[mode], OUTPUT_QTY]

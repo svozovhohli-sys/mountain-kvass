@@ -5,12 +5,13 @@ extends "res://ui/minigames/warm_minigame.gd"
 ## и плавно темнит сусло — от светлого до янтарного. Слишком быстрое кручение —
 ## брызги: лёгкое предупреждение и микро-штраф к качеству.
 ##
-## Добавки: слева лоток с ягодами и травами из инвентаря. Лоток открывается
-## только после урока бабки Нины (Story.FLAG_FORAGE_LESSON): до него добавок
-## в игре нет вовсе — ни слотов, ни замков, ни намёков. Когда лоток открыт,
-## добавку можно перетащить в котёл — сусло окрашивается (рубин для ягод,
-## зелень для трав). Одна добавка на партию: новая заменяет прошлую до
-## завершения. Списание — в станции.
+## Добавки: слева лоток с ягодами и травами, которые реально при себе — в руках,
+## в ближайшей тачке или в кузове пикапа (ItemAccess: невидимого инвентаря нет).
+## Лоток открывается только после урока бабки Нины (Story.FLAG_FORAGE_LESSON):
+## до него добавок в игре нет вовсе — ни слотов, ни замков, ни намёков. Когда
+## лоток открыт, добавку можно перетащить в котёл — сусло окрашивается (рубин
+## для ягод, зелень для трав). Одна добавка на партию: новая заменяет прошлую до
+## завершения. Списание — в станции (тоже через ItemAccess).
 ##
 ## Авто-помешивание (context["auto_stir"] = true, есть «Мешалка сусла»): ложка
 ## крутится сама, качество всегда 100%, без таймера. Игрок успевает закинуть
@@ -314,6 +315,41 @@ func _tile_at(pos: Vector2) -> String:
 	return ""
 
 
+## Сколько добавки есть при себе: руки игрока + ближайшая тачка + кузов пикапа.
+## Считаем через ItemAccess, потому что лоток обязан показывать только то, что
+## игрок реально может закинуть в котёл. Игрока в дереве нет (юнит-тест без
+## сцены) — мягкий запасной путь на WorldState, чтобы окно не падало.
+func _additive_count(item_id: String) -> int:
+	var tree := get_tree()
+	if tree != null and _uses_item_access(tree):
+		return ItemAccess.count_near(tree, _item_origin(), item_id)
+	return WorldState.get_item_count(item_id)
+
+
+## Физический слой доступен, когда в сцене есть игрок: только тогда ItemAccess
+## найдёт руки, тачку и кузов. Контекст станции несёт игрока даже в headless.
+func _uses_item_access(tree: SceneTree) -> bool:
+	var player: Variant = context.get("player", null)
+	if player is Node3D and (player as Node3D).is_inside_tree():
+		return true
+	return ItemAccess.get_player(tree) != null
+
+
+## Откуда ищем тачку и кузов: позиция котла из контекста станции, иначе — сам
+## игрок (или ноль, если в сцене никого нет).
+func _item_origin() -> Vector3:
+	var station: Variant = context.get("origin", null)
+	if station is Vector3:
+		return station
+	var player: Variant = context.get("player", null)
+	if player is Node3D:
+		return (player as Node3D).global_position
+	var found := ItemAccess.get_player(get_tree())
+	if found is Node3D:
+		return (found as Node3D).global_position
+	return Vector3.ZERO
+
+
 func _on_tray_input(event: InputEvent) -> void:
 	if _finished or not is_open() or not _additives_unlocked():
 		return
@@ -325,8 +361,8 @@ func _on_tray_input(event: InputEvent) -> void:
 	var item := _tile_at(button.position)
 	if item == "":
 		return
-	if WorldState.get_item_count(item) < 1:
-		_show_note("Нет: %s в инвентаре" % String(ITEM_TITLES[item]).to_lower(), COL_BAD)
+	if _additive_count(item) < 1:
+		_show_note("Нет: %s (в руках, тачке или кузове)" % String(ITEM_TITLES[item]).to_lower(), COL_BAD)
 		return
 	_drag_item = item
 	_ghost = _canvas.get_local_mouse_position()
@@ -385,7 +421,7 @@ func _on_tray_draw() -> void:
 	for i in TRAY_ITEMS.size():
 		var item: String = TRAY_ITEMS[i]
 		var rect := _tile_rect(i)
-		var count := WorldState.get_item_count(item)
+		var count := _additive_count(item)
 		_tray.draw_rect(rect, COL_TRAY if count > 0 else COL_TRAY_EMPTY)
 		_tray.draw_rect(rect, COL_RIM, false, 2.0)
 		if _additive == ADDITIVE_BY_ITEM[item]:

@@ -16,6 +16,16 @@ const STARTER_ITEMS := {
 	"empty_bottle": 4,
 	"rye_grain": 2,
 }
+## Стартовый набор больше не прячется в инвентарь: Степан раскладывает его
+## физическими пропами веером перед собой. Группа-метка делает спавн
+## идемпотентным — повторный разговор не дублирует предметы.
+const STARTER_PROP_GROUP := "stepan_starter_prop"
+## Веер: два ряда по дуге перед NPC, чтобы 12 предметов не лежали кучей.
+const STARTER_FAN_RADIUS := 1.15
+const STARTER_FAN_ROW_GAP := 0.55
+const STARTER_FAN_SPREAD_DEG := 52.0
+## Подъём над землёй: тело чуть падает и укладывается само (как у пропов Valley).
+const STARTER_GROUND_LIFT := 0.25
 const REWARD_MONEY := 1000
 const REWARD_BLUEPRINT := "label_stamp"
 ## Секунд на плавный разворот к игроку при разговоре: он не должен говорить
@@ -24,6 +34,8 @@ const TURN_DURATION := 0.35
 
 ## Окно платежа по долгу грузим явным preload: не зависим от кэша class_name.
 const DebtUiScript := preload("res://ui/debt_ui.gd")
+## Физический предмет мира: стартовый набор лежит на земле, а не в «рюкзаке».
+const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 
 const FLAG_INTRO := "stepan_intro_done"
 const FLAG_REWARD := "stepan_reward_paid"
@@ -35,7 +47,7 @@ const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
 ## далеко от банков, квас — самый быстрый честный заработок. Дальше — шаги.
 const INTRO_LINES: Array[String] = [
 	"А, сосед! Миллион долга за хутором — это старый кредит прежнего хозяина. Тебе его оставили, и разгребать тебе.",
-	"Долина тихая и далеко от банков. Здесь никто не спросит, откуда у тебя рюкзак, — зато и отсиживаться не выйдет.",
+	"Долина тихая и далеко от банков. Здесь никто не спросит, откуда ты приехал, — зато и отсиживаться не выйдет.",
 	"Квас — самый быстрый честный заработок: вода, рожь и время. Жара идёт, а долг ждать не станет.",
 	"Грядки за домом, шесть штук. Семена есть — посади и полей из колодца или ручья. Потом печь, котёл, бочка, продажа.",
 ]
@@ -58,7 +70,7 @@ const REWARD_LINES: Array[String] = [
 ## этикетки. Дальние затеи (дары за мостом, котёл, транспорт) игрок узнаёт сам.
 const NUDGE_LINES: Array[String] = [
 	"Смотри дальше. Доска заказов в лавке: сдашь заказ — +50% к цене. Это самый быстрый способ поднять выручку.",
-	"Бутылки складывай в ящик у мастерской, а этикетки печатай на столе этикеток под навесом — без них в лавку не возьмут.",
+	"Бутылки складывай в ящик у мастерской, а этикетки печатай на столе этикеток под навесом: этикетка — для красоты и порядка.",
 	"Загляни к соседям, когда управишься: у каждого в долине своё хозяйство и свой разговор.",
 ]
 
@@ -81,7 +93,7 @@ const AUTOMATE_LINES: Array[String] = [
 ]
 
 const PAY_DEBT_LINES: Array[String] = [
-	"Долг — дело долгое, но ты уже не тот, что приехал с пустым рюкзаком.",
+	"Долг — дело долгое, но ты уже не тот, что приехал с пустыми руками.",
 	"Неси деньги мне: [R] — внести платёж. Можно частями: тысяча, десять тысяч — кредиторы считают.",
 	"И лавка у дороги принимает. Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
 ]
@@ -270,16 +282,73 @@ func _goal_lines() -> Array:
 # Награды
 # ---------------------------------------------------------------------------
 
+## Первый разговор: стартовый набор не выдаётся в инвентарь, а раскладывается
+## физическими предметами на земле перед Степаном — ни один предмет не живёт в
+## «невидимом рюкзаке». Взять его игрок может обычным [E].
 func _grant_starter_kit() -> void:
 	WorldState.quest_flags[FLAG_INTRO] = true
-	for item_id in STARTER_ITEMS:
-		WorldState.apply_intent({
-			"action": "add_item",
-			"item_id": String(item_id),
-			"qty": int(STARTER_ITEMS[item_id]),
-		})
+	_spawn_starter_props()
 	Story.set_step(Story.STEP_GROW_RYE)
-	EventBus.notification.emit("Дед Степан выдал стартовый набор")
+	EventBus.notification.emit("Дед Степан разложил стартовый набор во дворе рядом с собой")
+
+
+## Веер из PhysProp перед Степаном: две дуги, предметы садятся на terrain_height.
+## Идемпотентно по группе STARTER_PROP_GROUP — второй разговор ничего не плодит.
+func _spawn_starter_props() -> void:
+	if get_tree() == null or get_tree().get_first_node_in_group(STARTER_PROP_GROUP) != null:
+		return
+	var parent := get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		return
+
+	# Разворачиваем словарь qty в плоский список id: одна вещь — одно тело.
+	var item_ids: Array[String] = []
+	for item_id in STARTER_ITEMS:
+		for _copy in range(int(STARTER_ITEMS[item_id])):
+			item_ids.append(String(item_id))
+	if item_ids.is_empty():
+		return
+
+	# Перед Степаном: модель смотрит в +Z, к моменту выдачи он уже повёрнут к игроку.
+	var forward := global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.0001:
+		forward = Vector3.FORWARD
+	forward = forward.normalized()
+
+	var row_count := ceili(float(item_ids.size()) / 2.0)
+	for index in item_ids.size():
+		var row := index % 2
+		var column := floori(float(index) / 2.0)
+		var t := 0.5 if row_count <= 1 else float(column) / float(row_count - 1)
+		var angle := deg_to_rad(lerpf(-STARTER_FAN_SPREAD_DEG, STARTER_FAN_SPREAD_DEG, t))
+		var radius := STARTER_FAN_RADIUS + float(row) * STARTER_FAN_ROW_GAP
+		var spot := global_position + forward.rotated(Vector3.UP, angle) * radius
+		spot.y = _ground_height(spot.x, spot.z) + STARTER_GROUND_LIFT
+
+		var prop := PhysPropScript.new() as RigidBody3D
+		if prop == null:
+			continue
+		prop.set("item_id", item_ids[index])
+		prop.name = "StarterProp_%s_%d" % [item_ids[index], index]
+		prop.set("meta", {"from_world": true, "starter": true})
+		parent.add_child(prop)
+		prop.global_position = spot
+		prop.add_to_group(STARTER_PROP_GROUP)
+
+
+## Высота земли в точке: terrain_height у ValleyBuilder (ищем вверх по дереву,
+## как HandcartProp/PickupTruck). Нет долины — плоская земля y = 0.
+func _ground_height(x: float, z: float) -> float:
+	var node: Node = get_parent()
+	while node != null:
+		var builder := node.get_node_or_null("ValleyBuilder")
+		if builder != null and builder.has_method("terrain_height"):
+			return float(builder.call("terrain_height", x, z))
+		node = node.get_parent()
+	return 0.0
 
 
 func _grant_reward() -> void:

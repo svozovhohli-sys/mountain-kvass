@@ -6,9 +6,36 @@ extends MinigameBase
 ## из BlueprintData.required_resources, а не хардкодятся в UI. Крафт списывает
 ## ресурсы и шлёт intent "craft_machine" — сам станок в мире появляется
 ## отдельно (в Фазе 1 это опция штампа на столе этикеток).
+##
+## Ресурсы существуют физически: руки игрока, кузов ближайшей тачки и кузов
+## ближайшего пикапа (ItemAccess). Скрытого инвентаря-словаря верстак не читает,
+## поэтому «Нужно» показывает ровно то, что можно взять руками у станка, а
+## списание идёт тем же путём — руки → тачка → кузов.
 
 var _list: VBoxContainer
 var _status_label: Label
+
+
+## Точка, вокруг которой верстак ищет ресурсы: игрок у станка (его руки и есть
+## первый источник), иначе — сам игрок долины, иначе начало координат.
+func _access_origin() -> Vector3:
+	var player := context.get("player") as Node3D
+	if player != null and player.is_inside_tree():
+		return player.global_position
+	var fallback := ItemAccess.get_player(get_tree()) as Node3D
+	if fallback != null:
+		return fallback.global_position
+	return Vector3.ZERO
+
+
+## Хватает ли материалов рядом со станком: руки + ближайшая тачка + кузов пикапа.
+func _can_afford(requirements: Dictionary) -> bool:
+	var tree := get_tree()
+	var here := _access_origin()
+	for item_id in requirements:
+		if ItemAccess.count_near(tree, here, String(item_id)) < int(requirements[item_id]):
+			return false
+	return true
 
 
 func _ready() -> void:
@@ -41,7 +68,7 @@ func _rebuild() -> void:
 
 func _add_blueprint_row(machine_id: String, blueprint: BlueprintData) -> void:
 	var built := (WorldState.machines_built as Array).has(machine_id)
-	var affordable := WorldState.has_items(blueprint.required_resources)
+	var affordable := _can_afford(blueprint.required_resources)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -104,28 +131,51 @@ func craft(machine_id: String) -> bool:
 	if (WorldState.machines_built as Array).has(machine_id):
 		_set_status("Уже собран")
 		return false
-	if not WorldState.has_items(blueprint.required_resources):
-		_set_status("Не хватает материалов")
+	if not _can_afford(blueprint.required_resources):
+		_set_status("Не хватает материалов рядом с верстаком")
 		_rebuild()
 		return false
+	var tree := get_tree()
+	var here := _access_origin()
+	# Списываем ровно по требованию чертежа: руки → ближайшая тачка → кузов
+	# пикапа. Если физический запас изменился между проверкой и списанием,
+	# уже взятое возвращаем, чтобы предметы не пропали.
+	var consumed: Array = []
 	for item_id in blueprint.required_resources:
-		WorldState.apply_intent({
-			"action": "consume_item",
-			"item_id": String(item_id),
-			"qty": int(blueprint.required_resources[item_id]),
-		})
+		var need := int(blueprint.required_resources[item_id])
+		var taken := ItemAccess.consume_near(tree, here, String(item_id), need)
+		if taken > 0:
+			consumed.append([String(item_id), taken])
+		if taken < need:
+			_refund(consumed)
+			_set_status("Не хватает материалов рядом с верстаком")
+			_rebuild()
+			return false
 	WorldState.apply_intent({"action": "craft_machine", "machine_id": machine_id})
 	_set_status("Собрано: %s" % String(blueprint.display_name))
 	_rebuild()
 	return true
 
 
+## Вернуть списанное, если крафт не состоялся: в руки/тачку, иначе физически
+## рядом со станком — предмет не должен исчезнуть из мира.
+func _refund(consumed: Array) -> void:
+	if consumed.is_empty():
+		return
+	var tree := get_tree()
+	var here := _access_origin()
+	for entry in consumed:
+		ItemAccess.give_near(tree, here, String(entry[0]), int(entry[1]), true)
+
+
 func _requirements_text(requirements: Dictionary) -> String:
 	var parts: Array[String] = []
+	var tree := get_tree()
+	var here := _access_origin()
 	for item_id in requirements:
 		var item: ItemData = Registry.get_item(String(item_id))
 		var name := String(item.display_name) if item != null else String(item_id)
-		var have := WorldState.get_item_count(String(item_id))
+		var have := ItemAccess.count_near(tree, here, String(item_id))
 		var need := int(requirements[item_id])
 		parts.append("%s %d/%d" % [name, have, need])
 	return "Нужно: " + ", ".join(parts)
@@ -180,9 +230,10 @@ func _build_ui() -> void:
 	box.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Только известные чертежи. Материалы списываются сразу."
+	hint.text = "Только известные чертежи. Ресурсы берутся из рук, ближайшей тачки и кузова пикапа."
 	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(0.72, 0.74, 0.68))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(hint)
 
 	# Описания чертежей длинные: список живёт в скролле, чтобы окно не уезжало

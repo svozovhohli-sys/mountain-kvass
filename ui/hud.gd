@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Игровой HUD: прицел, подсказки взаимодействия, часы/деньги/долг, perf-блок,
-## заметка дела, уведомления, индикатор ноши, инвентарь и затемнение для сна.
+## заметка дела, уведомления, бейдж ноши и затемнение для сна.
 ##
 ## HUD ничего не мутирует, кроме собственного отображения: он читает
 ## WorldState/EventBus, а блокировку управления отдаёт игроку через
@@ -18,10 +18,6 @@ const EndingUiScript := preload("res://ui/ending_ui.gd")
 const IntroOverlayScript := preload("res://ui/intro_overlay.gd")
 const MinimapScript := preload("res://ui/minimap.gd")
 const DebtUiScript := preload("res://ui/debt_ui.gd")
-const InventoryIcons := preload("res://ui/inventory_icons.gd")
-const INVENTORY_CELL_SIZE := Vector2(116, 124)
-const INVENTORY_ICON_SIZE := Vector2(64, 64)
-const INVENTORY_HINT := "ЛКМ — взять в руку | Tab / I / Esc — закрыть"
 
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
@@ -41,16 +37,10 @@ const INVENTORY_HINT := "ЛКМ — взять в руку | Tab / I / Esc — �
 @onready var notifications: VBoxContainer = $Root/Notifications
 @onready var quest_label: Label = $Root/QuestLabel
 @onready var carried_label: Label = $Root/CarriedLabel
-@onready var inventory_panel: PanelContainer = $Root/InventoryPanel
-@onready var inventory_scroll: ScrollContainer = $Root/InventoryPanel/Margin/VBox/Scroll
-@onready var inventory_grid: GridContainer = $Root/InventoryPanel/Margin/VBox/Scroll/Grid
-@onready var inventory_empty: Label = $Root/InventoryPanel/Margin/VBox/Empty
-@onready var inventory_footer: Label = $Root/InventoryPanel/Margin/VBox/Footer
 @onready var fade_rect: ColorRect = $Root/FadeRect
 ## Прицел — чистый индикатор: им управляет HUD, узел в сцене остаётся на месте.
 @onready var _crosshair: Control = get_node_or_null("Root/Crosshair")
 
-var _inventory_open := false
 var _perf_timer := 0.0
 var _last_carried_text := ""
 var _ending_ui: Control = null
@@ -69,7 +59,6 @@ func _ready() -> void:
 	$Root.add_child(_minimap)
 
 	EventBus.notification.connect(_on_notification)
-	EventBus.inventory_changed.connect(_refresh_inventory)
 	EventBus.quest_updated.connect(_on_quest_updated)
 	EventBus.money_changed.connect(func(_money: int, _debt: int) -> void: _refresh_stats())
 	EventBus.ending_ready.connect(_on_ending_ready)
@@ -77,7 +66,6 @@ func _ready() -> void:
 
 	_refresh_stats()
 	_refresh_quest()
-	_refresh_inventory()
 	prompt_label.text = ""
 	alt_prompt_label.text = ""
 	carried_label.text = ""
@@ -99,37 +87,22 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
-	# В паузе HUD не перехватывает инвентарь — этим занят PauseMenu.
+	# В паузе HUD не перехватывает ввод — этим занят PauseMenu.
 	if get_tree().paused:
 		return
 	if event.is_action_pressed("toggle_perf_hud"):
 		perf_box.visible = not perf_box.visible
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("inventory_toggle"):
-		if _inventory_open:
-			close_inventory()
-		else:
-			open_inventory()
-		get_viewport().set_input_as_handled()
 
 
-func open_inventory() -> void:
-	_inventory_open = true
-	inventory_panel.visible = true
-	_refresh_inventory()
-	_set_player_input_locked(true)
+## Панели инвентаря в HUD больше нет: предметы лежат в мире или в руках.
+## Заглушки оставлены для PauseMenu/TestDriver, которые спрашивают это состояние.
+func is_inventory_open() -> bool:
+	return false
 
 
 func close_inventory() -> void:
-	if not _inventory_open:
-		return
-	_inventory_open = false
-	inventory_panel.visible = false
-	_set_player_input_locked(false)
-
-
-func is_inventory_open() -> bool:
-	return _inventory_open
+	pass
 
 
 # ---------------------------------------------------------------------------
@@ -221,14 +194,13 @@ func _update_perf(delta: float) -> void:
 # Прицел и подсказки
 # ---------------------------------------------------------------------------
 
-## Прицел рисуется на CanvasLayer-10 и перекрывал бы меню паузы/инвентарь/мини-игры.
+## Прицел рисуется на CanvasLayer-10 и перекрывал бы меню паузы/мини-игры.
 ## HUD живёт в process_mode = ALWAYS, поэтому синхронизацию видимости делаем здесь же.
 func _update_crosshair() -> void:
 	if _crosshair == null:
 		return
 	var tree := get_tree()
-	var in_world := not tree.paused and not is_inventory_open()
-	_crosshair.visible = in_world and not MinigameBase.any_overlay_open(tree)
+	_crosshair.visible = not tree.paused and not MinigameBase.any_overlay_open(tree)
 
 
 func _update_interaction_prompts() -> void:
@@ -248,6 +220,8 @@ func _update_interaction_prompts() -> void:
 	alt_prompt_label.text = String(target.call("get_alt_prompt", player))
 
 
+## Компактный бейдж ноши: строка внизу экрана. Пустые руки — бейдж скрыт,
+## чтобы не занимать кадр пустотой; предмет в руках — название и подсказка [F].
 func _update_carried_indicator() -> void:
 	var player := _player()
 	if player == null:
@@ -259,7 +233,7 @@ func _update_carried_indicator() -> void:
 			carried_label.text = ""
 		return
 
-	var text := "В руках: %s" % String(carry.call("get_carried_display_name"))
+	var text := "В руках: %s   [F] оставить" % String(carry.call("get_carried_display_name"))
 	if text != _last_carried_text:
 		_last_carried_text = text
 		carried_label.text = text
@@ -335,7 +309,10 @@ func _on_notification(text: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notifications.add_child(label)
 
-	var tween := create_tween()
+	# Tween живёт на самом label: при вытеснении (remove_child + queue_free из-за
+	# MAX_NOTIFICATIONS) он уничтожается вместе с нодой, а не пишет в консоль
+	# «Target object freed before starting, aborting Tweener».
+	var tween := label.create_tween()
 	tween.tween_interval(NOTIFICATION_LIFETIME)
 	tween.tween_property(label, "modulate:a", 0.0, NOTIFICATION_FADE)
 	tween.tween_callback(label.queue_free)
@@ -355,7 +332,6 @@ func _on_game_loaded() -> void:
 	_loaded_save = true
 	_refresh_stats()
 	_refresh_quest()
-	_refresh_inventory()
 	_maybe_show_ending.call_deferred()
 	# Загрузка сейва прерывает вступление, если оно ещё шло (без отметки «просмотрено»).
 	if _intro_ui != null:
@@ -417,120 +393,6 @@ func _cancel_open_minigames() -> void:
 	for child in layer.get_children():
 		if child is MinigameBase and bool(child.call("is_open")):
 			child.call("cancel")
-
-
-# ---------------------------------------------------------------------------
-# Инвентарь
-# ---------------------------------------------------------------------------
-
-func _refresh_inventory() -> void:
-	if inventory_grid == null:
-		return
-
-	for child in inventory_grid.get_children():
-		inventory_grid.remove_child(child)
-		child.queue_free()
-
-	var ids: Array[String] = []
-	var total_items := 0
-	for item_id in WorldState.inventory:
-		var qty := int(WorldState.inventory[item_id])
-		if qty <= 0:
-			continue
-		ids.append(String(item_id))
-		total_items += qty
-
-	ids.sort_custom(func(a: String, b: String) -> bool: return _item_title(a) < _item_title(b))
-	for item_id in ids:
-		inventory_grid.add_child(_make_inventory_cell(item_id, int(WorldState.inventory[item_id])))
-
-	var is_empty := ids.is_empty()
-	inventory_scroll.visible = not is_empty
-	inventory_empty.visible = is_empty
-	inventory_footer.visible = not is_empty
-	inventory_footer.text = "Всего предметов: %d   |   %s" % [total_items, INVENTORY_HINT]
-
-
-func _make_inventory_cell(item_id: String, qty: int) -> Control:
-	var item: ItemData = Registry.get_item(item_id)
-
-	var cell := PanelContainer.new()
-	cell.custom_minimum_size = INVENTORY_CELL_SIZE
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
-	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	cell.tooltip_text = _item_title(item_id)
-	if item != null and not item.description.is_empty():
-		cell.tooltip_text = "%s\n%s" % [_item_title(item_id), item.description]
-	cell.gui_input.connect(_on_inventory_cell_input.bind(item_id))
-
-	var box := VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 2)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cell.add_child(box)
-
-	var icon := TextureRect.new()
-	icon.texture = InventoryIcons.get_icon(item_id, item)
-	icon.custom_minimum_size = INVENTORY_ICON_SIZE
-	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(icon)
-
-	var name_label := Label.new()
-	name_label.text = _item_title(item_id)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_label.custom_minimum_size = Vector2(INVENTORY_CELL_SIZE.x - 12, 0)
-	name_label.add_theme_font_size_override("font_size", 12)
-	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(name_label)
-
-	var qty_label := Label.new()
-	qty_label.text = "×%d" % qty
-	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	qty_label.add_theme_font_size_override("font_size", 14)
-	qty_label.add_theme_color_override("font_color", Color(1, 0.93, 0.78, 1))
-	qty_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(qty_label)
-
-	return cell
-
-
-## ЛКМ по ячейке: взять 1 шт. в руку и закрыть инвентарь (чтобы сразу нести к станции).
-func _on_inventory_cell_input(event: InputEvent, item_id: String) -> void:
-	var mouse := event as InputEventMouseButton
-	if mouse == null or not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
-		return
-	get_viewport().set_input_as_handled()
-	_take_item_to_hands(item_id)
-
-
-func _take_item_to_hands(item_id: String) -> void:
-	var player := _player()
-	var carry: Variant = player.get("carry") if player != null else null
-	if carry == null:
-		EventBus.notification.emit("Нельзя взять предмет: нет рук у игрока.")
-		return
-
-	var error := String(carry.call("take_from_inventory", item_id))
-	match error:
-		"":
-			close_inventory()
-		"hands_locked":
-			EventBus.notification.emit("Руки заняты ящиком: опустите его [F].")
-		"no_item":
-			EventBus.notification.emit("Этого предмета уже нет в инвентаре.")
-		_:
-			EventBus.notification.emit("Не удалось взять предмет в руку.")
-
-
-## Русское название из data/items; если предмет не найден в реестре — id как запасной вариант.
-func _item_title(item_id: String) -> String:
-	var item: ItemData = Registry.get_item(item_id)
-	if item != null and not item.display_name.is_empty():
-		return String(item.display_name)
-	return item_id
 
 
 # ---------------------------------------------------------------------------

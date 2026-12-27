@@ -97,25 +97,25 @@ func get_prompt(player: Node) -> String:
 		return "[E] Размешать сусло: %.0f °C (в бочку — 22–28 °C)" % temp
 	if temp > AMBIENT_TEMP + 0.5:
 		return "Сусло остыло: %.0f °C — можно переливать в бочку" % temp
-	if WorldState.get_item_count(RUSKS) < 1:
+	if not has_input(RUSKS):
 		return "[E] Нужны сухари"
-	if not has_input(player, WATER):
+	if not has_input(WATER):
 		return "[E] Нужно ведро воды"
 	return super.get_prompt(player)
 
 
 ## Пока сусло горячее, [E] — это охлаждение (мини-игра «Охлаждение»).
-func _build_minigame(player: Node) -> MinigameBase:
+func _build_minigame(_player: Node) -> MinigameBase:
 	# С мешалкой этапа охлаждения нет: старая горячая партия (сейв / партия без
 	# мешалки) обдувается сразу, и мини-игра «Охлаждение» не открывается.
 	if is_wort_hot() and has_auto_stirrer():
 		_cool_instantly()
 	if is_wort_hot():
 		return CoolingScript.new()
-	if WorldState.get_item_count(RUSKS) < 1:
+	if not has_input(RUSKS):
 		EventBus.notification.emit("Сначала нужны сухари")
 		return null
-	if not has_input(player, WATER):
+	if not has_input(WATER):
 		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return null
 	return BrewingScript.new()
@@ -124,6 +124,9 @@ func _build_minigame(player: Node) -> MinigameBase:
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["auto_stir"] = has_auto_stirrer()
+	# Позиция котла: по ней мини-игра ищет тачку и кузов (ItemAccess), чтобы
+	# лоток добавок показывал только реально доступные ягоды и травы.
+	ctx["origin"] = global_position
 	if is_wort_hot():
 		ctx["title"] = "Охлаждение сусла"
 		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт."
@@ -166,20 +169,19 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 	if is_wort_hot():
 		EventBus.notification.emit("Прошлая партия ещё горячая — сначала остудите")
 		return false
-	if WorldState.get_item_count(RUSKS) < 1:
+	if not has_input(RUSKS):
 		EventBus.notification.emit("Сначала нужны сухари")
 		return false
-	var player := get_tree().get_first_node_in_group("player")
-	if player == null or not has_input(player, WATER):
+	if not has_input(WATER):
 		EventBus.notification.emit("Нужно ведро воды из колодца или ручья")
 		return false
-	if additive != "" and WorldState.get_item_count(ADDITIVE_ITEM.get(additive, "")) < 1:
-		EventBus.notification.emit("Добавки не осталось в инвентаре")
+	if additive != "" and not has_input(String(ADDITIVE_ITEM.get(additive, ""))):
+		EventBus.notification.emit("Добавки не осталось при себе")
 		return false
 	if not consume_item(RUSKS, 1):
 		return false
-	# Вода может быть в руках или в инвентаре — забираем откуда есть.
-	if not take_input(player, WATER):
+	# Вода может быть в руках или в тачке — забираем откуда есть.
+	if not take_input(WATER):
 		return false
 	if additive != "":
 		consume_item(String(ADDITIVE_ITEM[additive]), 1)
@@ -204,10 +206,8 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 			"boil": quality, "wort_temp": AMBIENT_TEMP if with_stirrer else HOT_TEMP,
 		}},
 	})
-	if player != null:
-		give_output(player, WORT)
-	else:
-		WorldState.apply_intent({"action": "add_item", "item_id": WORT, "qty": 1})
+	# Сусло — физически: в руки, в тачку или кучкой у котла.
+	give_output(WORT, 1)
 	if additive == "berry":
 		EventBus.notification.emit("Сварено ягодное сусло! %.0f °C" % wort_temp())
 	elif additive == "herbal":

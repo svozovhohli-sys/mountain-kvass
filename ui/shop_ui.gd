@@ -28,12 +28,14 @@ extends MinigameBase
 ##     травяной сорт прямо в лавке (рецепты лежат в data/recipes/, но кнопка
 ##     «Настоять» не требует бочки — попробовать новый вкус можно сразу).
 ##
-## Пикап у лавки: отдельной кнопки «Продать груз из кузова» больше нет. Если
-## пикап припаркован у прилавка (SHOP_POINT, радиус TRUCK_SHOP_REACH), его кузов
-## считается частью доступного товара: карточки показывают «у вас» вместе с
-## кузовом, а списание идёт сначала из кузова, потом из инвентаря (без дублей и
-## потерь). Опт +10% за ≥6 бутылок остаётся у рейса [R] у прилавка
-## (PickupTruck.deliver_to_shop) — там же, где он был, и отдельной плашки не требует.
+## Пикап у лавки: отдельной кнопки «Продать груз из кузова» больше нет. Товар
+## у прилавка считается по одному правилу — ItemAccess: руки игрока, кузов
+## ближайшей тачки и кузов ближайшего пикапа (радиус ItemAccess.REACH от
+## SHOP_POINT). Списание идёт тем же путём (руки → тачка → кузов), поэтому
+## предметы не теряются и не удваиваются, а карточки показывают «у вас» ровно
+## то, что реально можно взять. Опт +10% за ≥6 бутылок остаётся у рейса [R]
+## у прилавка (PickupTruck.deliver_to_shop) — там же, где он был, и отдельной
+## плашки не требует.
 
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
@@ -376,17 +378,18 @@ func infuse(kind: String) -> bool:
 		return false
 	if not _consume(ingredient, 1):
 		# Классику вернём, чтобы ингредиент не пропал зря.
-		WorldState.apply_intent({"action": "add_item", "item_id": BOTTLE, "qty": 1})
+		ItemAccess.give_near(get_tree(), SHOP_POINT, BOTTLE, 1, true)
 		_rebuild()
 		return false
-	WorldState.apply_intent({"action": "add_item", "item_id": String(data["bottle"]), "qty": 1})
+	# Новый сорт тоже появляется физически: руки → тачка → пол у прилавка.
+	ItemAccess.give_near(get_tree(), SHOP_POINT, String(data["bottle"]), 1, true)
 	_set_status("Настояно: %s" % String(data["name"]))
 	_rebuild()
 	return true
 
 
 ## Публичная проверка для UI и тестов: есть ли всё для настоя.
-## Кузов стоящего у лавки пикапа — тоже источник: лавка его «подхватывает».
+## Источник — ItemAccess: руки, ближайшая тачка и кузов ближайшего пикапа.
 func can_infuse(kind: String) -> bool:
 	if not INFUSIONS.has(kind):
 		return false
@@ -408,6 +411,8 @@ func sell_vinegar() -> void:
 	_rebuild()
 
 
+## Покупка у прилавка: деньги списываются, а товар появляется физически —
+## руки (если свободны), ближайшая тачка, иначе PhysProp у прилавка.
 func buy_item(item_id: String, price: int) -> void:
 	if _haggle != null:
 		return
@@ -415,7 +420,12 @@ func buy_item(item_id: String, price: int) -> void:
 		_set_status("Не хватает денег")
 		return
 	WorldState.apply_intent({"action": "add_money", "amount": -price})
-	WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": 1})
+	var given := ItemAccess.give_near(get_tree(), SHOP_POINT, item_id, 1, true)
+	if given <= 0:
+		# Выдать некуда (нет сцены) — деньги возвращаем, товар не теряем.
+		WorldState.apply_intent({"action": "add_money", "amount": price})
+		_set_status("Не удалось выдать товар")
+		return
 	_set_status("Куплено: %s за %d ₽" % [_item_name(item_id), price])
 	_rebuild()
 
@@ -462,8 +472,8 @@ func _find_truck() -> Node:
 	return tree.get_first_node_in_group(TRUCK_GROUP)
 
 
-## Пикап, стоящий у прилавка (плоская дистанция ≤ TRUCK_SHOP_REACH).
-## Пока он здесь, лавка автоматически «подхватывает» его кузов.
+## Пикап, стоящий у прилавка (плоская дистанция ≤ TRUCK_SHOP_REACH). Нужен
+## только для подсказки: сам учёт товара делает ItemAccess по SHOP_POINT.
 func _shop_truck() -> Node:
 	var truck := _find_truck()
 	if truck == null or not _truck_at_shop(truck):
@@ -480,60 +490,18 @@ func _truck_at_shop(truck: Node) -> bool:
 	return here.distance_to(shop) <= TRUCK_SHOP_REACH
 
 
-## Сколько единиц item_id лежит в кузове стоящего у лавки пикапа.
-func _truck_count(item_id: String) -> int:
-	var truck := _shop_truck()
-	if truck == null:
-		return 0
-	return int(truck.call("count_of", item_id))
-
-
-## Доступный товар: инвентарь игрока + кузов пикапа у лавки. Это число видят
-## карточки («у вас: N») и по нему считается, что вообще можно продать.
+## Доступный товар у прилавка: руки игрока + ближайшая тачка + кузов ближайшего
+## пикапа (ItemAccess). Это число видят карточки («у вас: N») и по нему
+## считается, что вообще можно продать: «есть в наличии» = «можно взять».
 func _have(item_id: String) -> int:
-	return WorldState.get_item_count(item_id) + _truck_count(item_id)
-
-
-## Взять до qty единиц из кузова. Возвращает, сколько реально взято.
-func _take_from_truck(item_id: String, qty: int) -> int:
-	var truck := _shop_truck()
-	if truck == null or qty <= 0:
-		return 0
-	var cargo: Array = truck.get("items")
-	var removed := 0
-	for index in range(cargo.size() - 1, -1, -1):
-		if removed >= qty:
-			break
-		if String(cargo[index]) == item_id:
-			cargo.remove_at(index)
-			removed += 1
-	if removed > 0:
-		_sync_truck_cargo(truck)
-	return removed
-
-
-## Вернуть в кузов то, что не удалось списать из инвентаря (откат _consume).
-func _return_to_truck(item_id: String, qty: int) -> void:
-	var truck := _shop_truck()
-	if truck == null or qty <= 0:
-		return
-	var cargo: Array = truck.get("items")
-	for _i in qty:
-		cargo.append(item_id)
-	_sync_truck_cargo(truck)
-
-
-## Кузов изменился со стороны лавки — пересобрать визуал груза и Label3D-счётчик.
-func _sync_truck_cargo(truck: Node) -> void:
-	if truck != null and is_instance_valid(truck) and truck.has_method("_refresh_cargo"):
-		truck.call("_refresh_cargo")
+	return ItemAccess.count_near(get_tree(), SHOP_POINT, item_id)
 
 
 ## Публичная: сдать заказ долины (деньги, списание товара и флаги — в ValleyContracts).
 func deliver_contract(contract_id: String) -> bool:
 	if _haggle != null:
 		return false
-	var result: Dictionary = ValleyContractsScript.deliver(contract_id)
+	var result: Dictionary = ValleyContractsScript.deliver(contract_id, get_tree(), SHOP_POINT)
 	if not bool(result.get("ok", false)):
 		match String(result.get("error", "")):
 			"not_enough":
@@ -654,24 +622,13 @@ func _mark_first_sale() -> void:
 	EventBus.notification.emit("Первая бутылка продана! Степан ждёт.")
 
 
-## Списание товара в счёт продажи/настоя: сначала из кузова пикапа у лавки,
-## потом из инвентаря. Если инвентарь не смог отдать остаток, взятое из кузова
-## возвращается обратно — предметы не теряются и не удваиваются.
+## Списание товара в счёт продажи/настоя: руки → ближайшая тачка → кузов
+## ближайшего пикапа, всё через ItemAccess.consume_near. Не хватает — сделка
+## не проходит, а предметы остаются там, где лежали (без дублей и потерь).
 func _consume(item_id: String, qty: int) -> bool:
 	if qty <= 0:
 		return true
-	var from_truck := _take_from_truck(item_id, qty)
-	var rest := qty - from_truck
-	if rest <= 0:
-		return true
-	var result: Dictionary = WorldState.apply_intent({
-		"action": "consume_item", "item_id": item_id, "qty": rest,
-	})
-	if bool(result.get("ok", false)):
-		return true
-	if from_truck > 0:
-		_return_to_truck(item_id, from_truck)
-	return false
+	return ItemAccess.consume_near(get_tree(), SHOP_POINT, item_id, qty) >= qty
 
 
 # ---------------------------------------------------------------------------
@@ -846,7 +803,9 @@ func _rebuild() -> void:
 				+ " зелёная зона +25%, красная — минус 15%."
 			)
 		if truck_near:
-			_sell_hint_label.text += "\nПикап стоит у прилавка: груз из кузова учтён в наличии и продаётся первым."
+			_sell_hint_label.text += (
+				"\nПикап стоит у прилавка: груз из кузова учтён в наличии наравне с руками."
+			)
 
 	_add_sell_card(
 		"bottle",
@@ -990,7 +949,7 @@ func _render_contracts() -> void:
 func _add_contract_card(contract: Dictionary) -> void:
 	var item_id := String(contract.get("item_id", ""))
 	var qty := int(contract.get("qty", 1))
-	var have := WorldState.get_item_count(item_id)
+	var have := _have(item_id)
 	var reward := int(contract.get("reward", 0))
 	var bonus := int(contract.get("bonus_pct", 0))
 	var deadline := int(contract.get("deadline_day", WorldState.day))
@@ -1165,7 +1124,9 @@ func _add_self_checkout_card() -> void:
 func _add_market_card(good: Dictionary) -> void:
 	var item_id := String(good["item_id"])
 	var price := int(good["price"])
-	var have := WorldState.get_item_count(item_id)
+	# Покупка ложится в руки/тачку/на пол, поэтому «у вас» считаем тем же
+	# ItemAccess, что и продажу: иначе карточка показывала бы 0 сразу после покупки.
+	var have := _have(item_id)
 	var affordable := WorldState.money >= price
 
 	var card := _make_card(MARKET_ACCENT if affordable else DISABLED_ACCENT)

@@ -144,8 +144,33 @@ func _minigame_layer() -> Node:
 
 
 # ---------------------------------------------------------------------------
-# Предметы: «в руках или в инвентаре»
+# Предметы: физический слой ItemAccess (руки → ближайшая тачка → кузов пикапа)
 # ---------------------------------------------------------------------------
+
+## Станок не держит собственного инвентаря и не читает WorldState.inventory:
+## вход берётся из мира (руки игрока, тачка, кузов), выход возвращается туда же.
+## Если станок ещё не в дереве (юнит-тест) или в сцене нет игрока (headless без
+## valley), физического слоя нет — тогда мягкий запасной путь на WorldState,
+## чтобы станок не падал с null-ошибкой.
+
+## Точка станка в мире: от неё ItemAccess ищет тачку и кузов пикапа.
+func _item_origin() -> Vector3:
+	# global_position доступен и вне дерева (считается от родителей), но
+	# get_tree() тогда null — это отдельно проверяет _uses_item_access().
+	return global_position
+
+
+## Работает ли физический слой: станок в дереве и в сцене есть игрок.
+## Без игрока руки/тачку/кузов не найти, поэтому остаётся запасной путь.
+func _uses_item_access() -> bool:
+	if not is_inside_tree():
+		return false
+	return ItemAccess.get_player(get_tree()) != null
+
+
+func _item_tree() -> SceneTree:
+	return get_tree() if is_inside_tree() else null
+
 
 func _carry(player: Node) -> Node:
 	if player == null:
@@ -153,45 +178,51 @@ func _carry(player: Node) -> Node:
 	return player.get("carry")
 
 
-func carried_item(player: Node) -> String:
+func carried_item(player: Node = null) -> String:
 	var carry := _carry(player)
+	if carry == null:
+		carry = ItemAccess.get_carry(_item_tree())
 	if carry == null:
 		return ""
 	return String(carry.get("carried_item_id"))
 
 
-## Есть ли предмет: сначала смотрим в руки, потом в инвентарь.
-func has_input(player: Node, item_id: String) -> bool:
-	if carried_item(player) == item_id:
+## Сколько item_id доступно станку: руки + ближайшая тачка + кузов пикапа.
+func count_input(item_id: String) -> int:
+	if _uses_item_access():
+		return ItemAccess.count_near(get_tree(), _item_origin(), item_id)
+	return WorldState.get_item_count(item_id)
+
+
+## Есть ли предмет в нужном количестве (по умолчанию — хотя бы 1).
+func has_input(item_id: String, qty: int = 1) -> bool:
+	return count_input(item_id) >= maxi(qty, 0)
+
+
+## Забрать qty предметов в порядке руки → тачка → кузов. true — списано всё.
+func take_input(item_id: String, qty: int = 1) -> bool:
+	if qty <= 0:
 		return true
-	return WorldState.get_item_count(item_id) > 0
-
-
-## Забрать 1 предмет: из рук приоритетнее (тяжёлые вёдра живут там).
-func take_input(player: Node, item_id: String) -> bool:
-	var carry := _carry(player)
-	if carry != null and String(carry.get("carried_item_id")) == item_id:
-		if carry.has_method("consume_carried"):
-			carry.call("consume_carried")
-			return true
-		return false
-	var result: Dictionary = WorldState.apply_intent({
-		"action": "consume_item", "item_id": item_id, "qty": 1,
-	})
-	return bool(result.get("ok", false))
-
-
-## Выдать предмет: в руки, если свободны, иначе в инвентарь.
-func give_output(player: Node, item_id: String) -> void:
-	var carry := _carry(player)
-	if carry != null and not bool(carry.call("is_carrying")):
-		if bool(carry.call("pick_up", item_id)):
-			return
-	WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": 1})
-
-
-func consume_item(item_id: String, qty: int = 1) -> bool:
+	if _uses_item_access():
+		return ItemAccess.consume_near(get_tree(), _item_origin(), item_id, qty) >= qty
 	var result: Dictionary = WorldState.apply_intent({
 		"action": "consume_item", "item_id": item_id, "qty": qty,
 	})
 	return bool(result.get("ok", false))
+
+
+## Выдать предмет в мир: пустые руки рядом со станком → ближайшая тачка →
+## PhysProp у станка. Возвращает, сколько реально выдано.
+func give_output(item_id: String, qty: int = 1) -> int:
+	if qty <= 0 or item_id.is_empty():
+		return 0
+	if _uses_item_access():
+		return ItemAccess.give_near(get_tree(), _item_origin(), item_id, qty, true)
+	# Нет сцены/игрока: предмет не теряем, кладём в совместимый WorldState.
+	WorldState.apply_intent({"action": "add_item", "item_id": item_id, "qty": qty})
+	return qty
+
+
+## Списать qty предметов из мира (то же, что take_input: руки → тачка → кузов).
+func consume_item(item_id: String, qty: int = 1) -> bool:
+	return take_input(item_id, qty)

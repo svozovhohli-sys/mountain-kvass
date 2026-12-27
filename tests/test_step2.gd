@@ -213,21 +213,39 @@ func _test_carry(valley: Node) -> void:
 		"с ведром скорость 0.75")
 	_check(not bool(carry.call("pick_up", "wort_bucket")), "второй предмет взять нельзя")
 
-	var before := int(_world.get_item_count("water_bucket"))
+	# [F] освобождает руки, а предмет остаётся в мире физическим PhysProp —
+	# «невидимого рюкзака» больше нет.
+	var bucket_before := int(_world.get_item_count("water_bucket"))
+	var props_before: Array = _props()
 	carry.call("drop_carry")
 	_check(not bool(carry.call("is_carrying")), "drop_carry очищает руки")
-	_check(int(_world.get_item_count("water_bucket")) == before,
+	_check(int(_world.get_item_count("water_bucket")) == bucket_before,
 		"вылитое ведро воды не появляется в инвентаре")
+	var dropped_water: Array = _new_props(props_before)
+	_check(dropped_water.size() == 1
+		and String(dropped_water[0].get("item_id")) == "water_bucket",
+		"drop_carry спавнит в мире PhysProp с item_id water_bucket (%d новых тел)" % dropped_water.size())
+	for prop in dropped_water:
+		prop.queue_free()
 
 	_check(bool(carry.call("pick_up", "empty_bottle")), "pick_up(empty_bottle)")
+	var bottle_before := int(_world.get_item_count("empty_bottle"))
+	props_before = _props()
 	carry.call("drop_carry")
-	_check(int(_world.get_item_count("empty_bottle")) == 1,
-		"лёгкий предмет при drop_carry уходит в инвентарь")
-	_world.apply_intent({"action": "consume_item", "item_id": "empty_bottle", "qty": 1})
+	_check(not bool(carry.call("is_carrying")), "drop_carry лёгкого предмета очищает руки")
+	_check(int(_world.get_item_count("empty_bottle")) == bottle_before,
+		"лёгкий предмет при drop_carry не уходит в инвентарь")
+	var dropped_bottle: Array = _new_props(props_before)
+	_check(dropped_bottle.size() == 1
+		and String(dropped_bottle[0].get("item_id")) == "empty_bottle",
+		"drop_carry спавнит в мире PhysProp с item_id empty_bottle (%d новых тел)" % dropped_bottle.size())
+	for prop in dropped_bottle:
+		prop.queue_free()
 
 
-## Взятие предмета из инвентаря в руку (клик по ячейке): обмен с занятой рукой,
-## отказы без потери предметов, [F] возвращает ведро в инвентарь, а не выливает.
+## Взятие предмета из инвентаря в руку (остаток совместимости для станков):
+## обмен с занятой рукой, отказы без потери предметов, [F] ставит предмет
+## на землю физическим PhysProp, а не прячет его в инвентарь.
 func _test_take_from_inventory(valley: Node) -> void:
 	print("\n[Инвентарь -> руки]")
 	var player := valley.get_node_or_null("Player")
@@ -264,20 +282,37 @@ func _test_take_from_inventory(valley: Node) -> void:
 	_check(_world.get_item_count("rye_grain") == 2, "обмен: rye_grain вернулся в инвентарь (всего 2)")
 	_check(_world.get_item_count("empty_bottle") == 0, "обмен: empty_bottle из инвентаря списан")
 
-	# [F] с лёгким предметом из руки — в инвентарь.
+	# [F] с лёгким предметом из руки — физический проп в мире, не «рюкзак».
+	var props_before: Array = _props()
 	carry.call("drop_carry")
 	_check(not bool(carry.call("is_carrying")), "[F] освобождает руки")
-	_check(_world.get_item_count("empty_bottle") == 1, "[F]: empty_bottle вернулся в инвентарь")
+	_check(_world.get_item_count("empty_bottle") == 0,
+		"[F]: empty_bottle не появляется в инвентаре")
+	var dropped_light: Array = _new_props(props_before)
+	_check(dropped_light.size() == 1
+		and String(dropped_light[0].get("item_id")) == "empty_bottle",
+		"[F]: empty_bottle остался в мире PhysProp'ом (%d новых тел)" % dropped_light.size())
+	for prop in dropped_light:
+		prop.queue_free()
 
-	# Ведро из инвентаря: [F] возвращает его в инвентарь, а не выливает.
+	# Ведро из инвентаря: [F] ставит его на землю, а не выливает и не «прячет».
 	_check(String(carry.call("take_from_inventory", "water_bucket")) == "no_item",
 		"ведра нет в инвентаре -> no_item")
 	_world.apply_intent({"action": "add_item", "item_id": "water_bucket", "qty": 1})
 	_check(String(carry.call("take_from_inventory", "water_bucket")) == "",
 		"взять water_bucket из инвентаря в руки")
 	_check(_world.get_item_count("water_bucket") == 0, "ведро списано из инвентаря")
+	props_before = _props()
 	carry.call("drop_carry")
-	_check(_world.get_item_count("water_bucket") == 1, "[F] с ведром из инвентаря кладёт его обратно")
+	_check(not bool(carry.call("is_carrying")), "[F] с ведром освобождает руки")
+	_check(_world.get_item_count("water_bucket") == 0,
+		"[F] с ведром из инвентаря не кладёт его обратно в инвентарь")
+	var dropped_bucket: Array = _new_props(props_before)
+	_check(dropped_bucket.size() == 1
+		and String(dropped_bucket[0].get("item_id")) == "water_bucket",
+		"[F] с ведром спавнит в мире PhysProp water_bucket (%d новых тел)" % dropped_bucket.size())
+	for prop in dropped_bucket:
+		prop.queue_free()
 
 	# Ящик в руках (world_object) не меняем обменом: отказ, предмет не теряется.
 	carry.call("pick_up", "kvass_crate", {"world_object": true})
@@ -380,30 +415,43 @@ func _test_ui(valley: Node) -> void:
 		"Root/StatsBox/DayLabel", "Root/StatsBox/TimeLabel",
 		"Root/StatsBox/MoneyLabel", "Root/StatsBox/DebtLabel",
 		"Root/PerfBox", "Root/Notifications", "Root/QuestLabel",
-		"Root/CarriedLabel", "Root/InventoryPanel", "Root/FadeRect",
+		"Root/CarriedLabel", "Root/FadeRect",
 	]:
 		_check(hud.get_node_or_null(path) != null, "HUD.%s" % path)
+
+	# Панели инвентаря в HUD больше нет: предметы живут в мире и в руках.
+	_check(hud.get_node_or_null("Root/InventoryPanel") == null,
+		"в HUD нет Root/InventoryPanel")
+	_check(not bool(hud.call("is_inventory_open")), "is_inventory_open() == false")
 
 	var day_label := hud.get_node_or_null("Root/StatsBox/DayLabel") as Label
 	_check(day_label != null and day_label.text.contains("День"), "строка дня заполнена: '%s'" % (day_label.text if day_label else ""))
 	var money_label := hud.get_node_or_null("Root/StatsBox/MoneyLabel") as Label
 	_check(money_label != null and money_label.text.contains("₽"), "строка денег с ₽")
 
-	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 3})
-	hud.call("open_inventory")
-	await process_frame
-	var panel := hud.get_node_or_null("Root/InventoryPanel") as PanelContainer
-	_check(panel != null and panel.visible, "инвентарь открывается")
-	var grid := hud.get_node_or_null("Root/InventoryPanel/Margin/VBox/Scroll/Grid") as GridContainer
-	var grid_text := ""
-	if grid != null:
-		for cell in grid.get_children():
-			for node in cell.find_children("*", "Label", true, false):
-				grid_text += String((node as Label).text) + "|"
-	_check(grid_text.contains("×3") and not grid_text.contains("rye_grain"),
-		"в инвентаре видно rye_grain x3 без сырого id: '%s'" % grid_text)
-	hud.call("close_inventory")
-	_check(panel != null and not panel.visible, "инвентарь закрывается")
+	# Бейдж ноши: читает CarryComponent игрока, поэтому проверяем на живых руках.
+	var player := valley.get_node_or_null("Player")
+	var carry: Variant = player.get_node_or_null("CarryComponent") if player != null else null
+	var carried_label := hud.get_node_or_null("Root/CarriedLabel") as Label
+	_check(carry != null and carried_label != null, "есть CarryComponent и CarriedLabel")
+	if carry != null and carried_label != null:
+		_check(not bool(carry.call("is_carrying")), "перед проверкой бейджа руки пусты")
+		await process_frame
+		_check(carried_label.text.is_empty(),
+			"пустые руки — бейдж ноши пуст: '%s'" % carried_label.text)
+
+		_check(bool(carry.call("pick_up", "rye_grain")), "взять rye_grain для бейджа")
+		await process_frame
+		var display_name := String(carry.call("get_carried_display_name"))
+		_check(carried_label.text.contains(display_name),
+			"бейдж показывает предмет в руках: '%s'" % carried_label.text)
+		_check(carried_label.text.contains("[F]"),
+			"бейдж напоминает про [F] оставить")
+
+		carry.call("consume_carried")
+		await process_frame
+		_check(carried_label.text.is_empty(),
+			"после освобождения рук бейдж снова пуст: '%s'" % carried_label.text)
 
 	# Затемнение экрана (сон) — узел есть и скрыт в покое.
 	var fade := hud.get_node_or_null("Root/FadeRect") as ColorRect
@@ -442,6 +490,26 @@ func _test_pause_menu(valley: Node) -> void:
 # ---------------------------------------------------------------------------
 # Хелперы
 # ---------------------------------------------------------------------------
+
+## Тела PhysProp, которые сейчас в мире (группу ставит сам PhysProp в _ready()).
+## Уже удаляемые узлы не считаем: queue_free() срабатывает отложенно.
+func _props() -> Array:
+	var out: Array = []
+	for node in get_nodes_in_group("phys_prop"):
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			out.append(node)
+	return out
+
+
+## Тела, появившиеся после снимка _props(): так проверяем, что [F]/бросок
+## действительно заспавнил физический предмет, а не «спрятал» его в инвентарь.
+func _new_props(before: Array) -> Array:
+	var out: Array = []
+	for node in _props():
+		if not before.has(node):
+			out.append(node)
+	return out
+
 
 func _check(condition: bool, message: String) -> void:
 	_checks += 1
