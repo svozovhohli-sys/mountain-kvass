@@ -1,0 +1,121 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: '4.4.1'
+  GODOT_CHANNEL: 'stable'
+
+jobs:
+  export-windows:
+    name: Export Windows builds (Forward+ and GL Compatibility)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}-${{ env.GODOT_CHANNEL }} and export templates
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-${GODOT_CHANNEL}"
+          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_CHANNEL}"
+          mkdir -p "$HOME/.local/bin" "$TEMPLATES_DIR"
+
+          wget -q "${BASE}/Godot_v${GODOT_VERSION}-${GODOT_CHANNEL}_linux.x86_64.zip" -O /tmp/godot.zip
+          wget -q "${BASE}/Godot_v${GODOT_VERSION}-${GODOT_CHANNEL}_export_templates.tpz" -O /tmp/templates.tpz
+
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mv "/tmp/godot/Godot_v${GODOT_VERSION}-${GODOT_CHANNEL}_linux.x86_64" "$HOME/.local/bin/godot"
+          chmod +x "$HOME/.local/bin/godot"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mv /tmp/templates/templates/* "$TEMPLATES_DIR/"
+
+          "$HOME/.local/bin/godot" --version
+          ls "$TEMPLATES_DIR" | head -n 5
+
+      - name: Import project resources
+        run: |
+          set -euo pipefail
+          godot --headless --path . --import || true
+
+      # --- Build 1: Forward+ (Vulkan / Direct3D 12) ---
+      - name: Export Forward+ build
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --path . --export-release "Windows Forward+" "build/EmpireOfKvass-ForwardPlus.exe"
+          ls -lh build/
+
+      # --- Build 2: GL Compatibility (OpenGL 3.3) ---
+      - name: Switch project.godot to GL Compatibility
+        run: |
+          set -euo pipefail
+          cp project.godot project.godot.forward_plus.bak
+          sed -i 's|renderer/rendering_method="forward_plus"|renderer/rendering_method="gl_compatibility"|' project.godot
+          sed -i 's|rendering_device/driver.windows="vulkan"|rendering_device/driver.windows="opengl3"|' project.godot
+          echo "--- patched [rendering] section ---"
+          grep -n -E 'renderer/rendering_method=|rendering_device/driver.windows=|gl_compatibility/driver.windows=' project.godot
+
+      - name: Export GL Compatibility build
+        run: |
+          set -euo pipefail
+          godot --headless --path . --export-release "Windows GL Compatibility" "build/EmpireOfKvass-GLCompat.exe"
+          ls -lh build/
+
+      - name: Restore project.godot
+        if: always()
+        run: |
+          if [ -f project.godot.forward_plus.bak ]; then
+            mv project.godot.forward_plus.bak project.godot
+          fi
+          grep -n -E 'renderer/rendering_method=|rendering_device/driver.windows=' project.godot
+
+      - name: Show build output
+        run: ls -lh build/
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Empire of Kvass ${{ github.ref_name }} (Beta)
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') || contains(github.ref_name, '-rc') }}
+          files: |
+            build/EmpireOfKvass-ForwardPlus.exe
+            build/EmpireOfKvass-GLCompat.exe
+          body: |
+            ## Empire of Kvass ${{ github.ref_name }} — бета
+
+            В релизе два отдельных исполняемых файла. Выберите тот, который подходит вашему ПК.
+
+            ### `EmpireOfKvass-ForwardPlus.exe`
+            **Для новых и мощных ПК** (графическая карта с поддержкой **Vulkan** или **Direct3D 12**).
+            - Полноценный рендер **Forward+**: локальные источники света, качественные тени.
+            - **SSAO** (затенение в местах контакта объектов) и **объёмный туман**.
+            - Максимальная визуальная картинка. На слабом железе может быть низкий FPS.
+
+            ### `EmpireOfKvass-GLCompat.exe`
+            **Для старых ПК и ноутбуков** (достаточно **OpenGL 3.3**, Vulkan не требуется).
+            - Рендер **GL Compatibility** — работает на встроенной графике и старых драйверах.
+            - Заметно **выше FPS** на слабом железе за счёт упрощённого освещения.
+            - Нет SSAO и объёмного тумана, освещение проще.
+
+            ### Как выбрать
+            1. Скачайте `EmpireOfKvass-ForwardPlus.exe` и запустите.
+            2. Если игра не запускается, падает или FPS слишком низкий — скачайте `EmpireOfKvass-GLCompat.exe`.
+
+            Оба файла самодостаточны: ресурсы игры (`*.pck`) встроены внутрь `.exe`, рядом ничего класть не нужно.
+
+            ---
+
+            Собрано автоматически из тега `${{ github.ref_name }}` (workflow `Release`).
