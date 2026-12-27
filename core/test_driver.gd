@@ -25,6 +25,12 @@ var _log_lines: PackedStringArray = []
 var _hud: Node = null
 var _inventory_was_open := false
 var _finishing := false
+## Реальное время: отсчёт от старта модуля (Time, а не delta — пауза дерева его не гасит).
+var _start_msec := 0
+var _dialog_was_open := false
+var _shop_was_open := false
+var _driven_was := false
+var _truck: Node = null
 
 
 func _ready() -> void:
@@ -33,6 +39,9 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_active = true
+	# Работаем и на паузе (PauseMenu ставит get_tree().paused): иначе не сработают --quit-after, сценарий и снимки.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_start_msec = Time.get_ticks_msec()
 	_shot_every = float(args.get("shot-every", "3"))
 	_quit_after = float(args.get("quit-after", "-1"))
 	_shots_dir = _resolve_shots_dir(String(args.get("shots-dir", "")))
@@ -44,14 +53,18 @@ func _ready() -> void:
 	_log("старт: shots=%s, every=%.2f, steps=%d, quit_after=%.2f" % [_shots_dir, _shot_every, _steps.size(), _quit_after])
 
 
-func _process(delta: float) -> void:
-	_elapsed += delta
+func _process(_delta: float) -> void:
+	var real_elapsed := (Time.get_ticks_msec() - _start_msec) / 1000.0
+	var real_delta := real_elapsed - _elapsed
+	_elapsed = real_elapsed
 	if _shot_every > 0.0:
-		_shot_acc += delta
+		_shot_acc += real_delta
 		if _shot_acc >= _shot_every:
 			_shot_acc -= _shot_every
 			_queue_shot("tick")
 	_check_inventory()
+	_check_overlays()
+	_check_vehicle()
 	_run_steps()
 	if _finishing:
 		return
@@ -176,6 +189,37 @@ func _check_inventory() -> void:
 	if open and not _inventory_was_open:
 		_queue_shot("inventory_open")
 	_inventory_was_open = open
+
+
+## Открытие диалога и лавки: смена is_open() у оверлеев (узел создаётся раньше open()).
+func _check_overlays() -> void:
+	var dialog_open := false
+	var shop_open := false
+	for node in get_tree().get_nodes_in_group(MinigameBase.OVERLAY_GROUP):
+		if not (node is MinigameBase) or not (node as MinigameBase).is_open():
+			continue
+		dialog_open = dialog_open or (node is DialogUi)
+		shop_open = shop_open or (node is ShopUi)
+	if dialog_open and not _dialog_was_open:
+		_log("событие: диалог открыт")
+	if shop_open and not _shop_was_open:
+		_log("событие: лавка открыта")
+	_dialog_was_open = dialog_open
+	_shop_was_open = shop_open
+
+
+## Посадка и выход из машины: PickupTruck.is_driven() (группа "pickup_truck", см. TRUCK_GROUP в pickup_truck.gd).
+func _check_vehicle() -> void:
+	if not is_instance_valid(_truck):
+		_truck = get_tree().get_first_node_in_group("pickup_truck")
+	if _truck == null or not _truck.has_method("is_driven"):
+		return
+	var driven := bool(_truck.call("is_driven"))
+	if driven and not _driven_was:
+		_log("событие: посадка в машину")
+	elif not driven and _driven_was:
+		_log("событие: выход из машины")
+	_driven_was = driven
 
 
 func _on_node_added(node: Node) -> void:
