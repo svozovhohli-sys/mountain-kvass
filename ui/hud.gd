@@ -47,6 +47,8 @@ const INVENTORY_HINT := "ЛКМ — взять в руку | Tab / I / Esc — �
 @onready var inventory_empty: Label = $Root/InventoryPanel/Margin/VBox/Empty
 @onready var inventory_footer: Label = $Root/InventoryPanel/Margin/VBox/Footer
 @onready var fade_rect: ColorRect = $Root/FadeRect
+## Прицел — чистый индикатор: им управляет HUD, узел в сцене остаётся на месте.
+@onready var _crosshair: Control = get_node_or_null("Root/Crosshair")
 
 var _inventory_open := false
 var _perf_timer := 0.0
@@ -87,6 +89,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_refresh_clock()
 	_update_perf(delta)
+	_update_crosshair()
 	_update_interaction_prompts()
 	_update_carried_indicator()
 
@@ -205,6 +208,16 @@ func _update_perf(delta: float) -> void:
 # ---------------------------------------------------------------------------
 # Прицел и подсказки
 # ---------------------------------------------------------------------------
+
+## Прицел рисуется на CanvasLayer-10 и перекрывал бы меню паузы/инвентарь/мини-игры.
+## HUD живёт в process_mode = ALWAYS, поэтому синхронизацию видимости делаем здесь же.
+func _update_crosshair() -> void:
+	if _crosshair == null:
+		return
+	var tree := get_tree()
+	var in_world := not tree.paused and not is_inventory_open()
+	_crosshair.visible = in_world and not MinigameBase.any_overlay_open(tree)
+
 
 func _update_interaction_prompts() -> void:
 	var player := _player()

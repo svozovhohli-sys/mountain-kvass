@@ -46,6 +46,22 @@ func _on_next_pressed() -> void:
 	_show_page()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	# Enter/Space листают реплики. Фокус на кнопке не нужен: GUI сам съедал бы
+	# ui_accept, если кнопка в фокусе (тогда событие сюда не доходит — двойного
+	# пролистывания нет), но рамка фокуса портит вид диалога.
+	# `is_action_pressed()` по умолчанию не пропускает echo, так что автоповтор
+	# клавиши реплики не проскакивает.
+	if not _is_open:
+		return
+	if event.is_action_pressed("ui_accept"):
+		_on_next_pressed()
+		get_viewport().set_input_as_handled()
+		return
+	# Esc / pause_menu остаются за базой.
+	super._unhandled_input(event)
+
+
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 

@@ -58,6 +58,24 @@ const ROOF_THICKNESS := 0.2
 const ROOF_OVERHANG := 0.5
 ## Одна текстура на 2 м мира.
 const TEX_PER_METRE := 0.5
+## Оконное стекло (Фаза 2.7): один шейдер на все окна. Он не трогает экранные,
+## глубинные и радианс-текстуры, поэтому одинаково валиден и в forward_plus,
+## и в gl_compatibility.
+const WINDOW_GLASS_SHADER := "res://world/shaders/window_glass.gdshader"
+## Подшивка свесов крыши (Фаза 2.9): тот же тайл, что wood_light, но светлее —
+## тёмный низ кровли читается тёплым деревом.
+const SOFFIT_LIGHTEN := 1.22
+## Батчи, которым тень не нужна: подшивка и так в тени кровли, её тень только
+## шумит (Фаза 2.9, cast_shadow = false).
+const NO_SHADOW_KEYS := ["soffit"]
+## Анти-повтор UV (Фаза 2.6): каждому батчу — своя фаза тайла, чтобы стык двух
+## больших поверхностей не складывался в регулярную «шахматку».
+const UV_BATCH_PHASE := Vector2(0.37, 0.53)
+## Тайлы с жёстким направлением рисунка (ряды дранки, доски фронтона, волокно
+## бревна): их батчи не поворачиваем, иначе кровля и сруб «заплывут».
+const UV_DIRECTIONAL_KEYS := [
+	"roof", "roof_green", "gable", "log", "log_light", "soffit",
+]
 
 # --- Сруб: брёвна наружных стен (дом героя и дом Степана) ---
 ## Бревно диаметром 23 см, венец через 21.5 см: соседние брёвна слегка
@@ -633,7 +651,18 @@ var water_material: StandardMaterial3D
 var water_wheel: Node3D
 ## Материал окон: valley.gd вечером и ночью включает у него тёплую эмиссию,
 ## чтобы в домах «загорался» свет. Днём энергия плавно уходит в ноль.
+## Это «мост» совместимости: батч стекла рисует ShaderMaterial ниже, а сюда
+## valley.gd (его не трогаем) по-прежнему пишет emission_energy_multiplier —
+## значение переносит в uniform шейдера _process.
 var glass_material: StandardMaterial3D
+## Шейдерное стекло окон (Фаза 2.7). Отдаём наружу переменной и мета
+## (set_meta("window_glass_material")): когда valley.gd перейдёт на шейдер,
+## ему достаточно писать interior_glow сюда напрямую.
+var window_glass_material: ShaderMaterial
+
+## Последнее перенесённое в шейдер значение свечения: без сравнения пришлось
+## бы писать uniform каждый кадр.
+var _window_glow_applied := -1.0
 
 var _unit_box := BoxMesh.new()
 var _unit_cyl := CylinderMesh.new()
@@ -670,6 +699,22 @@ func _ready() -> void:
 	# Жители и водяное колесо — отдельными узлами (готовые модели Phase2Props),
 	# в батчи не идут: их немного, а колесо ещё и вращается.
 	_build_phase2_props()
+
+
+## Мост «эмиссия StandardMaterial3D → uniform шейдера стекла» (Фаза 2.7).
+## valley.gd (файл не меняем) по-прежнему считает суточный свет и пишет
+## WINDOW_GLOW_ENERGY * glow в glass_material.emission_energy_multiplier;
+## здесь это же число уходит в interior_glow шейдера, поэтому окна вечером и
+## ночью горят как раньше. Сравнение с прошлым значением — чтобы не дёргать
+## uniform каждый кадр.
+func _process(_delta: float) -> void:
+	if window_glass_material == null or glass_material == null:
+		return
+	var glow := glass_material.emission_energy_multiplier
+	if is_equal_approx(glow, _window_glow_applied):
+		return
+	_window_glow_applied = glow
+	window_glass_material.set_shader_parameter("interior_glow", glow)
 
 
 # ---------------------------------------------------------------------------
@@ -756,6 +801,14 @@ func _setup_materials() -> void:
 		Color(0.76, 0.68, 0.58), 0.96, 0.0,
 		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
 	)
+	# Подшивка свесов крыши (Фаза 2.9): тот же тайл досок, что wood_light, но
+	# светлее в SOFFIT_LIGHTEN раз — тёмный низ кровли читается тёплым деревом.
+	# Отдельный ключ нужен только ради cast_shadow = false (см. NO_SHADOW_KEYS):
+	# своя тень под свесом не нужна, кровля и так даёт там тень.
+	_materials["soffit"] = _material(
+		Color(1.26, 1.18, 0.98) * SOFFIT_LIGHTEN, 0.96, 0.0,
+		wood_pbr[0], wood_pbr[1], 0.5, wood_pbr[2]
+	)
 	# Белой штукатурки в долине больше нет: обе избы — бревенчатые срубы, стена-
 	# основа под брёвнами красится в wood_dark, поэтому «щели» читаются пазом.
 	# Части дома различаются рисунком, а не только оттенком: брёвна — волокно
@@ -805,7 +858,7 @@ func _setup_materials() -> void:
 	# составляющую, а metallic_specular 0.08 убирает остаточный блик даже на
 	# мокром грунте у ручья — плоскость читается «рыхлой», а не лакированной.
 	for key in ["grass", "dirt", "path", "soil", "wood", "wood_light", "wood_dark",
-			"stone", "stone_dark"]:
+			"soffit", "stone", "stone_dark"]:
 		var matte: StandardMaterial3D = _materials[key]
 		matte.roughness = maxf(matte.roughness, 0.95)
 		matte.metallic_specular = 0.08
@@ -828,11 +881,16 @@ func _setup_materials() -> void:
 	_materials["water"] = _material(
 		Color(0.86, 0.98, 1.0), 0.48, 0.0, water_tex, water_normal, 0.8
 	)
-	# Оконное стекло — полупрозрачное. Раньше это была тёмная непрозрачная
-	# пластина, из-за которой из дома не было видно улицы, а снаружи окна
-	# читались «заколоченными». Теперь: alpha 0.28, гладкое (roughness 0.1),
-	# без металлика и двустороннее — снаружи и изнутри один и тот же вид.
-	# Тень такой батч не отбрасывает (см. _commit_batches).
+	# Оконное стекло (Фаза 2.7). Прежний StandardMaterial3D с alpha 0.28 показывал
+	# за стеклом ту же бревенчатую стену полосами, а днём читался мутной плёнкой.
+	# Теперь окно рисует ShaderMaterial (world/shaders/window_glass.gdshader):
+	# днём тёмный интерьер + отражение неба по Fresnel, по кромке UV видна рама,
+	# вечером изнутри разгорается тёплый свет (uniform interior_glow). Шейдер не
+	# использует экранных/глубинных текстур, поэтому работает и в forward_plus,
+	# и в gl_compatibility.
+	# Мост совместимости: valley.gd берёт `glass_material` как StandardMaterial3D и
+	# пишет в него эмиссию (файл valley.gd не меняем). Этот материал остаётся
+	# живым, а его энергию переносит в uniform шейдера _process.
 	var glass := _material(Color(0.72, 0.85, 0.92, 0.28), 0.1, 0.0)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -841,8 +899,25 @@ func _setup_materials() -> void:
 	glass.emission_enabled = true
 	glass.emission = Color(1.0, 0.78, 0.45)
 	glass.emission_energy_multiplier = 0.0
-	_materials["glass"] = glass
 	glass_material = glass
+
+	var glass_shader: Shader = null
+	if ResourceLoader.exists(WINDOW_GLASS_SHADER):
+		glass_shader = load(WINDOW_GLASS_SHADER) as Shader
+	if glass_shader != null:
+		var window_glass := ShaderMaterial.new()
+		window_glass.shader = glass_shader
+		# Тёплый свет комнаты — того же цвета, что WINDOW_GLOW_COLOR в valley.gd:
+		# вечером окна горят так же, как горели с эмиссией StandardMaterial3D.
+		window_glass.set_shader_parameter("interior_glow_color", Color(1.0, 0.78, 0.45))
+		window_glass.set_shader_parameter("interior_glow", 0.0)
+		window_glass.set_meta("window_glass", true)
+		window_glass_material = window_glass
+		set_meta("window_glass_material", window_glass)
+		_materials["glass"] = window_glass
+	else:
+		# Шейдер не импортирован — остаёмся на прежнем стекле, игра не падает.
+		_materials["glass"] = glass
 	# Тёплое светлое дерево для мебели в доме героя: плоский цвет без тайла
 	# пола, иначе стол сливался с дощатым настилом и читался «куском пола».
 	_materials["wood_warm"] = _material(Color(0.93, 0.75, 0.52), 0.82, 0.0)
@@ -1021,6 +1096,10 @@ func _commit_batches() -> void:
 	var holder := Node3D.new()
 	holder.name = "MergedGeometry"
 	add_child(holder)
+	# Индекс батча — порядок вставки ключей в _batches, то есть порядок сборки
+	# долины: он детерминирован, поэтому анти-повтор UV (_world_uv_mesh) даёт
+	# один и тот же рисунок от запуска к запуску.
+	var batch_index := 0
 	for key in _batches:
 		var tool: SurfaceTool = _batches[key]
 		var material: Material = _materials.get(key)
@@ -1033,18 +1112,31 @@ func _commit_batches() -> void:
 		# UV всегда 0..1 на грань, поэтому без этого рисунок растягивался бы на
 		# 12-метровой плите и «кипел» на 10-сантиметровом столбе.
 		if material != null and _has_texture(material):
-			mesh = _world_uv_mesh(mesh, material)
+			mesh = _world_uv_mesh(mesh, material, batch_index, key)
 		var instance := MeshInstance3D.new()
 		instance.name = "Batch_%s" % key
 		instance.mesh = mesh
-		# Полупрозрачные батчи (стёкла, бутылки) тень не отбрасывают: иначе
-		# окна рисуют на земле и стенах серые прямоугольники, а теневой проход
-		# считает геометрию, которую всё равно видно насквозь.
-		var standard := material as StandardMaterial3D
-		if standard != null and standard.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		# Полупрозрачные батчи (стёкла, бутылки) и подшивка тень не отбрасывают:
+		# иначе окна рисуют на земле и стенах серые прямоугольники, а теневой
+		# проход считает геометрию, которую всё равно видно насквозь.
+		if _batch_hides_shadow(key, material):
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(instance)
+		batch_index += 1
 	_batches.clear()
+
+
+## Тень не нужна полупрозрачным батчам и подшивке свесов (Фаза 2.9).
+## Стекло окон — ShaderMaterial, поэтому его прозрачность видна только шейдеру:
+## такие батчи гасим по типу материала, а не по BaseMaterial3D.transparency.
+func _batch_hides_shadow(key: String, material: Material) -> bool:
+	if key in NO_SHADOW_KEYS:
+		return true
+	if material is ShaderMaterial:
+		return true
+	var standard := material as StandardMaterial3D
+	return standard != null \
+		and standard.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
 
 
 func _has_texture(material: Material) -> bool:
@@ -1055,12 +1147,25 @@ func _has_texture(material: Material) -> bool:
 ## Плоская проекция UV по доминирующей оси нормали: получается «трипланар»,
 ## запечённый в UV (Compatibility-рендер трипланар в шейдере не умеет), и одна
 ## и та же плотность текстуры по всей долине.
-func _world_uv_mesh(mesh: Mesh, material: Material) -> Mesh:
+##
+## Анти-повтор (Фаза 2.6): у больших плоскостей один и тот же тайл ложится
+## «шахматкой», потому что фаза рисунка у всех поверхностей одинаковая. Каждому
+## батчу даём свою фазу тайла (UV_BATCH_PHASE с шагом по номеру батча), а на
+## нечётных батчах ещё и поворот UV на 90° — тогда стык двух батчей (пол и
+## настил, стена и забор) не читается регулярной сеткой. Всё детерминировано:
+## номер батча — порядок сборки долины. Новых материалов и батчей нет.
+func _world_uv_mesh(mesh: Mesh, material: Material, batch_index := 0,
+		batch_key := "") -> Mesh:
 	var arrays := mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	if normals.size() != verts.size():
 		return mesh
+	# Фаза 0 / 0.37 / 0.74 тайла по U и V — сдвиг «плывёт» между батчами.
+	var phase := UV_BATCH_PHASE * float(batch_index % 3)
+	# Ряды дранки, доски фронтона и волокно бревна поворачивать нельзя, иначе
+	# кровля «поедет» вдоль конька, а сруб потеряет направление ствола.
+	var rotate := (batch_index % 2) == 1 and not (batch_key in UV_DIRECTIONAL_KEYS)
 	var uvs := PackedVector2Array()
 	uvs.resize(verts.size())
 	for i in verts.size():
@@ -1069,12 +1174,16 @@ func _world_uv_mesh(mesh: Mesh, material: Material) -> Mesh:
 		var ax := absf(normal.x)
 		var ay := absf(normal.y)
 		var az := absf(normal.z)
+		var uv: Vector2
 		if ay >= maxf(ax, az):
-			uvs[i] = Vector2(point.x, point.z) * TEX_PER_METRE
+			uv = Vector2(point.x, point.z) * TEX_PER_METRE
 		elif ax >= az:
-			uvs[i] = Vector2(point.z, point.y) * TEX_PER_METRE
+			uv = Vector2(point.z, point.y) * TEX_PER_METRE
 		else:
-			uvs[i] = Vector2(point.x, point.y) * TEX_PER_METRE
+			uv = Vector2(point.x, point.y) * TEX_PER_METRE
+		if rotate:
+			uv = Vector2(-uv.y, uv.x)
+		uvs[i] = uv + phase
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	var baked := ArrayMesh.new()
 	baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -1557,6 +1666,11 @@ func _build_house() -> void:
 
 	# Крыша веранды: односкатный навес с лобовой доской, столбы — точно под ней.
 	_block("roof", Vector3(0.0, 2.45, 5.15), Vector3(8.6, 0.18, 3.5), 0.0, 5.4, 0.0)
+	# Подшивка навеса веранды (Фаза 2.9): над головой игрока виден не тёмный низ
+	# кровли, а светлая доска; параллельна навесу, на 2–3 см ниже его низа.
+	var porch_normal := Vector3(0.0, cos(deg_to_rad(5.4)), sin(deg_to_rad(5.4)))
+	_block("soffit", Vector3(0.0, 2.45, 5.15) - porch_normal * (0.09 + 0.005),
+		Vector3(8.5, 0.04, 3.4), 0.0, 5.4, 0.0)
 	# Коллайдер свеса: без него игрок проходил головой сквозь настил кровли и
 	# лобовую доску (у самой доски верх на 2.32, то есть ровно на уровне глаз).
 	_collide(Vector3(0.0, 2.45, 5.15), Vector3(8.6, 0.20, 3.5), 0.0, deg_to_rad(5.4))
@@ -2482,6 +2596,20 @@ func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 	for side in [-1.0, 1.0]:
 		_block("wood_dark", Vector3(origin.x, eave_y - thickness * 0.3,
 			origin.z + side * run), Vector3(width_full, thickness * 1.1, 0.07))
+	# Подшивка свесов (Фаза 2.9): светлая доска под свесом, параллельно скату,
+	# на 2–3 см ниже низа кровли. С земли виден именно низ кровли, и раньше он
+	# читался тёмной дранкой; теперь это тёплое дерево `soffit` (wood_light ×
+	# SOFFIT_LIGHTEN) без собственной тени (NO_SHADOW_KEYS). Доска накрывает
+	# только свес за стеной — остальной низ кровли спрятан в доме.
+	var soffit_pitch := deg_to_rad(pitch_deg)
+	var soffit_len := overhang / cos(soffit_pitch) + 0.06
+	var soffit_run := half + overhang * 0.5
+	for side in [-1.0, 1.0]:
+		var soffit_normal := Vector3(0.0, cos(soffit_pitch), side * sin(soffit_pitch))
+		var soffit_mid := Vector3(origin.x, ridge_y - soffit_run * slope,
+			origin.z + side * soffit_run)
+		_block("soffit", soffit_mid - soffit_normal * (thickness * 0.5 + 0.005),
+			Vector3(width_full, 0.04, soffit_len), 0.0, side * pitch_deg, 0.0)
 	# Фронтоны: треугольник от верха стен до конька, чуть выступает из стены.
 	# Конёк идёт вдоль X, значит торцы — боковые стены при x = ±width/2. Призму
 	# поворачиваем на 90° вокруг Y: её основание (локальная X) ложится вдоль Z и

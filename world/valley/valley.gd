@@ -15,6 +15,10 @@ extends Node3D
 ## Код возврата 0 — бюджет соблюдён, 2 — вылезли за бюджет.
 
 const SMOKE_TEST_FLAG := "--smoke-test"
+## Пресет для замеров без записи в user://settings.cfg:
+##   godot ... -- --smoke-test --preset high   (или --preset=high)
+## Так можно снять метрики любого пресета, не испортив настройки игрока.
+const PRESET_FLAG := "--preset"
 const SMOKE_FRAMES := 60
 const WARMUP_FRAMES := 20
 
@@ -245,7 +249,9 @@ var _fog_bases := {}
 
 
 func _ready() -> void:
-	GraphicsSettings.apply_preset(GraphicsSettings.get_preset(), world_environment, sun)
+	# Сначала пресет из `--preset` (замер), иначе — сохранённый выбор игрока.
+	if _apply_cli_preset().is_empty():
+		GraphicsSettings.apply_preset(GraphicsSettings.get_preset(), world_environment, sun)
 	_last_day = WorldState.day
 	_ensure_valley_life()
 	_ensure_well()
@@ -849,6 +855,61 @@ func _blend_stop(stops: Array, from: int, to: int, blend: float) -> Color:
 
 
 # ---------------------------------------------------------------------------
+# Пресет из командной строки (замеры без записи настроек игрока)
+# ---------------------------------------------------------------------------
+
+## Имя пресета из user-аргументов: `--preset <name>` или `--preset=<name>`.
+## Возвращает "" если флага нет (или после него ничего не стоит).
+func _cli_preset_name() -> String:
+	var args := OS.get_cmdline_user_args()
+	for index in args.size():
+		var arg := String(args[index])
+		if arg == PRESET_FLAG:
+			if index + 1 < args.size():
+				return String(args[index + 1])
+			return ""
+		if arg.begins_with(PRESET_FLAG + "="):
+			return arg.substr(PRESET_FLAG.length() + 1)
+	return ""
+
+
+## Применяет пресет из `--preset` и НЕ оставляет его в user://settings.cfg:
+## apply_preset() всегда вызывает save_preset (и save_vsync), а замер не должен
+## менять графику игрока. Поэтому файл настроек откатываем к исходным байтам
+## (или удаляем, если его не было). Возвращает "" — флага нет или пресет
+## неизвестен/недоступен на текущем рендере: тогда работает сохранённый выбор.
+func _apply_cli_preset() -> String:
+	var preset_name := _cli_preset_name()
+	if preset_name.is_empty():
+		return ""
+	if not GraphicsSettings.has_preset(preset_name) \
+			or not GraphicsSettings.is_preset_available(preset_name):
+		push_warning("--preset %s: пресета нет или он недоступен на %s" % [
+			preset_name, GraphicsSettings.get_renderer_kind(),
+		])
+		return ""
+
+	var settings_path := GraphicsSettings.SETTINGS_PATH
+	var had_file := FileAccess.file_exists(settings_path)
+	var backup := PackedByteArray()
+	if had_file:
+		backup = FileAccess.get_file_as_bytes(settings_path)
+
+	GraphicsSettings.apply_preset(preset_name, world_environment, sun)
+
+	if had_file:
+		var file := FileAccess.open(settings_path, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(backup)
+			file.close()
+	elif FileAccess.file_exists(settings_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(settings_path))
+
+	print("[preset] override=%s (settings.cfg не изменён)" % preset_name)
+	return preset_name
+
+
+# ---------------------------------------------------------------------------
 # Smoke test: реальные кадры долины + бюджет
 # ---------------------------------------------------------------------------
 
@@ -861,6 +922,7 @@ func _finish_smoke_test() -> void:
 	var draw_calls := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	var primitives := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	var objects := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
+	var vram_mb := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / (1024.0 * 1024.0)
 	var rs_draw_calls := int(
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	)
@@ -878,6 +940,7 @@ func _finish_smoke_test() -> void:
 		DisplayServer.window_get_vsync_mode(),
 	])
 	print("[smoke] window=%dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+	print("[smoke] vram_mb=%.1f" % vram_mb)
 	print("[smoke] frames=%d fps=%.1f frame_ms=%.2f engine_fps=%d" % [
 		_measured_frames, avg_fps, avg_frame_ms, Engine.get_frames_per_second(),
 	])

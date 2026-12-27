@@ -21,6 +21,22 @@ const GRASS_FIELD_GROUP := "grass_field"
 ## 4096 топят HD-серию (GRAPHICS_PLAN §1.6, §8.4).
 const RENDERER_GL_COMPAT := "gl_compatibility"
 const RENDERER_FORWARD_PLUS := "forward_plus"
+## Глобальные настройки проекта (§3.6): применяются после перезапуска, рантайм
+## размер атласа и фильтр теней дублируем через RenderingServer.
+const SHADOW_SIZE_SETTING := "rendering/lights_and_shadows/directional_shadow/size"
+## У направленных теней в 4.4 нет отдельной ProjectSettings-настройки атласа:
+## его размер задаётся только на старте через RenderingServer, поэтому ключ
+## shadow_atlas применяется рантайм-вызовом (см. _apply_renderer_limits).
+const SHADOW_16_BITS_SETTING := "rendering/lights_and_shadows/directional_shadow/16_bits"
+const SOFT_SHADOW_SETTING := "rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality"
+## Enum проектной настройки: 0 — выкл, 1 — 2×, 2 — 4×, 3 — 8×, 4 — 16×.
+## 4× — компромисс для всех пресетов: на «Низких» меньше «мыла» на дороге,
+## на 2K-текстурах почти бесплатно (§3.6).
+const ANISOTROPIC_SETTING := "rendering/textures/default_filters/anisotropic_filtering_level"
+const ANISOTROPIC_LEVEL := 2
+## TAA выключен на всех пресетах: на GL его нет, а на Forward+ он «мылит»
+## стилизованную траву и провода (§3.6).
+const TAA_SETTING := "rendering/anti_aliasing/quality/use_taa"
 ## Порядок пунктов пресета: от самого дешёвого к самому дорогому.
 const PRESET_ORDER: Array[String] = ["low", "medium", "high", "ultra"]
 ## Запасной Environment, если файла пресета ещё нет (env_ultra.tres — Фаза 1.8):
@@ -48,7 +64,16 @@ const ULTRA_HINTS: Array[String] = [
 ##                            ближний план: дальние каскады стоили целого
 ##                            теневого прохода по всей карте и давали «полосы»
 ##                            на рельефе;
-##   shadow_splits          — 2 = два каскада (ближний + дальний), 1 = один;
+##   shadow_mode            — число каскадов: 1 (orthogonal), 2, 4 (GRAPHICS_PLAN §3.5);
+##   shadow_splits          — устаревший алиас shadow_mode: остаётся в таблице для
+##                            контракта tests/test_presets.gd, всегда равен ему;
+##   shadow_split_1/2/3     — границы каскадов в долях shadow_max_distance;
+##   shadow_blend           — смешивать границы каскадов (без швов теней);
+##   shadow_atlas           — размер атласа направленных теней: применяется
+##                            рантайм через RenderingServer (в ProjectSettings
+##                            отдельного ключа для него в 4.4 нет);
+##   shadow_16_bits         — 16-битная карта глубины: дешевле и точности хватает
+##                            на низких/средних; на High/Ultra — 32 бита;
 ##   shadow_bias            — смещение теневой карты по глубине: слишком мало —
 ##                            рябь (acne), слишком много — тень «отрывается»;
 ##   shadow_normal_bias     — дополнительное смещение по нормали поверхности;
@@ -57,6 +82,8 @@ const ULTRA_HINTS: Array[String] = [
 ##                            полутень и «киношнее» тень у предметов (0 — резкая тень);
 ##   screen_space_aa        — FXAA поверх геометрии: лечит «лесенки» на кромках,
 ##                            которые не закрывает MSAA (травы, листья, провода);
+##   scaling_3d_mode        — 0 = bilinear, 1 = FSR1 (enum Viewport.Scaling3DMode).
+##                            FSR — только Forward+; на GL откатывается к bilinear;
 ##   grass_density          — доля пучков травы, которые рисуются (1.0 — все).
 ##                            Трава — самый массовый MultiMesh: на «Низких»
 ##                            половина пучков уходит, поле остаётся плотным
@@ -68,17 +95,21 @@ const PRESETS := {
 		"renderer": "any",
 		"environment": "res://world/lighting/env_low.tres",
 		"shadows": false,
-		"shadow_max_distance": 30.0,
+		"shadow_mode": 1,
 		"shadow_splits": 1,
+		"shadow_max_distance": 30.0,
 		"shadow_bias": 0.08,
 		"shadow_normal_bias": 2.0,
 		"shadow_size": 512,
+		"shadow_atlas": 4096,
+		"shadow_16_bits": true,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_HARD,
 		"light_angular_distance": 0.0,
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"msaa_2d": Viewport.MSAA_DISABLED,
-		"screen_space_aa": Viewport.SCREEN_SPACE_AA_DISABLED,
-		"scaling_3d": 0.85,
+		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
+		"scaling_3d": 0.75,
+		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 60.0,
 		"grass_density": 0.5,
 		"glow": false,
@@ -88,17 +119,23 @@ const PRESETS := {
 		"renderer": "any",
 		"environment": "res://world/lighting/env_medium.tres",
 		"shadows": true,
-		"shadow_max_distance": 70.0,
+		"shadow_mode": 2,
 		"shadow_splits": 2,
+		"shadow_split_1": 0.35,
+		"shadow_blend": false,
+		"shadow_max_distance": 70.0,
 		"shadow_bias": 0.04,
 		"shadow_normal_bias": 1.5,
 		"shadow_size": 1024,
+		"shadow_atlas": 4096,
+		"shadow_16_bits": true,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		"light_angular_distance": 0.5,
 		"msaa_3d": Viewport.MSAA_2X,
 		"msaa_2d": Viewport.MSAA_DISABLED,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
+		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 120.0,
 		"grass_density": 1.0,
 		"glow": true,
@@ -108,41 +145,54 @@ const PRESETS := {
 		"renderer": "forward_plus",
 		"environment": "res://world/lighting/env_high.tres",
 		"shadows": true,
-		"shadow_max_distance": 80.0,
+		"shadow_mode": 2,
 		"shadow_splits": 2,
+		"shadow_split_1": 0.35,
+		"shadow_blend": true,
+		"shadow_max_distance": 80.0,
 		"shadow_bias": 0.03,
 		"shadow_normal_bias": 1.2,
-		"shadow_size": 4096,
-		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+		"shadow_size": 2048,
+		"shadow_atlas": 4096,
+		"shadow_16_bits": false,
+		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
 		"light_angular_distance": 0.8,
-		"msaa_3d": Viewport.MSAA_4X,
+		"msaa_3d": Viewport.MSAA_2X,
 		"msaa_2d": Viewport.MSAA_2X,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
-		"scaling_3d": 1.0,
+		"scaling_3d": 0.85,
+		"scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR,
 		"draw_distance": 200.0,
 		"grass_density": 1.0,
 		"glow": true,
 		"vsync": true,
 	},
-	## Ultra — Forward+ only (GRAPHICS_PLAN §3.5–3.7). Каскады оставлены 2:
-	## 4 каскада придут вместе с _apply_shadow_mode (п. 1.3), текущий
-	## apply_preset умеет только 1/2. env_ultra.tres появится в п. 1.8 —
+	## Ultra — Forward+ only (GRAPHICS_PLAN §3.5–3.7): 4 каскада теней,
+	## атлас 8192 и 32-битная карта глубины. env_ultra.tres появится в п. 1.8 —
 	## до тех пор _resolve_environment_path откатывается на env_high.tres.
 	"ultra": {
 		"renderer": "forward_plus",
 		"environment": "res://world/lighting/env_ultra.tres",
 		"shadows": true,
+		"shadow_mode": 4,
+		"shadow_splits": 4,
+		"shadow_split_1": 0.12,
+		"shadow_split_2": 0.35,
+		"shadow_split_3": 0.62,
+		"shadow_blend": true,
 		"shadow_max_distance": 120.0,
-		"shadow_splits": 2,
 		"shadow_bias": 0.02,
 		"shadow_normal_bias": 1.0,
 		"shadow_size": 4096,
+		"shadow_atlas": 8192,
+		"shadow_16_bits": false,
 		"soft_shadow_filter": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
 		"light_angular_distance": 1.0,
 		"msaa_3d": Viewport.MSAA_4X,
 		"msaa_2d": Viewport.MSAA_2X,
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 1.0,
+		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 280.0,
 		"grass_density": 1.0,
 		"glow": true,
@@ -268,8 +318,8 @@ func _normalize_adapter(adapter_name: String) -> String:
 	return upper
 
 
-## Применяет пресет к сцене: Environment, мягкие тени солнца, сглаживание
-## (MSAA + FXAA), масштаб 3D, дальность камер.
+## Применяет пресет к сцене: Environment (копия ресурса), каскады теней,
+## сглаживание/масштаб, лимиты рендера, дальность камер.
 func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: DirectionalLight3D = null) -> void:
 	# Пресет, недоступный на текущем рендере (High/Ultra на GL) или неизвестный,
 	# молча понижается до Low: игра обязана запуститься на любой сборке.
@@ -282,56 +332,13 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 		if not env_path.is_empty():
 			var env: Environment = load(env_path) as Environment
 			if env != null:
-				world_env.environment = env
+				# Копия ресурса: рантайм-правки Environment (SDFGI/SSAO/tonemap,
+				# погода) не должны «залипать» в общем .tres между переключениями
+				# пресетов и между запусками (§3.9, env_duplicate).
+				world_env.environment = env.duplicate(true) as Environment
 
-	if sun != null:
-		sun.shadow_enabled = bool(cfg["shadows"])
-		# Тени — только вблизи: дальние каскады (120–200 м) стоили целого
-		# теневого прохода по всей карте, а на рельефе давали полосы.
-		sun.directional_shadow_max_distance = float(cfg["shadow_max_distance"])
-		if int(cfg["shadow_splits"]) >= 2:
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			# Первый каскад — 35% дистанции: у ног честная тень, дальше мягкая.
-			# Смешиваем границы каскадов: без этого между ними видны швы теней.
-			sun.directional_shadow_split_1 = 0.35
-			sun.directional_shadow_blend_splits = true
-		else:
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		# Смещения теневой карты: без них на подразделённом рельефе и на
-		# траве-плоскостях появляется рябь (shadow acne), а слишком большие
-		# отрывают тень от объекта «парящей» подошвой.
-		sun.shadow_bias = float(cfg["shadow_bias"])
-		sun.shadow_normal_bias = float(cfg["shadow_normal_bias"])
-		# Кромка теней гаснет до конца дистанции: каскад не обрывается жёсткой
-		# линией поперёк двора.
-		sun.directional_shadow_fade_start = 0.85
-		# Угловой диаметр солнца задаёт ширину полутени: мягкая, «киношная» тень
-		# вместо ножевой кромки. 0 — резкая тень (как на «Низких»).
-		sun.light_angular_distance = float(cfg["light_angular_distance"])
-
-	# Размер shadow-атласа — настройка проекта, честно применяется после перезапуска.
-	ProjectSettings.set_setting(
-		"rendering/lights_and_shadows/directional_shadow/size",
-		int(cfg["shadow_size"])
-	)
-
-	# Мягкость теней: ProjectSettings — для следующего запуска, а RenderingServer
-	# применяет качество фильтра сразу, без перезагрузки сцены из меню паузы.
-	var soft_shadow := int(cfg["soft_shadow_filter"])
-	ProjectSettings.set_setting(
-		"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality",
-		soft_shadow
-	)
-	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow)
-
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.msaa_3d = int(cfg["msaa_3d"])
-		viewport.msaa_2d = int(cfg["msaa_2d"])
-		# FXAA поверх MSAA: геометрия уже сглажена, а прозрачные кромки травы,
-		# листвы и дальних елей — нет. Стоит почти ничего и убирает «лесенки».
-		viewport.screen_space_aa = int(cfg["screen_space_aa"])
-		viewport.scaling_3d_scale = float(cfg["scaling_3d"])
+	_apply_shadow_mode(cfg, sun)
+	_apply_renderer_limits(cfg, get_viewport())
 
 	_apply_camera_distance(float(cfg["draw_distance"]))
 	apply_vegetation_density(float(cfg["grass_density"]))
@@ -343,6 +350,86 @@ func apply_preset(preset_name: String, world_env: WorldEnvironment = null, sun: 
 		save_vsync(vsync_enabled)
 
 	save_preset(resolved)
+
+
+## Тени солнца: 1 / 2 / 4 каскада (§3.5). Для 4 каскадов нужны три границы,
+## для 2 — только split_1; orthogonal их не использует. Смешивание границ
+## включается по таблице: на Medium швов не видно и без него, а на High/Ultra
+## без blend между каскадами заметна ступенька плотности теней.
+func _apply_shadow_mode(preset: Dictionary, sun: DirectionalLight3D) -> void:
+	if sun == null:
+		return
+
+	sun.shadow_enabled = bool(preset.get("shadows", false))
+	# Тени — только вблизи: дальние каскады (120–200 м) стоили целого теневого
+	# прохода по всей карте, а на рельефе давали полосы.
+	sun.directional_shadow_max_distance = float(preset.get("shadow_max_distance", 30.0))
+
+	var splits := int(preset.get("shadow_mode", preset.get("shadow_splits", 1)))
+	if splits >= 4:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		# Границы строго по возрастанию: ближний каскад 12% дистанции даёт
+		# честную тень у ног и у дома, средний/дальний — мягкую на долине.
+		sun.directional_shadow_split_1 = float(preset.get("shadow_split_1", 0.12))
+		sun.directional_shadow_split_2 = float(preset.get("shadow_split_2", 0.35))
+		sun.directional_shadow_split_3 = float(preset.get("shadow_split_3", 0.62))
+	elif splits >= 2:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		# Первый каскад — 35% дистанции: у ног честная тень, дальше мягкая.
+		sun.directional_shadow_split_1 = float(preset.get("shadow_split_1", 0.35))
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+
+	sun.directional_shadow_blend_splits = bool(preset.get("shadow_blend", false))
+
+	# Смещения теневой карты: без них на подразделённом рельефе и на
+	# траве-плоскостях появляется рябь (shadow acne), а слишком большие
+	# отрывают тень от объекта «парящей» подошвой.
+	sun.shadow_bias = float(preset.get("shadow_bias", 0.04))
+	sun.shadow_normal_bias = float(preset.get("shadow_normal_bias", 1.5))
+	# Кромка теней гаснет до конца дистанции: каскад не обрывается жёсткой
+	# линией поперёк двора.
+	sun.directional_shadow_fade_start = 0.85
+	# Угловой диаметр солнца задаёт ширину полутени: мягкая, «киношная» тень
+	# вместо ножевой кромки. 0 — резкая тень (как на «Низких»).
+	sun.light_angular_distance = float(preset.get("light_angular_distance", 0.0))
+
+
+## Сглаживание, масштаб 3D и глобальные лимиты рендера (§3.6).
+## Forward+-only возможностей здесь нет: FXAA, MSAA 3D и bilinear-масштаб
+## работают и на GL Compatibility; FSR — только на Forward+, на GL он
+## молча откатывается к bilinear, чтобы не получить пустой кадр.
+func _apply_renderer_limits(preset: Dictionary, viewport: Viewport) -> void:
+	var shadow_size := int(preset.get("shadow_size", 4096))
+	var shadow_atlas := int(preset.get("shadow_atlas", shadow_size))
+	var shadow_16_bits := bool(preset.get("shadow_16_bits", false))
+	var soft_shadow := int(preset.get("soft_shadow_filter", RenderingServer.SHADOW_QUALITY_SOFT_LOW))
+
+	if viewport != null:
+		viewport.msaa_3d = int(preset.get("msaa_3d", Viewport.MSAA_DISABLED))
+		viewport.msaa_2d = int(preset.get("msaa_2d", Viewport.MSAA_DISABLED))
+		# FXAA поверх MSAA: геометрия уже сглажена, а прозрачные кромки травы,
+		# листвы и дальних елей — нет. Стоит почти ничего и убирает «лесенки».
+		viewport.screen_space_aa = int(
+			preset.get("screen_space_aa", Viewport.SCREEN_SPACE_AA_FXAA))
+		viewport.scaling_3d_scale = float(preset.get("scaling_3d", 1.0))
+		var scaling_mode := int(
+			preset.get("scaling_3d_mode", Viewport.SCALING_3D_MODE_BILINEAR))
+		if scaling_mode != Viewport.SCALING_3D_MODE_BILINEAR and not is_forward_plus():
+			scaling_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.scaling_3d_mode = scaling_mode
+
+	# ProjectSettings — для следующего запуска (16-битная глубина и размер карты
+	# каскада выделяются при инициализации рендера), RenderingServer — сразу,
+	# чтобы смена пресета из меню паузы не ждала перезагрузки сцены.
+	ProjectSettings.set_setting(SHADOW_SIZE_SETTING, shadow_size)
+	ProjectSettings.set_setting(SHADOW_16_BITS_SETTING, shadow_16_bits)
+	ProjectSettings.set_setting(SOFT_SHADOW_SETTING, soft_shadow)
+	ProjectSettings.set_setting(ANISOTROPIC_SETTING, ANISOTROPIC_LEVEL)
+	ProjectSettings.set_setting(TAA_SETTING, false)
+	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow)
+	# Атлас направленных теней: 4096 на Low/Medium/High, 8192 на Ultra.
+	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas, shadow_16_bits)
 
 
 func _apply_camera_distance(draw_distance: float) -> void:
