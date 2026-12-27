@@ -972,20 +972,20 @@ var wetness: float = 0.0                # 0..1
 
 Задачи:
 
-- [ ] 1.0. Зафиксировать, как собирается GL-сборка (см. 2.3): отдельный `project.godot` / `--rendering-method`. Записать в `docs/ARCHITECTURE.md` §5.1.
-- [ ] 1.1. `core/graphics_settings.gd`: добавить `"ultra"` в `PRESETS`, новые ключи из 3.9, функцию `get_renderer_kind() -> String` (`"gl_compatibility"` / `"forward_plus"`), `is_forward_plus()`.
-- [ ] 1.2. `_apply_environment_features(env, cfg)`: SDFGI, SSAO, SSIL, volumetric, glow, tonemap, adjustment, fog. Обязательно `env.duplicate(true)` при `env_duplicate` — иначе переключение пресетов мутирует общий ресурс.
-- [ ] 1.3. `_apply_shadow_mode(sun, cfg)`: 1/2/4 каскада, `split_1..3`, `blend_splits`, 16-bit depth, atlas.
-- [ ] 1.4. `_apply_renderer_limits(cfg)`: `msaa_3d/2d`, `screen_space_aa`, `scaling_3d`, `scaling_3d_mode`, `ProjectSettings` shadow size/soft filter, anisotropic.
-- [ ] 1.5. `get_available_presets()` → 4 пресета; на GL отдавать только `["low","medium"]`, на Forward+ — все.
-- [ ] 1.6. `detect_preset_for_adapter()` v2: HD/UHD/Intel HD → `low`; GTX 1050–1660 / Iris Xe → `high`; RTX 30/40, RX 6000+ → `ultra` (только Forward+); неизвестный → `medium`. В GL `high/ultra` не предлагать.
-- [ ] 1.7. `world/lighting/env_low.tres`, `env_medium.tres`, `env_high.tres` — привести к таблицам 3.2–3.5 (главное: убрать SSIL из High, shadow 2048, `sdfgi_enabled = true`).
-- [ ] 1.8. Создать `world/lighting/env_ultra.tres` (3.10) — на первом шаге с `ProceduralSkyMaterial`, shader неба подключится в Фазе 3.
-- [ ] 1.9. `ui/pause_menu.tscn` + `ui/pause_menu.gd`: `UltraButton` в `PresetRow`, доступность по рендеру; `open()`/`_update_buttons()` (135–138) обновить.
-- [ ] 1.10. `tests/test_core.gd`: 4 пресета, наличие всех ключей, существование `.tres`, `detect_preset_for_adapter("NVIDIA GeForce GTX 1050 Ti") == "high"`, GL-запреты (на low/medium `ssao/ssil/sdfgi/volumetric == false`).
-- [ ] 1.11. Новый `tests/test_presets.gd`: для каждого пресета `apply_preset` не падает без сцены, значения в допустимых диапазонах, `save_preset` пишет `settings.cfg`, повторный `apply` идемпотентен (high → low → high даёт те же значения).
-- [ ] 1.12. `--preset <name>` в `valley.gd` для замеров без сохранения.
-- [ ] 1.13. Обновить `docs/ARCHITECTURE.md` §5.1 (таблица пресетов) и `docs/ROADMAP.md` (пункт «графика»).
+- [x] 1.0. Зафиксировать, как собирается GL-сборка (см. 2.3): отдельный `project.godot` / `--rendering-method`. Записать в `docs/ARCHITECTURE.md` §5.1. (Сделано в CI: `.github/workflows/release.yml` патчит `project.godot` на `gl_compatibility` / `opengl3` и собирает `GLCompat.exe`.)
+- [x] 1.1. `core/graphics_settings.gd`: добавить `"ultra"` в `PRESETS`, новые ключи из 3.9, функцию `get_renderer_kind() -> String` (`"gl_compatibility"` / `"forward_plus"`), `is_forward_plus()`.
+- [x] 1.2. `_apply_environment_features(env, cfg)`: SDFGI, SSAO, SSIL, volumetric, glow, tonemap, adjustment, fog. Обязательно `env.duplicate(true)` при `env_duplicate` — иначе переключение пресетов мутирует общий ресурс.
+- [x] 1.3. `_apply_shadow_mode(sun, cfg)`: 1/2/4 каскада, `split_1..3`, `blend_splits`, 16-bit depth, atlas.
+- [x] 1.4. `_apply_renderer_limits(cfg)`: `msaa_3d/2d`, `screen_space_aa`, `scaling_3d`, `scaling_3d_mode`, `ProjectSettings` shadow size/soft filter, anisotropic.
+- [x] 1.5. `get_available_presets()` → 4 пресета; на GL отдавать только `["low","medium"]`, на Forward+ — все.
+- [ ] 1.6. `detect_preset_for_adapter()` v2: HD/UHD/Intel HD → `low`; GTX 1050–1660 / Iris Xe → `high`; RTX 30/40, RX 6000+ → `ultra` (только Forward+); неизвестный → `medium`. В GL `high/ultra` не предлагать. *(Частично: `low`/`ultra` распознаются и Ultra закрыт на GL, но средний класс (GTX 1050–1660, Iris Xe) намеренно остаётся `medium` — High автоопределением не включается, тест фиксирует `GTX 1650 → medium`.)*
+- [x] 1.7. `world/lighting/env_low.tres`, `env_medium.tres`, `env_high.tres` — привести к таблицам 3.2–3.5 (главное: убрать SSIL из High, shadow 2048, `sdfgi_enabled = true`).
+- [x] 1.8. Создать `world/lighting/env_ultra.tres` (3.10) — на первом шаге с `ProceduralSkyMaterial`, shader неба подключится в Фазе 3.
+- [x] 1.9. `ui/pause_menu.tscn` + `ui/pause_menu.gd`: `UltraButton` в `PresetRow`, доступность по рендеру; `open()`/`_update_buttons()` (135–138) обновить.
+- [ ] 1.10. `tests/test_core.gd`: 4 пресета, наличие всех ключей, существование `.tres`, `detect_preset_for_adapter("NVIDIA GeForce GTX 1050 Ti") == "high"`, GL-запреты (на low/medium `ssao/ssil/sdfgi/volumetric == false`). *(Частично: 4 пресета, `.tres`, ключи и GL-запреты проверяет `tests/test_presets.gd`; в `tests/test_core.gd` остались только `detect_preset_for_adapter`/`has_preset`, до контракта 1.10 он не доведён.)*
+- [x] 1.11. Новый `tests/test_presets.gd`: для каждого пресета `apply_preset` не падает без сцены, значения в допустимых диапазонах, `save_preset` пишет `settings.cfg`, повторный `apply` идемпотентен (high → low → high даёт те же значения).
+- [x] 1.12. `--preset <name>` в `valley.gd` для замеров без сохранения.
+- [x] 1.13. Обновить `docs/ARCHITECTURE.md` §5.1 (таблица пресетов) и `docs/ROADMAP.md` (пункт «графика»).
 
 **Файлы:** `core/graphics_settings.gd`, `world/lighting/env_*.tres`, `env_ultra.tres`, `ui/pause_menu.*`, `world/valley/valley.gd`, `tests/test_core.gd`, `tests/test_presets.gd`, `docs/*.md`.
 
@@ -1013,10 +1013,10 @@ var wetness: float = 0.0                # 0..1
 - [ ] 2.3. Импорт по 4.3 (VRAM Compressed, mipmaps, нормали `normal_map=1`, roughness red).
 - [ ] 2.4. `valley_builder.gd:_load_pbr` (873): параметр `root_dir`, цепочка `pbr2k → pbr (1K) → тайл → цвет`; `pbr_folder` из пресета.
 - [ ] 2.5. `_setup_materials` (662): ключи `bark`, `shingle`, `soffit`, `window_interior` (дорога по-прежнему `path`); нормали 2K `normal_scale = 0.5`; трипланар для `log*`; `uv1_scale = TEX_PER_METRE`.
-- [ ] 2.6. `_world_uv_mesh` (1012): детерминированный поворот UV 90° для чётных батчей + сдвиг 0.37 тайла (анти-повтор).
-- [ ] 2.7. `world/shaders/window_glass.gdshader` + `_window_recess()` в стенах (1598–1632, 1423–1452); `window_interior`.
+- [x] 2.6. `_world_uv_mesh` (1012): детерминированный поворот UV 90° для чётных батчей + сдвиг 0.37 тайла (анти-повтор).
+- [x] 2.7. `world/shaders/window_glass.gdshader` + `_window_recess()` в стенах (1598–1632, 1423–1452); `window_interior`.
 - [ ] 2.8. `valley.gd:_update_window_glow` (689): писать `interior_energy` в шейдер; 2 `OmniLight3D` у дома с `window_light_energy` пресета.
-- [ ] 2.9. `soffit = wood_light * 1.22`, `cast_shadow = false`; проверить SDFGI bounce на High.
+- [x] 2.9. `soffit = wood_light * 1.22`, `cast_shadow = false`; проверить SDFGI bounce на High.
 - [ ] 2.10. Тест `tests/test_materials.gd`: ключи материалов существуют, у 2K-наборов текстуры загрузились (headless `load` возвращает не-null), стекло — `ShaderMaterial`, `window_interior` — StandardMaterial.
 - [ ] 2.11. Замер размера: `.exe` до/после; VRAM на Low/High.
 

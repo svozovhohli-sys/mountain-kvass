@@ -1,12 +1,12 @@
 # Empire of Kvass — Техническая архитектура
 
 Название проекта: «Empire of Kvass» (репо `mountain-kvass`).
-Движок: **Godot 4.3/4.4**, рендер **`gl_compatibility` (OpenGL 3.3)**.
+Движок: **Godot 4.3/4.4**. Основной рендер — **`forward_plus`** (Vulkan/D3D12, `project.godot`); дополнительная Windows-сборка **`GLCompat.exe`** собирается в CI на **`gl_compatibility` / `opengl3`** (OpenGL 3.3, см. §5.1).
 Целевое железо: AMD A8-5550M, Radeon HD 8670M (OpenGL 4.2, **без Vulkan**), 5.2 ГБ RAM.
 
 Ограничения, влияющие на все решения:
-- Нет Vulkan → никаких `Forward+`-фич: нет SDFGI, SSR, volumetric fog, SSIL.
-- Доступно: направленный свет с картой теней, `Environment` fog (linear/depth), `glow` (bleed без HDR-пайплайна), простые шейдеры `canvas_item`/`spatial`.
+- HD 8670M без Vulkan → для неё доступна только сборка `GLCompat.exe`: в этом пайплайне нет `Forward+`-фич (SDFGI, SSR, volumetric fog, SSIL, SSAO).
+- Общее для обоих пайплайнов: направленный свет с картой теней, `Environment` fog (linear/depth), простые шейдеры `canvas_item`/`spatial`; `glow` в GL — упрощённый (bleed без HDR-пайплайна).
 - 5.2 ГБ RAM делится с ОС → бюджет на загрузку сцены держим низким (см. §5).
 
 ---
