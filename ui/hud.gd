@@ -18,6 +18,7 @@ const EndingUiScript := preload("res://ui/ending_ui.gd")
 const InventoryIcons := preload("res://ui/inventory_icons.gd")
 const INVENTORY_CELL_SIZE := Vector2(116, 124)
 const INVENTORY_ICON_SIZE := Vector2(64, 64)
+const INVENTORY_HINT := "ЛКМ — взять в руку | Tab / I / Esc — закрыть"
 
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
@@ -361,7 +362,7 @@ func _refresh_inventory() -> void:
 	inventory_scroll.visible = not is_empty
 	inventory_empty.visible = is_empty
 	inventory_footer.visible = not is_empty
-	inventory_footer.text = "Всего предметов: %d" % total_items
+	inventory_footer.text = "Всего предметов: %d   |   %s" % [total_items, INVENTORY_HINT]
 
 
 func _make_inventory_cell(item_id: String, qty: int) -> Control:
@@ -369,9 +370,12 @@ func _make_inventory_cell(item_id: String, qty: int) -> Control:
 
 	var cell := PanelContainer.new()
 	cell.custom_minimum_size = INVENTORY_CELL_SIZE
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	cell.tooltip_text = _item_title(item_id)
 	if item != null and not item.description.is_empty():
 		cell.tooltip_text = "%s\n%s" % [_item_title(item_id), item.description]
+	cell.gui_input.connect(_on_inventory_cell_input.bind(item_id))
 
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -405,6 +409,34 @@ func _make_inventory_cell(item_id: String, qty: int) -> Control:
 	box.add_child(qty_label)
 
 	return cell
+
+
+## ЛКМ по ячейке: взять 1 шт. в руку и закрыть инвентарь (чтобы сразу нести к станции).
+func _on_inventory_cell_input(event: InputEvent, item_id: String) -> void:
+	var mouse := event as InputEventMouseButton
+	if mouse == null or not mouse.pressed or mouse.button_index != MOUSE_BUTTON_LEFT:
+		return
+	get_viewport().set_input_as_handled()
+	_take_item_to_hands(item_id)
+
+
+func _take_item_to_hands(item_id: String) -> void:
+	var player := _player()
+	var carry: Variant = player.get("carry") if player != null else null
+	if carry == null:
+		EventBus.notification.emit("Нельзя взять предмет: нет рук у игрока.")
+		return
+
+	var error := String(carry.call("take_from_inventory", item_id))
+	match error:
+		"":
+			close_inventory()
+		"hands_locked":
+			EventBus.notification.emit("Руки заняты ящиком: опустите его [F].")
+		"no_item":
+			EventBus.notification.emit("Этого предмета уже нет в инвентаре.")
+		_:
+			EventBus.notification.emit("Не удалось взять предмет в руку.")
 
 
 ## Русское название из data/items; если предмет не найден в реестре — id как запасной вариант.

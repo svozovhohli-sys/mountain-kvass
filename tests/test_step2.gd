@@ -44,6 +44,7 @@ func _init() -> void:
 	_test_scene(valley)
 	_test_player(valley)
 	_test_carry(valley)
+	_test_take_from_inventory(valley)
 	_test_radio(valley)
 	await _test_bed(valley)
 	await _test_ui(valley)
@@ -223,6 +224,71 @@ func _test_carry(valley: Node) -> void:
 	_check(int(_world.get_item_count("empty_bottle")) == 1,
 		"лёгкий предмет при drop_carry уходит в инвентарь")
 	_world.apply_intent({"action": "consume_item", "item_id": "empty_bottle", "qty": 1})
+
+
+## Взятие предмета из инвентаря в руку (клик по ячейке): обмен с занятой рукой,
+## отказы без потери предметов, [F] возвращает ведро в инвентарь, а не выливает.
+func _test_take_from_inventory(valley: Node) -> void:
+	print("\n[Инвентарь -> руки]")
+	var player := valley.get_node_or_null("Player")
+	if player == null:
+		return
+	var carry: Variant = player.get_node_or_null("CarryComponent")
+	if carry == null:
+		_check(false, "CarryComponent не найден")
+		return
+
+	# Состояние инвентаря восстанавливаем в конце, чтобы не сломать _test_ui.
+	var saved_inventory: Dictionary = (_world.inventory as Dictionary).duplicate()
+	var saved_hands_empty := not bool(carry.call("is_carrying"))
+	_world.inventory = {}
+	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 2})
+	_world.apply_intent({"action": "add_item", "item_id": "empty_bottle", "qty": 1})
+
+	_check(saved_hands_empty, "перед тестом руки пусты")
+	_check(String(carry.call("take_from_inventory", "rye_grain")) == "",
+		"взять rye_grain из инвентаря в пустые руки")
+	_check(String(carry.get("carried_item_id")) == "rye_grain", "в руках rye_grain")
+	_check(_world.get_item_count("rye_grain") == 1, "из инвентаря списан ровно 1 rye_grain")
+
+	# Предмета нет в инвентаре: отказ, руки и инвентарь не меняются.
+	var err := String(carry.call("take_from_inventory", "wort_bucket"))
+	_check(err == "no_item", "нет предмета в инвентаре -> no_item (%s)" % err)
+	_check(String(carry.get("carried_item_id")) == "rye_grain", "при отказе руки не потеряли rye_grain")
+	_check(_world.get_item_count("rye_grain") == 1, "при отказе инвентарь не изменился")
+
+	# Обмен с занятой рукой: rye_grain возвращается в инвентарь, в руках empty_bottle.
+	_check(String(carry.call("take_from_inventory", "empty_bottle")) == "",
+		"обмен: взять empty_bottle при занятых руках")
+	_check(String(carry.get("carried_item_id")) == "empty_bottle", "после обмена в руках empty_bottle")
+	_check(_world.get_item_count("rye_grain") == 2, "обмен: rye_grain вернулся в инвентарь (всего 2)")
+	_check(_world.get_item_count("empty_bottle") == 0, "обмен: empty_bottle из инвентаря списан")
+
+	# [F] с лёгким предметом из руки — в инвентарь.
+	carry.call("drop_carry")
+	_check(not bool(carry.call("is_carrying")), "[F] освобождает руки")
+	_check(_world.get_item_count("empty_bottle") == 1, "[F]: empty_bottle вернулся в инвентарь")
+
+	# Ведро из инвентаря: [F] возвращает его в инвентарь, а не выливает.
+	_check(String(carry.call("take_from_inventory", "water_bucket")) == "no_item",
+		"ведра нет в инвентаре -> no_item")
+	_world.apply_intent({"action": "add_item", "item_id": "water_bucket", "qty": 1})
+	_check(String(carry.call("take_from_inventory", "water_bucket")) == "",
+		"взять water_bucket из инвентаря в руки")
+	_check(_world.get_item_count("water_bucket") == 0, "ведро списано из инвентаря")
+	carry.call("drop_carry")
+	_check(_world.get_item_count("water_bucket") == 1, "[F] с ведром из инвентаря кладёт его обратно")
+
+	# Ящик в руках (world_object) не меняем обменом: отказ, предмет не теряется.
+	carry.call("pick_up", "kvass_crate", {"world_object": true})
+	_check(String(carry.call("take_from_inventory", "rye_grain")) == "hands_locked",
+		"ящик в руках блокирует обмен (hands_locked)")
+	_check(String(carry.get("carried_item_id")) == "kvass_crate", "ящик остался в руках")
+	_check(_world.get_item_count("rye_grain") == 2, "ящик: инвентарь не потерял rye_grain")
+
+	# Возврат состояния: руки пусты, инвентарь как был.
+	carry.call("consume_carried")
+	_world.inventory = saved_inventory
 
 
 # ---------------------------------------------------------------------------

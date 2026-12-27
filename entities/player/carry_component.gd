@@ -109,6 +109,34 @@ func pick_up(item_id: String, meta: Dictionary = {}) -> bool:
 	return true
 
 
+## Взять 1 шт. предмета из инвентаря в руки (клик по ячейке в открытом инвентаре).
+## Если руки заняты — сначала текущий предмет возвращается в инвентарь (без выливания воды).
+## Возвращает "" при успехе, иначе код причины; при ошибке состояние не меняется.
+func take_from_inventory(item_id: String) -> String:
+	if not Ids.is_valid_id(item_id) or WorldState.get_item_count(item_id) <= 0:
+		return "no_item"
+
+	if is_carrying():
+		# Ящик (world_object) в инвентарь не кладём: его опускают [F] на землю.
+		if bool(carried_meta.get("world_object", false)):
+			return "hands_locked"
+		var held_id := carried_item_id
+		var held_meta := carried_meta.duplicate(true)
+		consume_carried()
+		var stored: Dictionary = WorldState.apply_intent({
+			"action": "add_item", "item_id": held_id, "qty": 1,
+		})
+		if not bool(stored.get("ok", false)):
+			# Не должно случиться (id проверен при взятии), но предмет не теряем: возвращаем в руки.
+			held_meta.erase("from_inventory")
+			pick_up(held_id, held_meta)
+			return "store_failed"
+
+	if not pick_up(item_id, {"from_inventory": true}):
+		return "take_failed"
+	return ""
+
+
 ## Забрать предмет из рук без побочных эффектов. Возвращает item_id ("" — пусто).
 func consume_carried() -> String:
 	if not is_carrying():
@@ -129,13 +157,15 @@ func drop_carry() -> void:
 	# Объект мира (например, переносной ящик CarryCrate) возвращается на землю
 	# сам: в инвентарь его не кладём, иначе получилась бы «вторая» копия.
 	var is_world_object := bool(carried_meta.get("world_object", false))
+	# Ведро, взятое из инвентаря, возвращаем в инвентарь, а не выливаем.
+	var from_inventory := bool(carried_meta.get("from_inventory", false))
 	_clear()
 
 	if is_world_object:
 		EventBus.notification.emit("Опущено: %s" % display_name)
 		return
 
-	if item_id == "water_bucket":
+	if item_id == "water_bucket" and not from_inventory:
 		EventBus.notification.emit("Вода вылита на землю.")
 		return
 
