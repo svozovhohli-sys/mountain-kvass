@@ -196,28 +196,54 @@ Image (RGBA 128×128 или 256×256)
 
 ---
 
-## 5. Бюджет производительности и 3 пресета
+## 5. Бюджет производительности и 4 пресета
 
 ### 5.1 Пресеты `Environment` + `ProjectSettings`
 
-| Параметр | **Низкие** (HD 8670M / 5.2 ГБ) | **Средние** | **Высокие** (совр. ПК) |
-|---|---|---|---|
-| Разрешение рендера | 1280×720 (или 960×540 + FSR-подобный upscale шейдером) | 1600×900 | 1920×1080+ |
-| Тени | **выкл** (или 1 карта 512 с «fake» контактом) | 1024, 1 направленный свет | 4096, 1–2 света |
-| Мягкость теней (PCSS) | нет | нет (hard) | опционально |
-| Fog (глубинный) | вкл, линейный | вкл | вкл |
-| Glow | **выкл** | вкл, слабый | вкл |
-| Дальность прорисовки | ~60 м | ~120 м | ~200 м |
-| LOD | агрессивные LOD1/LOD2 | средние | LOD1 максимум |
-| Трава `MultiMeshInstance3D` | 0 (только декали/кусты) | ~2000 инстансов в радиусе 15 м | ~6000, радиус 30 м |
-| MSAA | выкл | 2× | 4× |
-| Тени от персонажей | нет | да | да |
-| Целевой draw calls в кадре | **≤ 250** | ≤ 500 | ≤ 900 |
-| Polycount в кадре | **< 30 000 треуг.** | < 120 000 | < 400 000 |
-| Целевой FPS | 30–45 | 60 | 60+ |
-| Партиклы | минимум (GPU-партиклы выкл) | вкл, лимит 128 | вкл, лимит 512 |
+Реализация — автолоад `GraphicsSettings` (`core/graphics_settings.gd`): таблица `PRESETS` и `PRESET_ORDER = ["low", "medium", "high", "ultra"]`. Пресет = `Environment`-`.tres` из `res://world/lighting/` + параметры теней + MSAA/FXAA/масштаб 3D + дальность отсечения + плотность травы. Выбор и VSync хранятся в `user://settings.cfg`; смена из меню паузы применяется сразу, без перезапуска.
 
-**Реализация:** пресет — это `ProjectSettings` + `Environment`-`.tres` (`res://world/lighting/`), выбор в меню настроек, сохраняется в конфиг (`user://settings.cfg`). Автоопределение по `OS.get_video_adapter_name()` — предлагаем «Низкие», если строка содержит старый Radeon/Intel HD.
+**Рендер-метод.** Основной рендер проекта — **`forward_plus`** (`project.godot`: `rendering/renderer/rendering_method="forward_plus"`, `rendering_device/driver.windows="vulkan"`). Вторая Windows-сборка — **`EmpireOfKvass-GLCompat.exe`** — для железа без Vulkan (целевая HD 8670M): её собирает CI (`.github/workflows/release.yml`) — бэкапит `project.godot`, патчит `renderer/rendering_method` на `gl_compatibility` и `rendering_device/driver.windows` на `opengl3`, экспортирует preset «Windows GL Compatibility» и возвращает исходный файл из бэкапа. В релиз едут оба `.exe`.
+
+Доступность пресетов задана полем `PRESETS[name].renderer` (`"any"` | `"forward_plus"`) и учитывается в `get_available_presets()` / `apply_preset()`:
+
+| Пресет | `gl_compatibility` (`GLCompat.exe`) | `forward_plus` (основная сборка) |
+|---|---|---|
+| `low` | да | да |
+| `medium` | да | да |
+| `high` | **нет** | да |
+| `ultra` | **нет** | да |
+
+Недоступный на текущем рендере (или неизвестный) пресет `apply_preset()` молча понижает до `low`, а сохранённый в `settings.cfg` `high`/`ultra` на GL-сборке при загрузке заменяется автоопределением — игра обязана запуститься на любой сборке.
+
+| Параметр | **`low`** (HD 8670M / 5.2 ГБ) | **`medium`** (по умолчанию) | **`high`** (совр. ПК) | **`ultra`** (топ. GPU) |
+|---|---|---|---|---|
+| `Environment` | `env_low.tres` | `env_medium.tres` | `env_high.tres` | `env_ultra.tres` |
+| SDFGI / SSAO / SSIL / volumetric fog | нет | нет | SDFGI + SSAO + volumetric (SSIL нет) | SDFGI (5 каскадов) + SSAO + SSIL + volumetric |
+| Glow | **выкл** | вкл, 0.25 | вкл, 0.35 | вкл, 0.45 + bloom |
+| Fog (глубинный) | вкл, 18–150 м, `radiance_size = 0` | вкл, 25–190 м, `radiance_size = 1` | вкл, 40–260 м, `radiance_size = 2` | вкл, 50–300 м, `radiance_size = 3` |
+| Тени солнца | **выкл** | вкл | вкл | вкл |
+| Каскады теней (`shadow_mode`) | 1 (orthogonal) | 2 | 2 + blend границ | 4 + blend границ |
+| Дистанция теней (`shadow_max_distance`) | 30 м | 70 м | 80 м | 120 м |
+| Карта / атлас теней | 512 / 4096, 16 бит | 1024 / 4096, 16 бит | 2048 / 4096, 32 бита | 4096 / 8192, 32 бита |
+| Мягкость теней | hard, `light_angular_distance = 0` | `SOFT_LOW`, 0.5° | `SOFT_MEDIUM`, 0.8° | `SOFT_HIGH`, 1.0° |
+| MSAA 3D / 2D | выкл / выкл | 2× / выкл | 2× / 2× | 4× / 2× |
+| FXAA (`screen_space_aa`) | вкл | вкл | вкл | вкл |
+| Масштаб 3D (`scaling_3d`) | 0.75, bilinear | 1.0, bilinear | 0.85, FSR1 | 1.0, bilinear |
+| `draw_distance` (дальность отсечения) | 60 м | 120 м | 200 м | 280 м |
+| Трава (`grass_density`, группа `grass_field`) | 0.5 | 1.0 | 1.0 | 1.0 |
+| VSync по умолчанию | выкл | вкл | вкл | вкл |
+
+`Camera3D.far` считается как `max(draw_distance + 20, SKYLINE_FAR = 280 м)`: горный хребет (гребень 115 м, внешний склон 130 м) должен попадать в кадр на любом пресете, поэтому долина не «обрывается» в туман на `low`/`medium`.
+
+**Реализация:**
+
+- `apply_preset(name, world_env, sun)` грузит `Environment` пресета и ставит его копией — **`env.duplicate(true)`** — чтобы рантайм-правки (небо по времени суток, погода) не «залипали» в общем `.tres` между переключениями пресетов и запусками. Если файла пресета нет (не импортирован), откат на `env_high.tres`.
+- Тени солнца — **1 / 2 / 4 каскада** в `_apply_shadow_mode()`: `directional_shadow_mode`, `split_1..3`, `directional_shadow_blend_splits`, `shadow_bias`/`normal_bias`, `fade_start = 0.85`. `_apply_renderer_limits()` ставит MSAA/FXAA/`scaling_3d` на `Viewport`, а атлас теней, 16-битную карту глубины и soft-shadow filter — через `ProjectSettings` (на следующий запуск) и `RenderingServer` (сразу, без перезагрузки сцены). FSR1 на GL откатывается к bilinear.
+- Автоопределение `detect_preset_for_adapter()`: старые Radeon HD / Intel HD / UHD → `low`; топовые (RTX 30/40, RX 6000/7000, Arc A7xx) → `ultra` только на `forward_plus`, на GL — `medium`; остальные (включая GTX 1050–1660) → `medium`. `high` автоопределением не выбирается — только вручную.
+- `--preset <low|medium|high|ultra>` (`world/valley/valley.gd`): применяет пресет для smoke-замера и **не** пишет его в `user://settings.cfg` (файл откатывается байт-в-байт); недоступный пресет игнорируется с предупреждением.
+- `tests/test_presets.gd` — headless-проверки: четыре пресета и обязательные ключи `PRESETS`, `env_*.tres` загружаются как `Environment`, `low`/`medium` доступны на обоих рендерах, `high`/`ultra` — только на `forward_plus`, дорогие флаги (`sdfgi`/`ssao`/`ssil`/`volumetric`) выключены на `low`/`medium`, идемпотентность `apply_preset`, автоопределение по видеоадаптеру.
+- `world/shaders/window_glass.gdshader` (стекло окон) не трогает экранные/глубинные текстуры и радианс-куб неба, поэтому валиден и в `forward_plus`, и в `gl_compatibility` — шейдер включён на **всех четырёх** пресетах; вечерний `interior_glow` пишет `valley.gd` (`_update_window_glow`).
+- Бюджеты кадра по сценам — §5.2; целевые пороги замеров (FPS, draw calls, VRAM) — `docs/GRAPHICS_PLAN.md` §7.2. Минимум для `low` на HD 8670M: **≥ 30 FPS**, **≤ 250** draw calls, **< 30 000** треуг. в кадре.
 
 ### 5.2 Бюджетные правила (обязательны на всех сценах)
 

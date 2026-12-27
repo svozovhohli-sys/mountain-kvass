@@ -5,6 +5,13 @@ export.cfg
 export_credentials.cfg
 *.translation
 
+# Godot UID sidecar files (editor-generated)
+*.uid
+
+# Asset import sidecars (only ignore untracked ones explicitly;
+# tracked *.import files are kept in the repo)
+assets/icon.svg.import
+
 # Mono / C# specific
 .mono/
 mono_crash.*.json
