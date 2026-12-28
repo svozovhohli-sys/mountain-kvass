@@ -110,6 +110,22 @@ const WORLD_LIMIT_XZ := 120.0
 const SAFE_POINT := Vector3(0.0, 1.5, 4.0)
 
 
+## Автолоады (Registry, WorldState, EventBus, LabelStore) ищем узлом от /root, а
+## не по глобальному идентификатору: при `--script`-прогонах (tests/*.gd) авто-
+## лоады ещё не зарегистрированы в момент компиляции зависимостей, и прямое
+## обращение даёт «Identifier not found: Registry» в логе тестов. В игре узлы
+## всегда есть — поведение не меняется; нет узла — вернётся null (фича тихо
+## деградирует, но скрипт остаётся работоспособным).
+static func _autoload(singleton: String) -> Node:
+	var loop := Engine.get_main_loop()
+	if not (loop is SceneTree):
+		return null
+	var tree := loop as SceneTree
+	if tree.root == null:
+		return null
+	return tree.root.get_node_or_null(NodePath(singleton))
+
+
 func _ready() -> void:
 	add_to_group(GROUP)
 	add_to_group("phys_prop")
@@ -151,7 +167,10 @@ func is_bottle(id: String) -> bool:
 
 
 func get_display_name() -> String:
-	var item: ItemData = Registry.get_item(item_id)
+	var registry := _autoload("Registry")
+	var item: ItemData = null
+	if registry != null:
+		item = registry.call("get_item", item_id) as ItemData
 	if item != null and not item.display_name.is_empty():
 		return item.display_name
 	return item_id.replace("_", " ")
@@ -184,7 +203,11 @@ func interact(player: Node) -> void:
 	if carry == null:
 		return
 	if bool(carry.call("is_carrying")):
-		EventBus.notification.emit("Руки заняты: %s остаётся лежать" % get_display_name())
+		var bus := _autoload("EventBus")
+		if bus != null:
+			# Читаем сигнал по имени: EventBus как идентификатор тут недоступен (см. _autoload).
+			var notification_signal: Signal = bus.get("notification")
+			notification_signal.emit("Руки заняты: %s остаётся лежать" % get_display_name())
 		return
 	if not bool(carry.call("pick_up", item_id, {"from_world": true})):
 		return
@@ -322,7 +345,11 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 	# Пустая тара: без этикетки и пробки, стекло светлее и полупрозрачное —
 	# такую бутылку видно с земли сразу, не подходя к ней.
 	if p_item_id != "empty_bottle":
-		var label_id := p_label_id if not p_label_id.is_empty() else String(WorldState.active_label_id)
+		var label_id := p_label_id
+		if label_id.is_empty():
+			var world := _autoload("WorldState")
+			if world != null:
+				label_id = String(world.get("active_label_id"))
 		var label_part := _add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
 		label_part.material_override = label_material(label_id, label)
 		_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
@@ -539,7 +566,9 @@ static func _add_cylinder(root: Node3D, radius: float, height: float, y: float,
 static func label_material(label_id: String, paper: Color) -> StandardMaterial3D:
 	var texture: ImageTexture = null
 	if not label_id.is_empty():
-		texture = LabelStore.get_texture(label_id)
+		var labels := _autoload("LabelStore")
+		if labels != null:
+			texture = labels.call("get_texture", label_id) as ImageTexture
 	var material: StandardMaterial3D
 	if texture == null:
 		material = _material(paper, 0.9)

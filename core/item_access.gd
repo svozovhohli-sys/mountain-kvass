@@ -20,9 +20,13 @@ const PLAYER_GROUP := "player"
 const HANDCART_GROUP := "handcart"
 const TRUCK_GROUP := "pickup_truck"
 
-## Физическое тело «выпавшего» предмета. preload, а не class_name: так скрипт
-## работает и в headless-прогонах, где кэш глобальных классов не пересобран.
-const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+## Физическое тело «выпавшего» предмета. Скрипт грузим лениво, а не через
+## preload: PhysProp ссылается на автолоады, а при `--script`-прогонах
+## (tests/*.gd) автолоады ещё не зарегистрированы в момент компиляции зависимостей
+## — ленивый load убирает «Identifier not found: Registry» из лога тестов.
+## Кэш держим в статической переменной: load() один раз на весь прогон.
+const PHYS_PROP_PATH := "res://entities/physics/phys_prop.gd"
+static var _phys_prop_script: Script = null
 
 ## Пропы падают не в ноги игроку, а разбросом по кругу: так кучка читается.
 const DROP_MIN_RADIUS := 0.5
@@ -245,6 +249,13 @@ static func _refresh_store(store: Node) -> void:
 # Физический проп в мире
 # ---------------------------------------------------------------------------
 
+## Скрипт PhysProp: ленивый load с кэшем (см. PHYS_PROP_PATH).
+static func _get_phys_prop_script() -> Script:
+	if _phys_prop_script == null:
+		_phys_prop_script = load(PHYS_PROP_PATH) as Script
+	return _phys_prop_script
+
+
 ## Выронить предмет у origin: круг радиусом 0.5–0.9 м, высота +0.35 м.
 ## Тело добавляется в текущую сцену и сразу начинает жить физикой.
 static func _spawn_prop(tree: SceneTree, origin: Vector3, item_id: String,
@@ -257,7 +268,12 @@ static func _spawn_prop(tree: SceneTree, origin: Vector3, item_id: String,
 	if parent == null:
 		return null
 
-	var prop := PhysPropScript.new() as RigidBody3D
+	var script := _get_phys_prop_script()
+	if script == null:
+		return null
+	var prop := script.new() as RigidBody3D
+	if prop == null:
+		return null
 	prop.set("item_id", item_id)
 	parent.add_child(prop)
 
