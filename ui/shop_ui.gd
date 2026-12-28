@@ -791,7 +791,12 @@ func _rebuild() -> void:
 	_clear_children(_infusion_flow)
 	_clear_children(_equipment_flow)
 
-	_money_label.text = "В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
+	# Источники рядом — только подсказка: без игрока в группе вернётся "Нет доступа".
+	var near_sources := ItemAccess.describe_sources_near(ItemAccess.get_player(get_tree()) as Node3D)
+	_money_label.text = (
+		"В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
+		+ "   ·   " + near_sources
+	)
 
 	var truck_near := _shop_truck() != null
 	if _sell_hint_label != null:

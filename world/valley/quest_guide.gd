@@ -67,6 +67,10 @@ const NOTEBOOK_PAGE_FALLBACK_POSITION := Vector3(11.4, 0.0, -16.1)
 const NOTEBOOK_PAGE_HEIGHT := 1.2
 ## Группа узла страницы (NotebookPageScript.NOTEBOOK_GROUP).
 const NOTEBOOK_PAGE_GROUP := "notebook_page"
+## Завал на лесопилке (Акт II): позиция — valley.gd → SAWMILL_RUBBLE_POSITION.
+## Ромб поднят над кучей обломков, чтобы маркер читался и с дороги.
+const SAWMILL_RUBBLE_POSITION := Vector3(-14.0, 0.0, 30.0)
+const SAWMILL_RUBBLE_HEIGHT := 2.4
 
 ## Флаги, которые нужны только гиду (в Story их нет).
 const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
@@ -233,6 +237,9 @@ func _resolve_target() -> Dictionary:
 	# Степан отправил за страницей тетради, а её ещё нет.
 	if _flag(FLAG_SENT_FOR_PAGE) and not _flag(Story.FLAG_NOTEBOOK_FOUND):
 		return _notebook_page_target()
+	# Акт I сдан, но завал на лесопилке ещё не разобран — ведём туда.
+	if _flag(Story.FLAG_ACT1_DONE) and not _flag(Story.FLAG_SAWMILL_CLEARED):
+		return {"position": SAWMILL_RUBBLE_POSITION, "height": SAWMILL_RUBBLE_HEIGHT}
 	if step == Story.STEP_PAY_DEBT:
 		return {}
 	if step == Story.STEP_INTRO or step == Story.STEP_STEPAN_REWARD:

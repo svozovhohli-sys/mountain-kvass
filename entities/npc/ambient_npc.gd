@@ -50,6 +50,11 @@ const IGNAT_TRUCK_LINES: Array[String] = [
 ]
 ## Заказы: сдаются в лавке, +50% за заказ (Степан тоже об этом говорит).
 const CONTRACTS_NOTE := "Заказы долины на доске в лавке: сдашь — +50% к цене."
+## Реплики на случай, когда все уроки прочитаны и чертёж уже выдан: пустой
+## DialogUi рисует заглушку «…», а NPC должен говорить как живой.
+const NINA_IDLE_LINE := "Дары леса любят терпение. Заглядывай, когда созреет сбор."
+const IGNAT_IDLE_LINE := "Держи инструмент в чистоте — и всё заработает как часы."
+const GENERIC_IDLE_LINE := "Дел много, а разговор короткий — заходи, когда будет что обсудить."
 
 var _dialog: MinigameBase = null
 
@@ -111,6 +116,11 @@ func _show_dialog() -> void:
 	if not first_meeting:
 		dialog_lines.append_array(_lesson_lines())
 
+	# Пустой набор не открываем: DialogUi показал бы заглушку «…» — вместо неё
+	# короткая живая реплика по имени NPC.
+	if dialog_lines.is_empty():
+		dialog_lines.append(_idle_line())
+
 	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
 	if layer != null:
 		layer.add_child(dialog)
@@ -124,6 +134,15 @@ func _is_first_meeting() -> bool:
 	if met_flag.is_empty() or intro_lines.is_empty():
 		return false
 	return not bool(WorldState.quest_flags.get(met_flag, false))
+
+
+## Реплика-заглушка на «всё уже сказано»: по имени NPC, иначе общая.
+func _idle_line() -> String:
+	if name == NINA_NODE:
+		return NINA_IDLE_LINE
+	if name == IGNAT_NODE:
+		return IGNAT_IDLE_LINE
+	return GENERIC_IDLE_LINE
 
 
 ## Учебные реплики: Нина — лесные дары, Игнат — тачка и ключи от пикапа. Каждый
@@ -151,6 +170,7 @@ func _nina_lesson() -> Array:
 		out.append(CONTRACTS_NOTE)
 	if not _flag(Story.FLAG_NINA_QUEST_DONE) and (lesson_seen or _has_forage()):
 		WorldState.quest_flags[Story.FLAG_NINA_QUEST_DONE] = true
+		Story.refresh_school_unlock()
 		EventBus.notification.emit("Баба Нина: лесные дары — твой квас")
 	return out
 
@@ -168,6 +188,7 @@ func _ignat_lesson() -> Array:
 			out.append_array(IGNAT_HANDCART_LINES)
 	if not _flag(Story.FLAG_IGNAT_QUEST_DONE) and _flag(Story.FLAG_TRUCK_UNLOCKED) and _has_stirrer():
 		WorldState.quest_flags[Story.FLAG_IGNAT_QUEST_DONE] = true
+		Story.refresh_school_unlock()
 		EventBus.notification.emit("Мастер Игнат: мешалка и пикап — хозяйство на ходу")
 	return out
 

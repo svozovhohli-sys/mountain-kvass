@@ -54,6 +54,13 @@ func _rebuild() -> void:
 		_list.remove_child(child)
 		child.queue_free()
 
+	# Короткая подпись, откуда верстак возьмёт ресурсы: руки / тачка / пикап.
+	# describe_sources_near терпит null, но player всё равно ищем безопасно.
+	var player := context.get("player") as Node3D
+	if player == null or not player.is_inside_tree():
+		player = ItemAccess.get_player(get_tree()) as Node3D
+	_add_label("Источники: " + ItemAccess.describe_sources_near(player))
+
 	var machine_ids: Array = context.get("blueprints", [])
 	if machine_ids.is_empty():
 		_add_label("Известных чертежей нет. Ищите их в мире.")

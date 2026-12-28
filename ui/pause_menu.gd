@@ -38,9 +38,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_menu"):
 		if visible:
 			close()
-		elif _close_inventory_if_open():
-			# Открыт инвентарь: Esc закрывает только его, паузу не открываем.
-			pass
 		elif MinigameBase.any_overlay_open(get_tree()):
 			# Открыт верстак/лавка/диалог: Esc закрывает их самих, а не паузу.
 			# Событие не поглощаем — оверлей получит его следующим и закроется.
@@ -56,17 +53,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Закрыть инвентарь, если он открыт. Возвращает true, если закрыли.
-func _close_inventory_if_open() -> bool:
-	var hud := get_tree().get_first_node_in_group("hud")
-	if hud == null or not hud.has_method("is_inventory_open") or not bool(hud.call("is_inventory_open")):
-		return false
-	hud.call("close_inventory")
-	return true
-
-
 func open() -> void:
-	_close_inventory_if_open()
 	visible = true
 	get_tree().paused = true
 	_set_player_locked(true)

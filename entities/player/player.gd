@@ -308,6 +308,14 @@ func _release_throw() -> void:
 	carry.throw_carried(origin, direction, lerpf(THROW_MIN_SPEED, THROW_MAX_SPEED, ratio))
 
 
+## Текущий замах ПКМ для UI: 0.0..1.0, где 1.0 — THROW_CHARGE_TIME набрано.
+## Пока бросок не заряжается, всегда 0.0 (шкала не «залипает» после броска).
+func get_throw_charge_ratio() -> float:
+	if not _throw_charging:
+		return 0.0
+	return clampf(_throw_charge / maxf(THROW_CHARGE_TIME, 0.001), 0.0, 1.0)
+
+
 ## [F] рядом с машиной: пробуем сесть. true — посадили (событие поглощено).
 ## С предметом в руках не садимся никогда — сначала подсказка
 ## (_notify_hands_block_vehicle), чтобы ноша не потерялась при посадке.

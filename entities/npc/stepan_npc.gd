@@ -192,6 +192,7 @@ func interact(player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
 		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
 		WorldState.quest_flags[Story.FLAG_STEPAN_QUEST_DONE] = true
+		Story.refresh_school_unlock()
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
 		lines = NOTEBOOK_LINES.duplicate()

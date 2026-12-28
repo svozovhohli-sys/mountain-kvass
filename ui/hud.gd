@@ -12,6 +12,8 @@ const NOTIFICATION_LIFETIME := 3.5
 const NOTIFICATION_FADE := 0.4
 const MAX_NOTIFICATIONS := 5
 const PERF_REFRESH_INTERVAL := 0.25
+## Порог, ниже которого полоска замаха броска считается пустой и скрывается.
+const THROW_BAR_MIN_RATIO := 0.01
 
 ## Финальный экран грузим явным preload — без зависимости от кэша class_name.
 const EndingUiScript := preload("res://ui/ending_ui.gd")
@@ -47,16 +49,22 @@ var _ending_ui: Control = null
 var _intro_ui: Control = null
 var _minimap: Control = null
 var _loaded_save := false
+## Полоска замаха броска (ПКМ) — создаётся кодом, в сцене её нет.
+var _throw_charge_bar: ProgressBar = null
 
 
 func _ready() -> void:
 	add_to_group("hud")
-	perf_box.visible = true
+	# Perf-блок по умолчанию — только в debug-сборке: релизному игроку он не нужен.
+	perf_box.visible = OS.is_debug_build()
 	fade_rect.visible = false
 
 	_minimap = MinimapScript.new() as Control
 	_minimap.name = "Minimap"
 	$Root.add_child(_minimap)
+
+	_throw_charge_bar = _build_throw_charge_bar()
+	$Root.add_child(_throw_charge_bar)
 
 	EventBus.notification.connect(_on_notification)
 	EventBus.quest_updated.connect(_on_quest_updated)
@@ -74,10 +82,43 @@ func _ready() -> void:
 	_maybe_show_intro.call_deferred()
 
 
+## Полоска замаха броска: тонкая, без текстур — янтарный fill на тёмном фоне.
+## Живёт по центру чуть ниже прицела и по умолчанию скрыта.
+func _build_throw_charge_bar() -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.name = "ThrowChargeBar"
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.show_percentage = false
+	bar.anchor_left = 0.5
+	bar.anchor_top = 0.5
+	bar.anchor_right = 0.5
+	bar.anchor_bottom = 0.5
+	bar.offset_left = -60.0
+	bar.offset_top = 12.0
+	bar.offset_right = 60.0
+	bar.offset_bottom = 20.0
+	bar.min_value = 0.0
+	bar.max_value = 100.0
+	bar.value = 0.0
+	bar.visible = false
+
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color(0.04, 0.03, 0.02, 0.55)
+	background.set_corner_radius_all(2)
+	bar.add_theme_stylebox_override("background", background)
+
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.95, 0.72, 0.25)
+	fill.set_corner_radius_all(2)
+	bar.add_theme_stylebox_override("fill", fill)
+	return bar
+
+
 func _process(delta: float) -> void:
 	_refresh_clock()
 	_update_perf(delta)
 	_update_crosshair()
+	_update_throw_charge()
 	_update_interaction_prompts()
 	_update_carried_indicator()
 
@@ -91,6 +132,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
 		return
 	if event.is_action_pressed("toggle_perf_hud"):
+		# Action остаётся в InputMap (на него смотрит tests/test_core.gd),
+		# но в релизе переключать нечего — perf-блок скрыт.
+		if not OS.is_debug_build():
+			return
 		perf_box.visible = not perf_box.visible
 		get_viewport().set_input_as_handled()
 
@@ -201,6 +246,19 @@ func _update_crosshair() -> void:
 		return
 	var tree := get_tree()
 	_crosshair.visible = not tree.paused and not MinigameBase.any_overlay_open(tree)
+
+
+## Замах броска ПКМ: полоска видна только пока игрок реально держит замах.
+func _update_throw_charge() -> void:
+	if _throw_charge_bar == null:
+		return
+	var player := _player()
+	if player == null or not player.has_method("get_throw_charge_ratio"):
+		_throw_charge_bar.visible = false
+		return
+	var ratio := clampf(float(player.call("get_throw_charge_ratio")), 0.0, 1.0)
+	_throw_charge_bar.value = ratio * 100.0
+	_throw_charge_bar.visible = ratio > THROW_BAR_MIN_RATIO
 
 
 func _update_interaction_prompts() -> void:

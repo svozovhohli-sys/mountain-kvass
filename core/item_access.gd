@@ -176,6 +176,33 @@ static func give_near(tree: SceneTree, origin: Vector3, item_id: String, qty: in
 
 
 # ---------------------------------------------------------------------------
+# Подсказка об источниках
+# ---------------------------------------------------------------------------
+
+## Короткий список источников в радиусе REACH вокруг игрока — для подсказок UI
+## и логов: "Только руки", "Руки + Тачка", "Руки + Тачка + Пикап".
+## Правила те же, что у count_near: руки — если есть CarryComponent, транспорт —
+## если собран/с ключами и ближе REACH. Пропы намеренно не перечисляем.
+static func describe_sources_near(player: Node3D) -> String:
+	if player == null or not player.is_inside_tree():
+		return "Нет доступа"
+	var tree := player.get_tree()
+	var origin := player.global_position
+	var parts := PackedStringArray()
+	if get_carry(tree) != null:
+		parts.append("Руки")
+	if nearest_handcart(tree, origin) != null:
+		parts.append("Тачка")
+	if nearest_truck(tree, origin) != null:
+		parts.append("Пикап")
+	if parts.is_empty():
+		return "Нет источников"
+	if parts.size() == 1 and parts[0] == "Руки":
+		return "Только руки"
+	return " + ".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # Руки
 # ---------------------------------------------------------------------------
 

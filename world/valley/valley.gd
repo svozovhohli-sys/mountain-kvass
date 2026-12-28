@@ -91,6 +91,10 @@ const ValleyAudioScript := preload("res://world/valley/valley_audio.gd")
 const NightSkyScript := preload("res://world/valley/night_sky.gd")
 ## Живность: куры, зайцы, насекомые и кот.
 const WildlifeScript := preload("res://world/valley/wildlife.gd")
+## Лёгкий дождь: струи над игроком и автополив грядок. Скрипт грузим явным
+## preload, как и остальные узлы, создаваемые здесь: Valley не зависит от кэша
+## class_name.
+const LightRainScript := preload("res://world/valley/light_rain.gd")
 
 ## Физические пропы и переносной ящик у мастерской: скрипты грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
@@ -248,6 +252,10 @@ var _valley_audio: Node
 ## отдаём ему время суток и положение солнца.
 var _night_sky: Node3D
 
+## Лёгкий дождь: самодостаточный узел (погода, эмиттер, автополив), здесь только
+## ссылка для идемпотентного создания.
+var _light_rain: Node3D
+
 var _smoke_test := false
 var _frames := 0
 var _measured_frames := 0
@@ -298,6 +306,7 @@ func _ready() -> void:
 	_ensure_stream_life()
 	_ensure_valley_audio()
 	_ensure_night_sky()
+	_ensure_light_rain()
 	_ensure_wildlife()
 	_ensure_carry_props()
 	_ensure_pickup_truck()
@@ -560,6 +569,27 @@ func _ensure_night_sky() -> void:
 	_night_sky = NightSkyScript.new()
 	_night_sky.name = "NightSky"
 	add_child(_night_sky)
+
+
+# ---------------------------------------------------------------------------
+# Дождь
+# ---------------------------------------------------------------------------
+
+## LightRain — самодостаточный узел: погода по календарю, частицы над игроком и
+## автополив грядок. Как NightSky и ValleyLife, создаётся здесь, если его нет в
+## сцене, поэтому valley.tscn остаётся без лишних зависимостей. Вызов
+## идемпотентен: повторный _ready не плодит дубль.
+func _ensure_light_rain() -> void:
+	if _light_rain != null and is_instance_valid(_light_rain):
+		return
+	var existing := get_node_or_null("LightRain")
+	if existing is Node3D:
+		_light_rain = existing as Node3D
+		return
+	var rain := LightRainScript.new() as Node3D
+	rain.name = "LightRain"
+	add_child(rain)
+	_light_rain = rain
 
 
 # ---------------------------------------------------------------------------
