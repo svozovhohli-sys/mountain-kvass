@@ -84,6 +84,9 @@ temp/
 *.rej
 *.pid
 
+# Local developer overlay (never committed or released)
+dev_tools/
+
 # Local env / secrets
 .env
 .env.*

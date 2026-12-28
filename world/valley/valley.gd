@@ -310,6 +310,10 @@ func _ready() -> void:
 	_ensure_wildlife()
 	_ensure_carry_props()
 	_ensure_pickup_truck()
+	if OS.is_debug_build() and ResourceLoader.exists("res://dev_tools/timeline_editor.gd"):
+		var dev_script := load("res://dev_tools/timeline_editor.gd") as Script
+		if dev_script != null:
+			add_child(dev_script.new())
 	# Материал ручья живёт в ValleyBuilder: сдвигаем ему UV, а не геометрию.
 	_water_material = builder.get("water_material") as StandardMaterial3D
 	# Колесо тоже строит ValleyBuilder: здесь мы его только крутим.

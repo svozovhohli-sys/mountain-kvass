@@ -56,6 +56,101 @@ const NINA_IDLE_LINE := "Дары леса любят терпение. Загл
 const IGNAT_IDLE_LINE := "Держи инструмент в чистоте — и всё заработает как часы."
 const GENERIC_IDLE_LINE := "Дел много, а разговор короткий — заходи, когда будет что обсудить."
 
+## Сюжетные реплики по актам II–V: говорятся один раз на акт, у каждого жителя
+## свой флаг (act2_done_nina_greeted / act2_done_ignat_greeted), чтобы не занимать
+## флаг Степана act2_done_greeted.
+const ACT_GREETED_SUFFIX := "_greeted"
+const ACT_FLAGS_ORDER: Array[String] = ["act5_done", "act4_done", "act3_done", "act2_done"]
+const NINA_ACT_GREETINGS := {
+	"act2_done": [
+		"Лесопилка твоя дымком запахла, а в погребе теперь не пусто. Вижу, внучок, корни пустил.",
+		"Двор — не картинка, двор — забота. Да ты и сам уже понял, не маленький.",
+	],
+	"act3_done": [
+		"Зиму пережили, купца не испугались. А мои травы, глядишь, и в лютый мороз тебя грели.",
+		"Теперь и у меня душа на месте: знаю, что квас твой не хуже моего.",
+	],
+	"act4_done": [
+		"На ярмарке, сказывают, твой квас в один голос хвалили. А я и не сомневалась.",
+		"Шторм прошёл — не сломил. Значит, настоящий квасовар вырос, не тепличный.",
+	],
+	"act5_done": [
+		"Лавка своя у дороги, кредитор уехал, а ты всё у котла. Вот это, внучок, и есть хозяйская жилка.",
+		"Миллион закрыт — а долина-то осталась. Теперь вари в удовольствие, не в долг.",
+	],
+}
+const IGNAT_ACT_GREETINGS := {
+	"act2_done": [
+		"Лесопилка заработала, доски пошли — значит, ремесло в долине живо. Матвей бы порадовался.",
+		"Ты, сосед, не гонись за всем сразу. Сначала механизм, потом скорость — иначе шестерни крошить.",
+	],
+	"act3_done": [
+		"Зимой механизмы не мёрзнут, коли смазаны. Гляжу, и ты не замёрз — значит, и хозяйство устоит.",
+		"Купец не обманул — и ты не продешевил. Это тоже ремесло.",
+	],
+	"act4_done": [
+		"Ярмарка, легенда, шторм — а ты всё на ногах. Вал не сорвало, и это главное.",
+		"Теперь у тебя клеймо на бутылке, а у меня в мастерской порядок. Двум мастерам — почёт.",
+	],
+	"act5_done": [
+		"Своя лавка у дороги и кредитор за порогом — вся механика на месте. Ты её сам собрал, без чертежа.",
+		"Дальше уже не станки — дальше люди. Кому-то ведь и учителем быть придётся.",
+	],
+}
+
+## Завал на лесопилке разобран, а Акт II ещё не закрыт: реакция одна на жителя.
+const FLAG_NINA_SAWMILL_GREETED := "nina_sawmill_greeted"
+const FLAG_IGNAT_SAWMILL_GREETED := "ignat_sawmill_greeted"
+const NINA_SAWMILL_LINES: Array[String] = [
+	"Слышала, завал на лесопилке растаскал? Ох и молодец. Матвей бы обрадовался — он туда за досками ходил.",
+	"Доски теперь пойдут, а с ними и изба ладнее станет. Ты только спину не надорви, богатырь.",
+]
+const IGNAT_SAWMILL_LINES: Array[String] = [
+	"Завал на лесопилке разобрал? Доски, что Матвей оттуда брал, — они и в дело пошли, и в науку.",
+	"Лесопилка — это не только брёвна: своя доска дешевле купленной, а значит, и станок дешевле станет.",
+]
+
+## Дождь в долине: Нина не даёт бегать с ведром, когда грядки поит небо.
+const NINA_RAIN_LINES: Array[String] = [
+	"Дождь сам грядки напоит, не бегай с ведром. Посиди под навесом, чаю попей.",
+	"В такую погоду квас настаивается мягче. Слышишь, как по крыше стучит? То долина поит.",
+]
+
+## Игнат после ключей: пикап и тачка в деле — говорят один раз.
+const FLAG_IGNAT_TRUCK_NOTE := "ignat_truck_note_seen"
+const IGNAT_TRUCK_NOTE_LINES: Array[String] = [
+	"Пикап на ходу, тачка под рукой — теперь ящики не на горбу. Ты только кузов не перегружай, мосты-то не казённые.",
+	"Ключи в замке, кузов загружен — и в лавку. Хорошая машина, коли с умом, а не ради форсу.",
+]
+
+## Личный квест жителя закрыт: тёплая реплика вместо общей заглушки.
+const NINA_QUEST_DONE_LINES: Array[String] = [
+	"Ты мои лесные дары не зря собирал — теперь и квас у тебя лесной, и душа спокойная.",
+	"Заходи почаще, внучок. Я тебе и травы насушить успею, и советом помогу.",
+]
+const IGNAT_QUEST_DONE_LINES: Array[String] = [
+	"Хозяйство на ходу: ворот крутит, пикап возит, руки свободны. Рад, что не зря тебе чертёж отдал.",
+	"Ты, сосед, мастером стал. Заходи — чай с сухарём найдётся, а найдётся что починить, так и вовсе спасибо.",
+]
+
+## Секретная школа / свободная игра: финальные реплики жителей.
+const NINA_SCHOOL_LINES: Array[String] = [
+	"Школа квасоваров? Ну, внучок, это ты удумал не хуже дедова рецепта. Травы и рецепты мои — твоим ученикам.",
+	"Только не гони их в шею: квас любит терпение, а человек — доброе слово.",
+]
+const NINA_FREEPLAY_LINES: Array[String] = [
+	"Долг позади, а долина всё та же: ручей, грядки да печь. Живи, внучок, теперь уже для себя.",
+	"Свободная жизнь — она как хороший квас: неспешная да светлая. Заходи, чай всегда найдётся.",
+]
+const IGNAT_SCHOOL_LINES: Array[String] = [
+	"Школа? Что ж, станок станком, а ремесло передать — это посерьёзнее. Учи пацанов не только гайки крутить, но и головой думать.",
+	"Если что сломается в учениках — не чини кувалдой. Покажи чертёж, пусть сами догадаются.",
+]
+const IGNAT_FREEPLAY_LINES: Array[String] = [
+	"Долг закрыт, колёса крутятся, лавка стоит — механизм работает без твоего понукания. Хорошая машина.",
+	"Теперь живи как хочешь: хоть в город, хоть здесь. Только пикап не бросай на морозе.",
+]
+
 var _dialog: MinigameBase = null
 
 
@@ -112,9 +207,11 @@ func _show_dialog() -> void:
 	if not granted.is_empty():
 		dialog_lines.append(granted)
 
-	# Учебный урок — только после знакомства и не поверх вводной реплики.
+	# Учебный урок и сюжетные реплики — только после знакомства и не поверх вводной.
+	# Урок остаётся первым: порядок уже существующих реплик не меняем.
 	if not first_meeting:
 		dialog_lines.append_array(_lesson_lines())
+		dialog_lines.append_array(_story_lines())
 
 	# Пустой набор не открываем: DialogUi показал бы заглушку «…» — вместо неё
 	# короткая живая реплика по имени NPC.
@@ -191,6 +288,88 @@ func _ignat_lesson() -> Array:
 		Story.refresh_school_unlock()
 		EventBus.notification.emit("Мастер Игнат: мешалка и пикап — хозяйство на ходу")
 	return out
+
+
+## Флаг «этот житель уже говорил про акт»: у Нины и Игната он свой, чтобы
+## реплика одного не глушила реплику другого и Степана.
+func _act_greeted_flag(act_flag: String) -> String:
+	var who := "nina" if name == NINA_NODE else "ignat"
+	return "%s_%s%s" % [act_flag, who, ACT_GREETED_SUFFIX]
+
+
+## Самый высокий закрытый акт (II–V), о котором этот житель ещё не говорил.
+## Пустая строка — либо ничего не закрыто, либо реплика уже была сказана.
+func _pending_act_flag() -> String:
+	if name != NINA_NODE and name != IGNAT_NODE:
+		return ""
+	for act_flag in ACT_FLAGS_ORDER:
+		if not _flag(act_flag):
+			continue
+		if _flag(_act_greeted_flag(act_flag)):
+			return ""
+		return act_flag
+	return ""
+
+
+## Живые сюжетные реплики поверх обычных lines: акты, события долины и личный
+## квест. Учебные уроки уже добавлены до этого вызова.
+func _story_lines() -> Array:
+	if name == NINA_NODE:
+		return _nina_story_lines()
+	if name == IGNAT_NODE:
+		return _ignat_story_lines()
+	return []
+
+
+func _nina_story_lines() -> Array:
+	if _flag(Story.FLAG_SCHOOL_UNLOCKED):
+		return NINA_SCHOOL_LINES.duplicate()
+	if String(WorldState.quest_step) == Story.STEP_FREEPLAY:
+		return NINA_FREEPLAY_LINES.duplicate()
+	var act_flag := _pending_act_flag()
+	if act_flag != "":
+		WorldState.quest_flags[_act_greeted_flag(act_flag)] = true
+		return (NINA_ACT_GREETINGS[act_flag] as Array).duplicate()
+	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(Story.FLAG_ACT2_DONE) \
+			and not _flag(FLAG_NINA_SAWMILL_GREETED):
+		WorldState.quest_flags[FLAG_NINA_SAWMILL_GREETED] = true
+		return NINA_SAWMILL_LINES.duplicate()
+	if _is_raining():
+		return NINA_RAIN_LINES.duplicate()
+	if _flag(Story.FLAG_NINA_QUEST_DONE):
+		return NINA_QUEST_DONE_LINES.duplicate()
+	return []
+
+
+func _ignat_story_lines() -> Array:
+	if _flag(Story.FLAG_SCHOOL_UNLOCKED):
+		return IGNAT_SCHOOL_LINES.duplicate()
+	if String(WorldState.quest_step) == Story.STEP_FREEPLAY:
+		return IGNAT_FREEPLAY_LINES.duplicate()
+	var act_flag := _pending_act_flag()
+	if act_flag != "":
+		WorldState.quest_flags[_act_greeted_flag(act_flag)] = true
+		return (IGNAT_ACT_GREETINGS[act_flag] as Array).duplicate()
+	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(Story.FLAG_ACT2_DONE) \
+			and not _flag(FLAG_IGNAT_SAWMILL_GREETED):
+		WorldState.quest_flags[FLAG_IGNAT_SAWMILL_GREETED] = true
+		return IGNAT_SAWMILL_LINES.duplicate()
+	if _flag(Story.FLAG_TRUCK_UNLOCKED) and not _flag(FLAG_IGNAT_TRUCK_NOTE):
+		WorldState.quest_flags[FLAG_IGNAT_TRUCK_NOTE] = true
+		return IGNAT_TRUCK_NOTE_LINES.duplicate()
+	if _flag(Story.FLAG_IGNAT_QUEST_DONE):
+		return IGNAT_QUEST_DONE_LINES.duplicate()
+	return []
+
+
+## Идёт ли дождь: узел LightRain живёт в долине, но NPC может оказаться и в
+## сцене без него (юнит-тест) — тогда считаем, что сухо.
+func _is_raining() -> bool:
+	var tree := get_tree()
+	if tree == null or tree.root == null:
+		return false
+	var rain := tree.root.find_child("LightRain", true, false)
+	return rain != null and rain.has_method("is_raining") and bool(rain.call("is_raining"))
 
 
 func _flag(flag: String) -> bool:

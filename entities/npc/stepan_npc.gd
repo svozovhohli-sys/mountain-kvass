@@ -98,6 +98,66 @@ const PAY_DEBT_LINES: Array[String] = [
 	"И лавка у дороги принимает. Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
 ]
 
+## Реплики на шаге pay_debt по фактически выплаченному (пороги Story.DEBT_STAGES):
+## до 10k — тетрадь и первый платёж, дальше — намёки на Акт II–V.
+const PAY_DEBT_STAGE_LINES := {
+	"under_10k": [
+		"Первый десяток тысяч — он самый тяжёлый: с него кредитор впервые поднимет голову и напишет тебе письмо.",
+		"Наберёшь десять — приходи, у меня для тебя тетрадь дедова припрятана. А там и лесопилка за мостом.",
+	],
+	"10k": [
+		"Десять тысяч уже в деле, тетрадь при тебе. Теперь гляди за мост: там лесопилка, на ней завал.",
+		"Расчистишь завал — пойдут доски. Доски — это ящики, навесы и всё хозяйство, что держится гвоздём.",
+		"До пятидесяти тысяч доберёшься — считай, Акт II закрыт.",
+	],
+	"50k": [
+		"Пятьдесят тысяч! За мостом ты уже управился, лесопилка даёт доски. Теперь дело за накладной да молочной.",
+		"Накладную из санатория не выбрасывай — по ней ящики считать сподручнее. А в молочной тебя нальют, накормят и расскажут, чем долина дышит.",
+		"Накопишь двести пятьдесят — зима на перевале сама напомнит, что Акт III не за горами.",
+	],
+	"250k": [
+		"Двести пятьдесят тысяч — половина пути. Зима на перевале позади, купец тебя не перехитрил.",
+		"Теперь оглянись на усадьбу: старый хутор не просто брёвна, за ним — корни твоей долины.",
+		"Кредитор уже пишет не казённо, а по-человечески. Ещё двести пятьдесят — и заговорит как сосед.",
+	],
+	"500k": [
+		"Полмиллиона на счету! Кредитор в письмах уже не грозит, а почти кланяется.",
+		"Остался последний рывок: своя лавка у дороги да визит кредитора. Тут и решится — город или долина.",
+		"Наберёшь миллион — сам всё поймёшь. А пока не сбавляй: квас ждать не любит.",
+	],
+	"1m": [
+		"Миллион закрыт. Кредитор уехал, долг остался в бумагах, а ты — здесь.",
+		"Теперь выбирай: город или долина. Оба пути твои, я тебе не судья.",
+	],
+}
+
+## Короткий отклик на шаге pay_debt, когда акт II–V уже закрыт.
+const ACT_DEBT_LINES := {
+	"act2_done": [
+		"Лесопилка и усадьба — Акт II позади, двор стоит на досках твоего труда.",
+		"Дальше холод и купцы: зима на перевале не спросит, готов ли ты.",
+	],
+	"act3_done": [
+		"Зиму пережил, купца не испугался — Акт III закрыт.",
+		"Впереди ярмарка: там судьи и люди, покажи, что умеешь.",
+	],
+	"act4_done": [
+		"Ярмарка позади, золотой знак на бутылке — Акт IV за тобой.",
+		"Остался последний шаг: долг до конца, лавка у дороги и кредитор на пороге.",
+	],
+	"act5_done": [
+		"Миллион закрыт, кредитор уехал — Акт V позади.",
+		"Теперь твой черёд: город или долина. Дверь не закрывай.",
+	],
+}
+
+## Завал на лесопилке расчищен, а Акт II ещё не закрыт — Степан это заметил.
+const SAWMILL_CLEARED_LINES: Array[String] = [
+	"Слышал, завал на лесопилке разобрал? Теперь там доски пойдут — одна к одной.",
+	"Доски — это ящики, навесы и новый сарай. Хозяйство с них и растёт, а Акт II ещё не закрыт — не бросай на полдороге.",
+]
+const FLAG_SAWMILL_GREETED := "stepan_sawmill_greeted"
+
 const DEBT_CLEARED_LINES: Array[String] = [
 	"Слышал, долг закрыт. Не поздравляю — тут не с чем поздравлять, просто работа сделана.",
 	"Теперь решай сам: остаться в долине или вернуться в город. Оба пути — твои.",
@@ -204,6 +264,11 @@ func interact(player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(Story.FLAG_CONTRACTS_LESSON, false)):
 		WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
 		lines = CONTRACTS_LINES.duplicate()
+	elif bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)) \
+			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)) \
+			and not bool(WorldState.quest_flags.get(FLAG_SAWMILL_GREETED, false)):
+		WorldState.quest_flags[FLAG_SAWMILL_GREETED] = true
+		lines = SAWMILL_CLEARED_LINES.duplicate()
 	elif _pending_act_flag() != "":
 		var act_flag := _pending_act_flag()
 		WorldState.quest_flags[act_flag + ACT_GREETED_SUFFIX] = true
@@ -271,12 +336,35 @@ func _goal_lines() -> Array:
 			return FIRST_MACHINE_LINES.duplicate()
 		"automate":
 			return AUTOMATE_LINES.duplicate()
-		"pay_debt", "ending_choice":
+		"pay_debt":
+			return _pay_debt_lines()
+		"ending_choice":
 			return PAY_DEBT_LINES.duplicate()
 		"freeplay":
 			return FREEPLAY_LINES.duplicate()
 		_:
 			return CALM_LINES.duplicate()
+
+
+## Реплика на шаге pay_debt: сначала короткий отклик по закрытому акту (II–V),
+## иначе — по фактически выплаченной сумме (пороги Story.DEBT_STAGES).
+func _pay_debt_lines() -> Array:
+	for act_flag in ["act5_done", "act4_done", "act3_done", "act2_done"]:
+		if bool(WorldState.quest_flags.get(act_flag, false)):
+			return (ACT_DEBT_LINES[act_flag] as Array).duplicate()
+	var paid := WorldState.debt_paid()
+	var key := "under_10k"
+	if paid >= 1_000_000:
+		key = "1m"
+	elif paid >= 500_000:
+		key = "500k"
+	elif paid >= 250_000:
+		key = "250k"
+	elif paid >= 50_000:
+		key = "50k"
+	elif paid >= 10_000:
+		key = "10k"
+	return (PAY_DEBT_STAGE_LINES[key] as Array).duplicate()
 
 
 # ---------------------------------------------------------------------------

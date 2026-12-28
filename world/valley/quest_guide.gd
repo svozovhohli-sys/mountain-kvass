@@ -56,7 +56,7 @@ const WORKBENCH_HEIGHT := 3.8
 const SHOP_POSITION := Vector3(55.0, 0.0, 54.5)
 const SHOP_HEIGHT := 2.6
 ## Жители из ValleyBuilder (BABA_NINA_POSITION / MASTER_IGNAT_POSITION).
-const NINA_POSITION := Vector3(-6.2, 0.0, 5.2)
+const NINA_POSITION := Vector3(-5.5, 0.0, 18.0)
 const NINA_HEIGHT := 2.0
 const IGNAT_POSITION := Vector3(16.0, 0.0, 14.2)
 const IGNAT_HEIGHT := 2.1
