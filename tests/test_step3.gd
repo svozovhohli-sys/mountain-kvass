@@ -624,12 +624,16 @@ func _test_cycle() -> void:
 
 	# --- Штамп на партию --------------------------------------------------
 	# Штампуются только реально готовые бутылки: без них стол не клеит этикетки.
+	# Готовая тара считается и с земли (PhysProp): во дворе лежит декоративная
+	# бутылка STARTER_PROPS — она настоящая и в REACH стола этикеток, так что
+	# до новой партии стол честно видит ровно её.
 	var label_station := _node("Stations/LabelStation")
-	_check_eq(int(label_station.call("ready_bottle_count")), 0, "до новой партии готовых бутылок нет")
+	_check_eq(int(label_station.call("ready_bottle_count")), yard_bottle,
+		"до новой партии готовых бутылок — только декоративная во дворе")
 	_check(_stock_truck("bottle_kvass_classic", 3), "три готовые бутылки погружены в пикап")
 	_park_truck_at(label_station)
-	_check_eq(int(label_station.call("ready_bottle_count")), 3,
-		"штамп видит 3 готовые бутылки в кузове пикапа")
+	_check_eq(int(label_station.call("ready_bottle_count")), yard_bottle + 3,
+		"штамп видит 3 бутылки в кузове пикапа (+декоративная на земле)")
 	_check(String(label_station.call("get_alt_prompt", _player)).contains("Штамп"),
 		"после крафта у стола этикеток есть [R] Штамп")
 	label_station.call("alt_interact", _player)
@@ -639,7 +643,7 @@ func _test_cycle() -> void:
 			"штамп наклеил этикетку на бутылку %d" % index)
 	_check(label_station.get_node_or_null("StampedBottles") == null,
 		"штамп не подменяет физичные бутылки фейковыми")
-	_check_eq(int(label_station.call("ready_bottle_count")), 3,
+	_check_eq(_truck_count("bottle_kvass_classic"), 3,
 		"штамп не тратит бутылки из кузова")
 
 	# --- Лавка: уксус, покупка, долг --------------------------------------
@@ -680,10 +684,12 @@ func _test_cycle() -> void:
 
 	# --- Автомат розлива: без мини-игры -----------------------------------
 	_park_cart_at(bottling)
-	_check(_stock_cart("fermented_kvass", 1), "квас для автомата розлива — в кузове")
-	_check(_stock_cart("empty_bottle", 1), "пустая тара для автомата — в кузове")
+	# Партию выбирает сам станок (последний сорт + всё, что он видит рядом,
+	# включая физичные пропы на земле), поэтому в кузов кладём именно её.
 	var batch_id := String(bottling.call("batch_item"))
 	var product_id := String(bottling.call("product_for", batch_id))
+	_check(_stock_cart(batch_id, 1), "квас для автомата розлива — в кузове")
+	_check(_stock_cart("empty_bottle", 1), "пустая тара для автомата — в кузове")
 	var product_before := _cart_count(product_id)
 	var empties_before := _cart_count("empty_bottle")
 	var batch_before := _cart_count(batch_id)
@@ -699,6 +705,25 @@ func _test_cycle() -> void:
 	_check(not _has_open_minigame(), "автомат розлива работает без мини-игры")
 	_check_eq(String(_world.batch_quality.get("bottle", "")), "ok",
 		"автомат пишет ровный налив (bottle = ok)")
+
+	# --- Печь: пустые руки + 2 зерна на земле -> сухари (софтлок-фикс) ------
+	# Игрок принёс к печи только то, что влезло в руки, остальное лежит
+	# PhysProp на земле. Печь должна видеть оба зерна и жарить без тачки.
+	_park_cart_at(oven)
+	if bool(_carry.call("is_carrying")):
+		_carry.call("drop_carry")
+	# Остатки зерна у печи (стартовый набор Степана) убираем, чтобы счёт был точным.
+	ItemAccessScript.consume_near(self, oven.global_position, "rye_grain", 999)
+	_spawn_ground_prop("rye_grain", oven.global_position + Vector3(-2.4, 0.3, 3.2))
+	_spawn_ground_prop("rye_grain", oven.global_position + Vector3(-1.8, 0.3, 3.6))
+	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_grain"), 2,
+		"печь видит 2 зерна на земле при пустых руках")
+	var ground_rusks_before := _cart_count("rye_rusks")
+	_check(bool(oven.call("roast", "medium")), "обжарка 2 зерна с земли -> сухари")
+	_check(_cart_count("rye_rusks") > ground_rusks_before,
+		"сухари из земляного зерна легли в кузов")
+	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_grain"), 0,
+		"зерно с земли списано")
 
 	# --- Хвосты -----------------------------------------------------------
 	var alt_before := int(_world.time_of_day > 0.0)
@@ -889,6 +914,15 @@ func _give_hands(item_id: String) -> bool:
 		body.global_position = _player.global_position + Vector3(0.0, 0.6, 0.0)
 	prop.call("interact", _player)
 	return _hand() == item_id
+
+
+## Положить физический предмет на землю в точку (не подбирая в руки).
+func _spawn_ground_prop(item_id: String, at: Vector3) -> Node:
+	var prop: Node = PhysPropScript.new()
+	prop.set("item_id", item_id)
+	_valley.add_child(prop)
+	(prop as Node3D).global_position = at
+	return prop
 
 
 ## Пополнить кузов тачки физическими предметами (руки -> тачка).

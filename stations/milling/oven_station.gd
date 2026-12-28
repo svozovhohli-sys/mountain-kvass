@@ -80,13 +80,13 @@ func _flue_mesh(height: float) -> Mesh:
 
 func get_prompt(_player: Node) -> String:
 	if not has_input(GRAIN, GRAIN_COST):
-		return "[E] Нужно %d меры зерна" % GRAIN_COST
+		return "[E] Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST
 	return super.get_prompt(_player)
 
 
 func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_input(GRAIN, GRAIN_COST):
-		EventBus.notification.emit("Нужно %d меры зерна" % GRAIN_COST)
+		EventBus.notification.emit("Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST)
 		return null
 	return BakingScript.new()
 
@@ -106,7 +106,7 @@ func _apply_minigame_result(result: Dictionary) -> void:
 ## Публичная логика (её же дёргает test_step3, минуя UI).
 func roast(roast_mode: String) -> bool:
 	if not consume_item(GRAIN, GRAIN_COST):
-		EventBus.notification.emit("Нужно %d меры зерна" % GRAIN_COST)
+		EventBus.notification.emit("Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST)
 		return false
 	var mode := roast_mode if ROAST_NAMES.has(roast_mode) else "medium"
 	WorldState.batch_quality["roast"] = mode

@@ -143,7 +143,7 @@ release(station_id, requester_id)   # по завершении мини-игр�
 
 Файл: `res://core/item_access.gd` (`class_name ItemAccess extends RefCounted`, все методы статические — чистая функция над деревом сцены, а не узел).
 
-- Единая цепочка **руки → тачка → кузов пикапа → `PhysProp`**: `count_near()`, `consume_near()`, `give_near()`.
+- Единая цепочка **руки → тачка → кузов пикапа → ближайший `PhysProp` в радиусе `REACH`**: `count_near()`, `consume_near()`, `give_near()`.
 - `consume_near()` списывает в порядке руки → `handcart` → `pickup_truck`; `give_near()` выдаёт в пустые руки (если игрок рядом), иначе в незаполненную тачку, иначе роняет `PhysProp` у точки действия.
 - Радиус `REACH = 8 м`; несобранная тачка и пикап без ключей хранилищем не считаются.
 - Кузов транспорта читается duck typing'ом (`count_of` / `add_item` / `take_item` / `items` + `_refresh_cargo()`), чтобы `ItemAccess` не тянул `preload` транспорта и не создавал циклов.

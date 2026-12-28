@@ -1,6 +1,7 @@
 class_name ItemAccess
 extends RefCounted
-## Единый физический слой доступа к предметам: руки игрока → тачка → кузов пикапа.
+## Единый физический слой доступа к предметам: руки игрока → тачка → кузов
+## пикапа → предметы на земле (PhysProp).
 ##
 ## Инвентаря-словаря в этой цепочке нет: предмет существует либо в руках
 ## (CarryComponent), либо в кузове тачки/пикапа, либо физическим телом
@@ -19,6 +20,8 @@ const REACH := 8.0
 const PLAYER_GROUP := "player"
 const HANDCART_GROUP := "handcart"
 const TRUCK_GROUP := "pickup_truck"
+## Группа физических предметов на земле (см. PhysProp._ready).
+const PROP_GROUP := "phys_prop"
 
 ## Физическое тело «выпавшего» предмета. Скрипт грузим лениво, а не через
 ## preload: PhysProp ссылается на автолоады, а при `--script`-прогонах
@@ -100,13 +103,15 @@ static func nearest_truck(tree: SceneTree, origin: Vector3, max_dist: float = RE
 # Учёт и списание
 # ---------------------------------------------------------------------------
 
-## Сколько item_id лежит в руках + в ближайшей тачке + в ближайшем кузове.
+## Сколько item_id лежит в руках + на земле рядом (PhysProp) + в ближайшей
+## тачке + в ближайшем кузове.
 static func count_near(tree: SceneTree, origin: Vector3, item_id: String, max_dist: float = REACH) -> int:
 	if item_id.is_empty():
 		return 0
 	var total := 0
 	if _hands_hold(get_carry(tree), item_id):
 		total += 1
+	total += _nearby_props(tree, origin, max_dist, item_id).size()
 	var cart := nearest_handcart(tree, origin, max_dist)
 	if cart != null:
 		total += _store_count(cart, item_id)
@@ -116,8 +121,11 @@ static func count_near(tree: SceneTree, origin: Vector3, item_id: String, max_di
 	return total
 
 
-## Списать до qty штук в порядке руки → тачка → кузов. Возвращает, сколько
-## реально списано: не хватает предмета — остаток остаётся в мире как был.
+## Списать до qty штук в порядке руки → тачка → кузов пикапа → проп на земле
+## (ближайший). Сначала тратится то, что игрок несёт/привёз, и только потом —
+## что валяется под ногами: так печь не съедает зерно с земли, пока в тачке
+## лежит своё. Возвращает, сколько реально списано: не хватает предмета —
+## остаток остаётся в мире как был.
 static func consume_near(tree: SceneTree, origin: Vector3, item_id: String, qty: int = 1, max_dist: float = REACH) -> int:
 	if qty <= 0 or item_id.is_empty():
 		return 0
@@ -138,6 +146,15 @@ static func consume_near(tree: SceneTree, origin: Vector3, item_id: String, qty:
 
 	var truck := nearest_truck(tree, origin, max_dist)
 	while left > 0 and truck != null and _store_take(truck, item_id):
+		left -= 1
+
+	# Земля — последней: не хватило в руках/тачке/кузове, добираем с земли.
+	# Проп уходит целиком и без выдачи в руки: _collect() помечает его подобранным,
+	# гасит коллайдеры и отложенно удаляет узел.
+	for prop in _nearby_props(tree, origin, max_dist, item_id):
+		if left <= 0:
+			break
+		_remove_prop(prop)
 		left -= 1
 
 	return qty - left
@@ -180,9 +197,10 @@ static func give_near(tree: SceneTree, origin: Vector3, item_id: String, qty: in
 # ---------------------------------------------------------------------------
 
 ## Короткий список источников в радиусе REACH вокруг игрока — для подсказок UI
-## и логов: "Только руки", "Руки + Тачка", "Руки + Тачка + Пикап".
-## Правила те же, что у count_near: руки — если есть CarryComponent, транспорт —
-## если собран/с ключами и ближе REACH. Пропы намеренно не перечисляем.
+## и логов: "Только руки", "Руки + Рядом", "Руки + Тачка + Пикап".
+## Правила те же, что у count_near: руки — если есть CarryComponent, «Рядом» —
+## если в радиусе лежит хоть один PhysProp, транспорт — если собран/с ключами
+## и ближе REACH.
 static func describe_sources_near(player: Node3D) -> String:
 	if player == null or not player.is_inside_tree():
 		return "Нет доступа"
@@ -191,6 +209,8 @@ static func describe_sources_near(player: Node3D) -> String:
 	var parts := PackedStringArray()
 	if get_carry(tree) != null:
 		parts.append("Руки")
+	if not _nearby_props(tree, origin, REACH).is_empty():
+		parts.append("Рядом")
 	if nearest_handcart(tree, origin) != null:
 		parts.append("Тачка")
 	if nearest_truck(tree, origin) != null:
@@ -275,6 +295,33 @@ static func _refresh_store(store: Node) -> void:
 # ---------------------------------------------------------------------------
 # Физический проп в мире
 # ---------------------------------------------------------------------------
+
+## Пропы item_id (пусто — любые) в радиусе radius от origin, от ближайшего к
+## дальнему. Только реально лежащие: подобранные (_collected) и удаляемые тела
+## не считаем — иначе счёт разошёлся бы с тем, что видит игрок.
+static func _nearby_props(tree: SceneTree, origin: Vector3, radius: float, item_id: String = "") -> Array:
+	var props: Array = []
+	for node in _group_nodes(tree, PROP_GROUP):
+		if node.is_queued_for_deletion() or bool(node.get("_collected")):
+			continue
+		if not item_id.is_empty() and String(node.get("item_id")) != item_id:
+			continue
+		var distance := _distance(node, origin)
+		if distance < 0.0 or distance > radius:
+			continue
+		props.append(node)
+	props.sort_custom(func(a: Node, b: Node) -> bool:
+		return _distance(a, origin) < _distance(b, origin))
+	return props
+
+
+## Убрать проп с земли, не выдавая его в руки: штатный _collect() PhysProp.
+static func _remove_prop(prop: Node) -> void:
+	if prop.has_method("_collect"):
+		prop.call("_collect")
+	else:
+		prop.queue_free()
+
 
 ## Скрипт PhysProp: ленивый load с кэшем (см. PHYS_PROP_PATH).
 static func _get_phys_prop_script() -> Script:
