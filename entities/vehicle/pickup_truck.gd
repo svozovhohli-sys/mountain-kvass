@@ -92,9 +92,10 @@ const WHEEL_LOCAL: Array[Vector3] = [
 const TIRE_SCALE := Vector3(WHEEL_RADIUS * 2.0, WHEEL_WIDTH, WHEEL_RADIUS * 2.0)
 const HUB_SCALE := Vector3(0.50, WHEEL_WIDTH + 0.04, 0.50)
 const WHEEL_STATIC_COUNT := 12
-## Крылья — дуга из коробок вокруг колеса.
+## Крылья — плавная дуга из коробок вокруг колеса (11 сегментов, шаг 14°).
 const FENDER_RADIUS := 0.55
-const FENDER_ANGLES: Array[float] = [25.0, 57.5, 90.0, 122.5, 155.0]
+const FENDER_ANGLES: Array[float] = [20.0, 34.0, 48.0, 62.0, 76.0, 90.0,
+	104.0, 118.0, 132.0, 146.0, 160.0]
 
 # --- Коллизия ---
 ## Корпус (рама, капот, двери, борта) и кабина — под размеры модели.
@@ -1219,12 +1220,29 @@ func _build_body() -> void:
 		[Vector3(0.0, 0.52, 0.0), Vector3(1.20, 0.18, 4.04), BODY_DARK],
 		[Vector3(0.0, 0.57, -2.13), Vector3(1.92, 0.17, 0.14), METAL],
 		[Vector3(0.0, 0.57, 2.13), Vector3(1.92, 0.15, 0.13), METAL],
+		# Клыки-ограничители на бамперах.
+		[Vector3(-0.46, 0.65, -2.15), Vector3(0.075, 0.19, 0.075), METAL],
+		[Vector3(0.46, 0.65, -2.15), Vector3(0.075, 0.19, 0.075), METAL],
+		[Vector3(-0.46, 0.64, 2.145), Vector3(0.07, 0.17, 0.07), METAL],
+		[Vector3(0.46, 0.64, 2.145), Vector3(0.07, 0.17, 0.07), METAL],
 		[Vector3(-0.95, 0.53, -0.25), Vector3(0.18, 0.06, 1.40), BODY_DARK],
 		[Vector3(0.95, 0.53, -0.25), Vector3(0.18, 0.06, 1.40), BODY_DARK],
+		# Рифлёные накладки и кронштейны подножек.
+		[Vector3(-0.985, 0.566, -0.25), Vector3(0.10, 0.012, 0.86), METAL],
+		[Vector3(0.985, 0.566, -0.25), Vector3(0.10, 0.012, 0.86), METAL],
+		[Vector3(-0.94, 0.49, -0.78), Vector3(0.15, 0.05, 0.07), BODY_DARK],
+		[Vector3(0.94, 0.49, -0.78), Vector3(0.15, 0.05, 0.07), BODY_DARK],
+		[Vector3(-0.94, 0.49, 0.28), Vector3(0.15, 0.05, 0.07), BODY_DARK],
+		[Vector3(0.94, 0.49, 0.28), Vector3(0.15, 0.05, 0.07), BODY_DARK],
 		# --- капот: узкий, между колёсами ---
 		[Vector3(0.0, 0.88, -1.52), Vector3(1.36, 0.44, 1.02), BODY],
 		[Vector3(0.0, 1.13, -1.48), Vector3(1.22, 0.08, 0.94), BODY_LIGHT],
 		[Vector3(0.0, 1.11, -1.97), Vector3(1.28, 0.08, 0.18), BODY_LIGHT, Vector3(-22, 0, 0)],
+		# Хромированная полоса по центру капота и молдинг передка.
+		[Vector3(0.0, 1.176, -1.47), Vector3(0.04, 0.014, 0.90), METAL],
+		[Vector3(0.0, 1.085, -2.045), Vector3(0.94, 0.03, 0.035), METAL],
+		# Антенна на переднем крыле.
+		[Vector3(0.80, 1.50, -1.16), Vector3(0.014, 0.58, 0.014), METAL, Vector3(-8, 0, 6)],
 		# --- кабина полая: пол, двери, щиток, задняя стенка, пояс по кругу ---
 		[Vector3(0.0, 0.74, -0.40), Vector3(1.66, 0.24, 1.17), BODY_DARK],
 		[Vector3(-0.86, 0.92, -0.40), Vector3(0.08, 0.64, 1.24), BODY],
@@ -1235,10 +1253,18 @@ func _build_body() -> void:
 		[Vector3(0.87, 1.24, -0.40), Vector3(0.10, 0.06, 1.28), BODY_LIGHT],
 		[Vector3(0.0, 1.24, -1.015), Vector3(1.64, 0.06, 0.05), BODY_LIGHT],
 		[Vector3(0.0, 1.24, 0.215), Vector3(1.64, 0.06, 0.05), BODY_LIGHT],
+		# Хромированные молдинги по поясу дверей.
+		[Vector3(-0.925, 1.245, -0.40), Vector3(0.012, 0.022, 1.26), METAL],
+		[Vector3(0.925, 1.245, -0.40), Vector3(0.012, 0.022, 1.26), METAL],
 		# --- скруглённая крыша ---
 		[Vector3(0.0, 1.79, -0.36), Vector3(1.74, 0.10, 1.15), BODY],
 		[Vector3(0.0, 1.87, -0.37), Vector3(1.56, 0.08, 0.96), CREAM],
 		[Vector3(0.0, 1.91, -0.37), Vector3(1.20, 0.04, 0.70), CREAM],
+		# Водостоки и хромовые рейки на крыше.
+		[Vector3(-0.875, 1.775, -0.36), Vector3(0.022, 0.022, 1.10), METAL_DARK],
+		[Vector3(0.875, 1.775, -0.36), Vector3(0.022, 0.022, 1.10), METAL_DARK],
+		[Vector3(-0.70, 1.892, -0.37), Vector3(0.028, 0.014, 0.82), METAL],
+		[Vector3(0.70, 1.892, -0.37), Vector3(0.028, 0.014, 0.82), METAL],
 		# --- стойки (от пояса до крыши) и задняя стенка ---
 		[Vector3(-0.83, 1.508, -0.938), Vector3(0.09, 0.51, 0.09), BODY, Vector3(13, 0, 0)],
 		[Vector3(0.83, 1.508, -0.938), Vector3(0.09, 0.51, 0.09), BODY, Vector3(13, 0, 0)],
@@ -1252,11 +1278,19 @@ func _build_body() -> void:
 		[Vector3(0.905, 0.95, 0.06), Vector3(0.012, 0.56, 0.02), BODY_DARK],
 		[Vector3(-0.92, 1.10, -0.12), Vector3(0.03, 0.05, 0.18), METAL],
 		[Vector3(0.92, 1.10, -0.12), Vector3(0.03, 0.05, 0.18), METAL],
-		# --- решётка радиатора ---
-		[Vector3(0.0, 0.86, -2.04), Vector3(0.74, 0.34, 0.04), METAL_DARK],
-		[Vector3(0.0, 0.76, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
-		[Vector3(0.0, 0.86, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
-		[Vector3(0.0, 0.96, -2.07), Vector3(0.68, 0.035, 0.03), METAL],
+		# --- решётка радиатора: рамка, 5 ламелей и 2 вертикальных ребра ---
+		[Vector3(0.0, 0.86, -2.04), Vector3(0.78, 0.38, 0.04), METAL_DARK],
+		[Vector3(0.0, 0.68, -2.055), Vector3(0.84, 0.03, 0.055), METAL],
+		[Vector3(0.0, 1.04, -2.055), Vector3(0.84, 0.03, 0.055), METAL],
+		[Vector3(-0.41, 0.86, -2.055), Vector3(0.03, 0.34, 0.055), METAL],
+		[Vector3(0.41, 0.86, -2.055), Vector3(0.03, 0.34, 0.055), METAL],
+		[Vector3(0.0, 0.735, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
+		[Vector3(0.0, 0.798, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
+		[Vector3(0.0, 0.861, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
+		[Vector3(0.0, 0.924, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
+		[Vector3(0.0, 0.987, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
+		[Vector3(-0.17, 0.86, -2.065), Vector3(0.035, 0.31, 0.035), METAL_DARK],
+		[Vector3(0.17, 0.86, -2.065), Vector3(0.035, 0.31, 0.035), METAL_DARK],
 		# --- задние фонари и номер ---
 		[Vector3(-0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
 		[Vector3(0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
@@ -1282,6 +1316,16 @@ func _build_body() -> void:
 		[Vector3(0.91, 1.20, 0.34), Vector3(0.11, 0.42, 0.11), METAL_DARK],
 		[Vector3(-0.91, 1.20, 2.09), Vector3(0.11, 0.42, 0.11), METAL_DARK],
 		[Vector3(0.91, 1.20, 2.09), Vector3(0.11, 0.42, 0.11), METAL_DARK],
+		# Деревянные накладки на верхние кромки бортов и крюки для верёвки.
+		[Vector3(-0.91, 1.405, 1.21), Vector3(0.115, 0.035, 1.86), WOOD_DARK],
+		[Vector3(0.91, 1.405, 1.21), Vector3(0.115, 0.035, 1.86), WOOD_DARK],
+		[Vector3(0.0, 1.41, 0.32), Vector3(1.82, 0.035, 0.08), WOOD_DARK],
+		[Vector3(-0.957, 1.26, 0.55), Vector3(0.022, 0.025, 0.09), METAL],
+		[Vector3(-0.957, 1.26, 1.21), Vector3(0.022, 0.025, 0.09), METAL],
+		[Vector3(-0.957, 1.26, 1.87), Vector3(0.022, 0.025, 0.09), METAL],
+		[Vector3(0.957, 1.26, 0.55), Vector3(0.022, 0.025, 0.09), METAL],
+		[Vector3(0.957, 1.26, 1.21), Vector3(0.022, 0.025, 0.09), METAL],
+		[Vector3(0.957, 1.26, 1.87), Vector3(0.022, 0.025, 0.09), METAL],
 		# --- откидной задний борт с петлями ---
 		[Vector3(0.0, 1.19, 2.10), Vector3(1.76, 0.36, 0.06), WOOD_LIGHT],
 		[Vector3(0.0, 1.39, 2.10), Vector3(1.80, 0.05, 0.09), WOOD_DARK],
@@ -1356,7 +1400,7 @@ func _build_cabin_rounds() -> void:
 	cylinder.top_radius = 0.5
 	cylinder.bottom_radius = 0.5
 	cylinder.height = 1.0
-	cylinder.radial_segments = 10
+	cylinder.radial_segments = GraphicsSettings.seg(14)
 	cylinder.rings = 1
 	var across := Vector3(0, 0, 90)
 	var parts: Array = []
@@ -1377,7 +1421,7 @@ func _build_wheels() -> void:
 	cylinder.top_radius = 0.5
 	cylinder.bottom_radius = 0.5
 	cylinder.height = 1.0
-	cylinder.radial_segments = 24
+	cylinder.radial_segments = GraphicsSettings.seg(32)
 	cylinder.rings = 1
 	_wheels_mm.mesh = cylinder
 	_wheels_mm.instance_count = WHEEL_STATIC_COUNT
@@ -1421,8 +1465,8 @@ func _build_spokes() -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
 	_spokes_mm.mesh = box
-	_spokes_mm.instance_count = 8
-	for index in 8:
+	_spokes_mm.instance_count = 12
+	for index in 12:
 		_spokes_mm.set_instance_color(index, HUB)
 
 	var instance := MultiMeshInstance3D.new()
@@ -1438,8 +1482,8 @@ func _build_steering_wheel() -> void:
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.135
 	torus.outer_radius = 0.17
-	torus.rings = 16
-	torus.ring_segments = 8
+	torus.rings = GraphicsSettings.seg(24)
+	torus.ring_segments = GraphicsSettings.seg(10)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.20, 0.16, 0.14)
 	material.roughness = 0.7
@@ -1481,14 +1525,15 @@ func _update_wheels() -> void:
 			continue
 		var turn := Basis(Vector3.UP, steer)
 		var side := -1.0 if pos.x < 0.0 else 1.0
-		# Спицы — на внешней стороне диска, чуть поверх шины.
+		# Спицы — на внешней стороне диска, чуть поверх шины: три перекладины
+		# (звезда на шесть лучей), чтобы вращение колеса читалось отчётливее.
 		var face := pos + turn * Vector3(side * 0.17, 0.0, 0.0)
-		var spoke_a := turn * Basis(Vector3.RIGHT, _spin) \
-				* Basis.from_scale(Vector3(0.045, 0.62, 0.060))
-		var spoke_b := turn * Basis(Vector3.RIGHT, _spin + PI * 0.5) \
-				* Basis.from_scale(Vector3(0.045, 0.62, 0.060))
-		_spokes_mm.set_instance_transform(index * 2, Transform3D(spoke_a, face))
-		_spokes_mm.set_instance_transform(index * 2 + 1, Transform3D(spoke_b, face))
+		for spoke_index in 3:
+			var spoke_angle := _spin + float(spoke_index) * PI / 3.0
+			var spoke_basis := turn * Basis(Vector3.RIGHT, spoke_angle) \
+					* Basis.from_scale(Vector3(0.038, 0.60, 0.050))
+			_spokes_mm.set_instance_transform(index * 3 + spoke_index,
+				Transform3D(spoke_basis, face))
 
 
 ## Ось цилиндра — Y; Rz(90°) кладёт её вдоль X (ось колеса), затем поворот
