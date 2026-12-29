@@ -126,9 +126,12 @@ const TERRAIN_FLAT_CENTER := Vector4(-18.0, -17.5, 30.0, 23.0)
 ## Полоса дороги: полотно, обочины, лавка, остановка и порталы тоннелей.
 const TERRAIN_FLAT_ROAD := Vector4(-86.0, 52.0, 86.0, 69.0)
 ## Коридор дороги к городу за восточным порталом (x 70..121, z = 59 ± 9):
-## рельеф срезан до высоты полотна 0.008, иначе холм (до ~2.4 м) прятал
+## рельеф срезан до нуля, как в долине, иначе холм (до ~2.4 м) прятал
 ## дорогу и пикап. Снаружи за CITY_ROAD_CUT_FADE переходит в холмы.
+## Полотно остаётся на ROAD_SURFACE_Y (8 мм над рельефом): если цель среза
+## равна высоте полотна, две копланарные плоскости мерцают (z-fighting).
 const ROAD_SURFACE_Y := 0.008
+const CITY_ROAD_TERRAIN_Y := 0.0
 const CITY_ROAD_CUT := Vector4(70.0, 50.0, 121.0, 68.0)
 const CITY_ROAD_CUT_FADE := 4.0
 ## Тропинки тоже плоские: полоса вдоль оси тропы — полотно плюс запас.
@@ -1293,7 +1296,7 @@ func terrain_height(x: float, z: float) -> float:
 	var height := _hill_height(x, z) * flat + _stream_carve(x, z) + _path_sink(x, z)
 	var cut := 1.0 - smoothstep(0.0, CITY_ROAD_CUT_FADE,
 		_rect_distance(x, z, CITY_ROAD_CUT))
-	return lerpf(height, ROAD_SURFACE_Y, cut)
+	return lerpf(height, CITY_ROAD_TERRAIN_Y, cut)
 
 
 ## Просадка земли под тропинками: плато глубиной TERRAIN_PATH_DEPTH на ширине

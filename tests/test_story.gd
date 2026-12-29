@@ -170,15 +170,20 @@ func _test_city_gate() -> void:
 	_world.reset_new_game()
 
 
-## Дорога к городу: рельеф в коридоре за восточным порталом срезан до полотна
-## (0.008), иначе холм прятал дорогу и пикап ехал бы по его старой высоте.
+## Дорога к городу: рельеф в коридоре за восточным порталом срезан до нуля,
+## полотно остаётся на 0.008 — иначе рельеф и полотно копланарны и мерцают.
 func _test_city_road_corridor() -> void:
 	print("\n[Дорога к городу]")
-	var builder: Node = load("res://world/valley/valley_builder.gd").new()
+	var builder_script: GDScript = load("res://world/valley/valley_builder.gd")
+	var deck := float(builder_script.ROAD_SURFACE_Y)
+	_check(is_equal_approx(deck, 0.008), "полотно дороги на 0.008")
+	var builder: Node = builder_script.new()
 	for x in [75.0, 90.0, 105.0, 118.0]:
 		var h := float(builder.call("terrain_height", x, 59.0))
-		_check(absf(h - 0.008) <= 0.05,
-			"коридор дороги x=%.0f: h=%.3f ≈ 0.008" % [x, h])
+		_check(absf(h - 0.0) <= 0.05,
+			"коридор дороги x=%.0f: рельеф h=%.3f ≈ 0.0" % [x, h])
+		_check(deck - h >= 0.005,
+			"коридор дороги x=%.0f: полотно %.3f выше рельефа %.3f не меньше чем на 0.005" % [x, deck, h])
 	builder.free()
 
 
