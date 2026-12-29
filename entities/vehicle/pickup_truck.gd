@@ -1290,7 +1290,9 @@ func _build_body() -> void:
 		[Vector3(0.0, 0.987, -2.075), Vector3(0.74, 0.030, 0.03), METAL],
 		[Vector3(-0.17, 0.86, -2.065), Vector3(0.035, 0.31, 0.035), METAL_DARK],
 		[Vector3(0.17, 0.86, -2.065), Vector3(0.035, 0.31, 0.035), METAL_DARK],
-		# --- задние фонари и номер ---
+		# --- задняя панель под бортом, фонари и номер ---
+		[Vector3(0.0, 0.79, 2.085), Vector3(1.68, 0.30, 0.07), BODY_DARK],
+		[Vector3(0.0, 0.93, 2.10), Vector3(1.74, 0.03, 0.08), METAL_DARK],
 		[Vector3(-0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
 		[Vector3(0.66, 0.78, 2.13), Vector3(0.18, 0.12, 0.06), TAIL],
 		[Vector3(0.0, 0.76, 2.13), Vector3(0.38, 0.15, 0.03), CREAM],
@@ -1411,7 +1413,8 @@ func _build_wheels() -> void:
 	_wheels_mm.instance_count = WHEEL_STATIC_COUNT
 	for index in 4:
 		_wheels_mm.set_instance_color(index, TIRE)
-		_wheels_mm.set_instance_color(index + 4, HUB)
+		# Диск темнее хрома спиц, чтобы звезда читалась на его фоне.
+		_wheels_mm.set_instance_color(index + 4, METAL_DARK)
 
 	var headlights: Array[Vector3] = [
 		Vector3(-0.52, 0.92, -2.05), Vector3(0.52, 0.92, -2.05),
@@ -1536,11 +1539,11 @@ func _make_revolved_puck(sides: int) -> ArrayMesh:
 		var t1 := Vector3(cos(a1) * profile[profile.size() - 1].x,
 			profile[profile.size() - 1].y, sin(a1) * profile[profile.size() - 1].x)
 		st.add_vertex(bottom_center)
-		st.add_vertex(b0)
 		st.add_vertex(b1)
+		st.add_vertex(b0)
 		st.add_vertex(top_center)
-		st.add_vertex(t1)
 		st.add_vertex(t0)
+		st.add_vertex(t1)
 	st.index()
 	st.generate_normals()
 	return st.commit()
