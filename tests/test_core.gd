@@ -12,7 +12,7 @@ const EXPECTED_COUNTS := {
 	# +2 предмета (bottle_kvass_berry/herbal) и +2 рецепта настоев (Фаза 2.3).
 	# +1 предмет fertilizer (стартовый запас удобрения, Снимок 27).
 	# −1 предмет kvass_crate (переносной ящик вырезан из игры).
-	"items": 25,
+	"items": 26,
 	"recipes": 7,
 	"blueprints": 5,
 	"machines": 5,

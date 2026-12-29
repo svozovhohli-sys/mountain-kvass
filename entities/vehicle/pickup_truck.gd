@@ -146,6 +146,9 @@ const CAMERA_PIVOT := Vector3(0.0, 1.70, 0.0)
 ## Границы, за которые машина не выпускает игрока (поляна/дорога/двор долины).
 const DRIVE_MIN_X := -62.0
 const DRIVE_MAX_X := 62.0
+## После заправки канистрой (pickup_fueled) открывается дорога в город до x = 520.
+const CITY_DRIVE_MAX_X := 520.0
+const CANISTER_ID := "canister"
 const DRIVE_MIN_Z := -52.0
 const DRIVE_MAX_Z := 76.0
 
@@ -296,6 +299,36 @@ func is_driven() -> bool:
 func has_keys() -> bool:
 	return bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)) \
 			and bool(WorldState.quest_flags.get(Story.FLAG_TRUCK_UNLOCKED, false))
+
+
+## Пикап заправлен канистрой: дорога в город открыта (флаг живёт в сейве).
+func is_fueled() -> bool:
+	return bool(WorldState.quest_flags.get(Story.FLAG_PICKUP_FUELED, false))
+
+
+## Восточная граница езды: до заправки — долина, после — дорога до города.
+func drive_max_x() -> float:
+	return CITY_DRIVE_MAX_X if is_fueled() else DRIVE_MAX_X
+
+
+## Можно ли заправить [E]: игрок рядом, в руках канистра, машина ещё не заправлена.
+func _can_refuel(player: Node) -> bool:
+	if is_fueled() or not has_keys():
+		return false
+	var body := player as Node3D
+	if body == null or body.global_position.distance_to(global_position) > ENTER_RANGE:
+		return false
+	var carry := _carry_of(player)
+	return carry != null and String(carry.get("carried_item_id")) == CANISTER_ID
+
+
+## Одноразовая заправка: канистра уходит из рук, флаг pickup_fueled открывает город.
+func _refuel(player: Node) -> void:
+	var carry := _carry_of(player)
+	if carry != null:
+		carry.call("consume_carried")
+	WorldState.quest_flags[Story.FLAG_PICKUP_FUELED] = true
+	EventBus.notification.emit("Пикап заправлен — дорога в город открыта")
 
 
 ## Может ли этот игрок сесть: машина свободна, он стоит рядом, есть ключи и
@@ -458,7 +491,7 @@ func _move(yaw_step: float, delta: float) -> void:
 	var next := here + step
 
 	# Границы долины: мягко упираемся, а не телепортируемся.
-	var clamped_x := clampf(next.x, DRIVE_MIN_X, DRIVE_MAX_X)
+	var clamped_x := clampf(next.x, DRIVE_MIN_X, drive_max_x())
 	var clamped_z := clampf(next.z, DRIVE_MIN_Z, DRIVE_MAX_Z)
 	if not is_equal_approx(clamped_x, next.x) or not is_equal_approx(clamped_z, next.z):
 		_speed *= 0.4
@@ -962,6 +995,8 @@ func get_prompt(player: Node) -> String:
 		return ""
 	# Короткая строка без названия предмета: длинная подсказка с «Пустая бутылка»
 	# занимала пол-экрана. Подробности (что именно грузится) видно по счётчику.
+	if _can_refuel(player):
+		return "[E] Заправить пикап"
 	var held := ""
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
@@ -993,6 +1028,10 @@ func alt_interact(player: Node) -> void:
 
 
 func interact(player: Node) -> void:
+	# Канистра в руках у машины: [E] заправляет пикап (одноразово).
+	if _can_refuel(player):
+		_refuel(player)
+		return
 	# Ctrl+E — сборка ящика «Дюжина» (мини-игра, без расхода товара из кузова).
 	if Input.is_key_pressed(KEY_CTRL):
 		_open_packing()

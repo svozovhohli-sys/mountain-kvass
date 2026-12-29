@@ -56,6 +56,7 @@ func _init() -> void:
 	await _test_shop_counter()
 	await _test_driving()
 	await _test_remote_market()
+	_test_refuel()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
 	if _failures == 0:
@@ -422,6 +423,33 @@ func _test_remote_market() -> void:
 	_check_eq(String(far.get("error", "")), "too_far", "далеко от станции рынок не принимает груз")
 	_check_eq(int(_truck.call("cargo_total")), 3, "при отказе по дистанции груз остаётся в кузове")
 
+	_world.reset_new_game()
+
+
+func _test_refuel() -> void:
+	print("\n[Канистра и заправка пикапа]")
+	_world.reset_new_game()
+	_grant_keys()
+	_world.quest_flags.erase("canister_given")
+	_world.quest_flags.erase("pickup_fueled")
+	_check_eq(float(_truck.call("drive_max_x")), 62.0, "до заправки граница X = 62")
+	if _carry == null:
+		_check(false, "у игрока есть CarryComponent")
+		return
+	_player.global_position = (_truck as Node3D).global_position + Vector3(-2.5, 0.2, 0.0)
+	_truck.call("interact", _player)
+	_check(not bool(_world.quest_flags.get("pickup_fueled", false)),
+		"без канистры [E] пикап не заправляет")
+	_check(not String(_truck.call("get_prompt", _player)).contains("Заправить"),
+		"без канистры нет подсказки «заправить»")
+	_check(bool(_carry.call("pick_up", "canister")), "канистра взята в руки")
+	_check(String(_truck.call("get_prompt", _player)).contains("[E] Заправить"),
+		"с канистрой в руках подсказка предлагает заправить")
+	_truck.call("interact", _player)
+	_check(bool(_world.quest_flags.get("pickup_fueled", false)),
+		"[E] с канистрой ставит флаг pickup_fueled")
+	_check(not bool(_carry.call("is_carrying")), "канистра израсходована и убрана из рук")
+	_check_eq(float(_truck.call("drive_max_x")), 520.0, "после заправки граница X = 520")
 	_world.reset_new_game()
 
 

@@ -22,6 +22,10 @@ const STARTER_ITEMS := {
 ## физическими пропами веером перед собой. Группа-метка делает спавн
 ## идемпотентным — повторный разговор не дублирует предметы.
 const STARTER_PROP_GROUP := "stepan_starter_prop"
+## Канистра для пикапа: отдельная группа, чтобы не сбивать раскладку стартового набора.
+const CANISTER_PROP_GROUP := "stepan_canister_prop"
+const CANISTER_ITEM_ID := "canister"
+const CANISTER_SIDE_OFFSET := 1.25
 ## Веер: два ряда по дуге перед NPC, чтобы 24 предмета не лежали кучей.
 const STARTER_FAN_RADIUS := 1.22
 const STARTER_FAN_ROW_GAP := 0.55
@@ -227,6 +231,48 @@ func _ready() -> void:
 	super._ready()
 	_build_collision()
 	_build_body()
+	_sync_canister.call_deferred()
+
+
+func _physics_process(_delta: float) -> void:
+	# Флаг city_intro_done ставит кат-сцена (в т.ч. из Valley); ловим его появлением пропа.
+	_sync_canister()
+
+
+## Канистра от Степана: одна, после кат-сцены города. Флаг canister_given не даёт
+## ей появиться повторно; при загрузке уже сыгранной сцены срабатывает сразу.
+func _sync_canister() -> void:
+	if get_tree() == null:
+		return
+	if bool(WorldState.quest_flags.get(Story.FLAG_CANISTER_GIVEN, false)):
+		return
+	if not bool(WorldState.quest_flags.get(Story.FLAG_CITY_INTRO_DONE, false)):
+		return
+	if get_tree().get_first_node_in_group(CANISTER_PROP_GROUP) != null:
+		WorldState.quest_flags[Story.FLAG_CANISTER_GIVEN] = true
+		return
+	var parent := get_tree().current_scene
+	if parent == null:
+		parent = get_parent()
+	if parent == null:
+		return
+	var right := global_transform.basis.x
+	right.y = 0.0
+	if right.length_squared() < 0.0001:
+		right = Vector3.RIGHT
+	right = right.normalized()
+	var spot := global_position + right * CANISTER_SIDE_OFFSET
+	spot.y = _ground_height(spot.x, spot.z) + STARTER_GROUND_LIFT
+	var prop := PhysPropScript.new() as RigidBody3D
+	if prop == null:
+		return
+	prop.set("item_id", CANISTER_ITEM_ID)
+	prop.name = "CanisterProp"
+	prop.set("meta", {"from_world": true})
+	parent.add_child(prop)
+	prop.global_position = spot
+	prop.add_to_group(CANISTER_PROP_GROUP)
+	WorldState.quest_flags[Story.FLAG_CANISTER_GIVEN] = true
 
 
 func get_prompt(_player: Node) -> String:
