@@ -57,8 +57,18 @@ const WHEEL_RADIUS := 0.265
 const WHEEL_X := 0.46
 const WHEEL_Y := WHEEL_RADIUS
 const WHEEL_Z := -0.08
-## Спицы: 4 на колесо, по 45°, в плоскости YZ (ось колеса — X).
-const SPOKES_PER_WHEEL := 4
+## Спицы: 8 на колесо, радиальные, в плоскости YZ (ось колеса — X).
+const SPOKES_PER_WHEEL := 8
+## Профиль колеса: деревянный обод, железная шина и спицы с утолщением у ступицы.
+const RIM_INNER_RADIUS := 0.192
+const RIM_OUTER_RADIUS := 0.256
+const TYRE_INNER_RADIUS := 0.252
+const TYRE_OUTER_RADIUS := WHEEL_RADIUS
+const HUB_RADIUS := 0.058
+const SPOKE_INNER := 0.040
+const SPOKE_OUTER := 0.198
+const SPOKE_LENGTH := SPOKE_OUTER - SPOKE_INNER
+const SPOKE_MID_RADIUS := (SPOKE_OUTER + SPOKE_INNER) * 0.5
 
 ## Упорная ножка под задней частью кузова: тачка стоит на двух колёсах и ножке.
 const LEG_Z := 0.52
@@ -479,70 +489,159 @@ func _build_cart() -> void:
 
 
 func _build_tray(root: Node3D) -> void:
-	# Дно и три доски настила: кузов читается собранным из досок, а не плитой.
+	# Подрамник: продольные и поперечные балки под дном.
+	for side: float in [-1.0, 1.0]:
+		_add_box(root, Vector3(0.06, 0.045, TRAY_LENGTH - 0.04),
+			Vector3(side * 0.28, TRAY_FLOOR_Y - FLOOR_THICKNESS * 0.5 - 0.022, TRAY_Z), _wood_dark)
+	for z_off: float in [-0.40, 0.38, WHEEL_Z]:
+		_add_box(root, Vector3(TRAY_WIDTH - 0.06, 0.04, 0.055),
+			Vector3(0.0, TRAY_FLOOR_Y - FLOOR_THICKNESS * 0.5 - 0.020, TRAY_Z + z_off), _wood_dark)
+	# Ось крепится к подрамнику через деревянные подушки.
+	for side: float in [-1.0, 1.0]:
+		_add_box(root, Vector3(0.06, 0.13, 0.08),
+			Vector3(side * 0.36, WHEEL_Y + 0.065, WHEEL_Z), _wood_dark)
+
+	# Днище и пять досок настила поверх него.
 	_add_box(root, Vector3(TRAY_WIDTH, FLOOR_THICKNESS, TRAY_LENGTH),
-		Vector3(0.0, TRAY_FLOOR_Y, TRAY_Z), _wood_light)
-	var plank_y := TRAY_FLOOR_Y + FLOOR_THICKNESS * 0.5 + 0.008
-	for x: float in [-0.27, 0.0, 0.27]:
-		_add_box(root, Vector3(0.25, 0.02, TRAY_LENGTH - 0.04),
-			Vector3(x, plank_y, TRAY_Z), _wood_edge)
+		Vector3(0.0, TRAY_FLOOR_Y, TRAY_Z), _wood_dark)
+	var plank_y := TRAY_FLOOR_Y + FLOOR_THICKNESS * 0.5 + 0.010
+	for i in 5:
+		var x := (float(i) - 2.0) * 0.162
+		_add_box(root, Vector3(0.154, 0.020, TRAY_LENGTH - 0.04),
+			Vector3(x, plank_y, TRAY_Z), _wood_light)
 
-	# Борта: две длинные стенки и передний/задний бортик.
-	var side_y := TRAY_FLOOR_Y + FLOOR_THICKNESS * 0.5 + SIDE_HEIGHT * 0.5
+	# Борта: по три горизонтальные доски на сторону.
+	var bottom_y := TRAY_FLOOR_Y + FLOOR_THICKNESS * 0.5
+	var side_x := TRAY_WIDTH * 0.5 + SIDE_THICKNESS * 0.5
+	var board_h := 0.078
+	var board_gap := 0.013
 	for side: float in [-1.0, 1.0]:
-		_add_box(root, Vector3(SIDE_THICKNESS, SIDE_HEIGHT, TRAY_LENGTH),
-			Vector3(side * (TRAY_WIDTH * 0.5 + SIDE_THICKNESS * 0.5), side_y, TRAY_Z),
-			_wood_light)
-	_add_box(root, Vector3(TRAY_WIDTH + SIDE_THICKNESS * 2.0, SIDE_HEIGHT, SIDE_THICKNESS),
-		Vector3(0.0, side_y, TRAY_Z - TRAY_LENGTH * 0.5 - SIDE_THICKNESS * 0.5), _wood_light)
-	_add_box(root, Vector3(TRAY_WIDTH + SIDE_THICKNESS * 2.0, SIDE_HEIGHT, SIDE_THICKNESS),
-		Vector3(0.0, side_y, TRAY_Z + TRAY_LENGTH * 0.5 + SIDE_THICKNESS * 0.5), _wood_light)
+		for row in 3:
+			var y := bottom_y + board_h * 0.5 + float(row) * (board_h + board_gap)
+			_add_box(root, Vector3(SIDE_THICKNESS, board_h, TRAY_LENGTH),
+				Vector3(side * side_x, y, TRAY_Z), _wood_light)
+	# Передний и задний борта: по две доски.
+	var end_h := 0.122
+	for end_sign: float in [-1.0, 1.0]:
+		var z := TRAY_Z + end_sign * (TRAY_LENGTH * 0.5 + SIDE_THICKNESS * 0.5)
+		for row in 2:
+			var y := bottom_y + end_h * 0.5 + float(row) * (end_h + 0.012)
+			_add_box(root, Vector3(TRAY_WIDTH, end_h, SIDE_THICKNESS),
+				Vector3(0.0, y, z), _wood_light)
 
-	# Верхний обод по бортам: тёмная кромка, чтобы край не выглядел срезом.
-	var rim_y := side_y + SIDE_HEIGHT * 0.5 - 0.015
+	# Верхний обод по всем четырём бортам.
+	var top_y := bottom_y + SIDE_HEIGHT + 0.014
 	for side: float in [-1.0, 1.0]:
-		_add_box(root, Vector3(0.045, 0.03, TRAY_LENGTH + 0.06),
-			Vector3(side * (TRAY_WIDTH * 0.5 + SIDE_THICKNESS * 0.5), rim_y, TRAY_Z),
-			_wood_edge)
+		_add_box(root, Vector3(0.058, 0.034, TRAY_LENGTH + 0.10),
+			Vector3(side * side_x, top_y, TRAY_Z), _wood_edge)
+	for end_sign: float in [-1.0, 1.0]:
+		var z := TRAY_Z + end_sign * (TRAY_LENGTH * 0.5 + 0.015)
+		_add_box(root, Vector3(TRAY_WIDTH + 0.10, 0.034, 0.058),
+			Vector3(0.0, top_y, z), _wood_edge)
+
+	# Угловые стойки-столбики со скруглёнными шапками.
+	var corner_x := side_x + 0.030
+	for cxs: float in [-1.0, 1.0]:
+		for czs: float in [-1.0, 1.0]:
+			var cz := TRAY_Z + czs * (TRAY_LENGTH * 0.5 + 0.015)
+			var post_top := top_y + 0.022
+			var post_h := post_top - bottom_y
+			_add_cylinder(root, Vector3(cxs * corner_x, bottom_y + post_h * 0.5, cz),
+				0.026, 0.032, post_h, _wood_dark, Vector3.ZERO, "CornerPost")
+			_add_sphere(root, Vector3(cxs * corner_x, post_top, cz), 0.034, _wood_dark)
+
+	# Металлические полосы-оковки на бортах и деревянные штифты.
+	for side: float in [-1.0, 1.0]:
+		for z_off: float in [-0.40, 0.40]:
+			_add_box(root, Vector3(0.010, SIDE_HEIGHT + 0.03, 0.052),
+				Vector3(side * (side_x + SIDE_THICKNESS * 0.5 + 0.003),
+					bottom_y + SIDE_HEIGHT * 0.5, TRAY_Z + z_off), _metal)
+			for row in 2:
+				var peg_y := bottom_y + 0.065 + float(row) * 0.13
+				_add_sphere(root, Vector3(side * (side_x + SIDE_THICKNESS * 0.5 + 0.009),
+					peg_y, TRAY_Z + z_off), 0.0065, _wood_edge)
 
 
 func _build_handles(root: Node3D) -> void:
 	for side: float in [-1.0, 1.0]:
-		_add_box(root, Vector3(0.055, 0.055, HANDLE_LENGTH),
-			Vector3(side * HANDLE_X, HANDLE_Y, HANDLE_Z), _wood_dark,
-			Vector3(HANDLE_TILT_DEG, 0.0, 0.0))
-		# Тёмный наконечник-хват: ручки заметны издалека и не «спички».
-		_add_box(root, GRIP_SIZE,
-			Vector3(side * HANDLE_X, HANDLE_Y + 0.09, HANDLE_Z + HANDLE_LENGTH * 0.5),
-			_wood_edge)
+		var hx := side * HANDLE_X
+		# Скруглённый деревянный брус-рукоять с лёгким сужением к хвату.
+		_add_cylinder(root, Vector3(hx, HANDLE_Y, HANDLE_Z), 0.022, 0.028,
+			HANDLE_LENGTH, _wood_dark, Vector3(90.0 + HANDLE_TILT_DEG, 0.0, 0.0), "HandleShaft")
+		# Металлическая пластина-крепление на заднем борту.
+		_add_box(root, Vector3(0.085, 0.11, 0.014), Vector3(hx, 0.487, 0.457), _metal)
+		for px: float in [-0.028, 0.028]:
+			_add_sphere(root, Vector3(hx + px, 0.487, 0.466), 0.007, _wood_edge)
+		# Хват: скруглённая деревянная ручка с металлической обоймой и торцевыми шариками.
+		var grip_y := HANDLE_Y + (1.070 - HANDLE_Z) * 0.1405
+		_add_cylinder(root, Vector3(hx, grip_y, 1.070), 0.043, 0.043, 0.10,
+			_wood_edge, Vector3(90.0, 0.0, 0.0), "Grip")
+		_add_sphere(root, Vector3(hx, grip_y, 1.020), 0.043, _wood_edge)
+		_add_sphere(root, Vector3(hx, grip_y, 1.120), 0.043, _wood_edge)
+		_add_cylinder(root, Vector3(hx, grip_y, 0.972), 0.049, 0.049, 0.018,
+			_metal, Vector3(90.0, 0.0, 0.0))
 
 
 func _build_support_leg(root: Node3D) -> void:
-	_add_box(root, Vector3(0.08, LEG_HEIGHT, 0.08),
-		Vector3(0.0, LEG_HEIGHT * 0.5, LEG_Z), _wood_dark)
-	_add_box(root, FOOT_SIZE, Vector3(0.0, FOOT_SIZE.y * 0.5, LEG_Z), _wood_edge)
+	# Двухъярусная пятка: широкая тёмная подошва и светлая накладка.
+	_add_box(root, FOOT_SIZE, Vector3(0.0, FOOT_SIZE.y * 0.5, LEG_Z), _wood_dark)
+	_add_box(root, Vector3(FOOT_SIZE.x * 0.8, 0.018, FOOT_SIZE.z * 0.8),
+		Vector3(0.0, FOOT_SIZE.y + 0.006, LEG_Z), _wood_edge)
+	var foot_top := FOOT_SIZE.y + 0.018
+	var leg_h := LEG_HEIGHT - foot_top + 0.01
+	_add_cylinder(root, Vector3(0.0, foot_top + leg_h * 0.5, LEG_Z),
+		0.036, 0.046, leg_h, _wood_dark, Vector3.ZERO, "SupportLeg")
+	# Металлические обоймы-кольца на ножке.
+	_add_cylinder(root, Vector3(0.0, foot_top + 0.030, LEG_Z),
+		0.050, 0.050, 0.024, _metal)
+	_add_cylinder(root, Vector3(0.0, LEG_HEIGHT - 0.012, LEG_Z),
+		0.047, 0.052, 0.024, _metal)
 
 
 func _build_wheels(root: Node3D) -> void:
-	# Обод — низкополигональный тор, повёрнутый осью вдоль X (плоскость YZ).
 	var rim_mesh := TorusMesh.new()
-	rim_mesh.inner_radius = WHEEL_RADIUS - 0.06
-	rim_mesh.outer_radius = WHEEL_RADIUS
-	rim_mesh.rings = 8
-	rim_mesh.ring_segments = 8
+	rim_mesh.inner_radius = RIM_INNER_RADIUS
+	rim_mesh.outer_radius = RIM_OUTER_RADIUS
+	rim_mesh.rings = GraphicsSettings.seg(28)
+	rim_mesh.ring_segments = GraphicsSettings.seg(10)
+	var tyre_mesh := TorusMesh.new()
+	tyre_mesh.inner_radius = TYRE_INNER_RADIUS
+	tyre_mesh.outer_radius = TYRE_OUTER_RADIUS
+	tyre_mesh.rings = GraphicsSettings.seg(28)
+	tyre_mesh.ring_segments = GraphicsSettings.seg(8)
 	for side: float in [-1.0, 1.0]:
+		var center := Vector3(side * WHEEL_X, WHEEL_Y, WHEEL_Z)
+		# Деревянный обод с гладким тором.
 		var rim := MeshInstance3D.new()
 		rim.name = "WheelL" if side < 0.0 else "WheelR"
 		rim.mesh = rim_mesh
-		rim.material_override = _wood_dark
-		rim.position = Vector3(side * WHEEL_X, WHEEL_Y, WHEEL_Z)
+		rim.material_override = _wood_edge
+		rim.position = center
 		rim.rotation.z = PI * 0.5
 		root.add_child(rim)
+		# Железная шина по наружному радиусу.
+		var tyre := MeshInstance3D.new()
+		tyre.name = "TyreL" if side < 0.0 else "TyreR"
+		tyre.mesh = tyre_mesh
+		tyre.material_override = _metal
+		tyre.position = center
+		tyre.rotation.z = PI * 0.5
+		root.add_child(tyre)
+		# Ступица с металлическими колпаками.
+		_add_cylinder(root, center, HUB_RADIUS, HUB_RADIUS + 0.004, 0.095,
+			_wood_dark, Vector3(0.0, 0.0, 90.0), "Hub")
+		_add_cylinder(root, Vector3(side * (WHEEL_X + 0.054), WHEEL_Y, WHEEL_Z),
+			0.034, 0.036, 0.026, _metal, Vector3(0.0, 0.0, 90.0), "HubCap")
+		_add_cylinder(root, Vector3(side * (WHEEL_X - 0.054), WHEEL_Y, WHEEL_Z),
+			0.032, 0.032, 0.022, _metal, Vector3(0.0, 0.0, 90.0))
 
-	# Спицы — один MultiMesh на оба колеса: 8 инстансов = 1 draw call.
-	# Их трансформы пересчитываются при качении: колесо видно крутящимся.
-	var spoke_mesh := BoxMesh.new()
-	spoke_mesh.size = Vector3(0.04, (WHEEL_RADIUS - 0.06) * 2.0, 0.03)
+	# Спицы — один MultiMesh на оба колеса; при качении их трансформы пересчитываются.
+	var spoke_mesh := CylinderMesh.new()
+	spoke_mesh.top_radius = 0.011
+	spoke_mesh.bottom_radius = 0.018
+	spoke_mesh.height = SPOKE_LENGTH
+	spoke_mesh.radial_segments = GraphicsSettings.seg(10)
+	spoke_mesh.rings = 1
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = spoke_mesh
@@ -551,11 +650,10 @@ func _build_wheels(root: Node3D) -> void:
 	for side: float in [-1.0, 1.0]:
 		var center := Vector3(side * WHEEL_X, WHEEL_Y, WHEEL_Z)
 		for step in SPOKES_PER_WHEEL:
-			var angle := PI * 0.25 + PI * 0.5 * float(step)
+			var angle := TAU * float(step) / float(SPOKES_PER_WHEEL) + PI / float(SPOKES_PER_WHEEL)
 			_spoke_centers.append(center)
 			_spoke_angles.append(angle)
-			multimesh.set_instance_transform(
-				index, Transform3D(Basis(Vector3.RIGHT, angle), center))
+			multimesh.set_instance_transform(index, _spoke_transform(center, angle))
 			index += 1
 	var spokes := MultiMeshInstance3D.new()
 	spokes.name = "Spokes"
@@ -566,10 +664,10 @@ func _build_wheels(root: Node3D) -> void:
 
 	# Ось между колёсами.
 	var axle_mesh := CylinderMesh.new()
-	axle_mesh.top_radius = 0.035
-	axle_mesh.bottom_radius = 0.035
-	axle_mesh.height = WHEEL_X * 2.0 + 0.1
-	axle_mesh.radial_segments = 8
+	axle_mesh.top_radius = 0.028
+	axle_mesh.bottom_radius = 0.028
+	axle_mesh.height = WHEEL_X * 2.0 + 0.08
+	axle_mesh.radial_segments = GraphicsSettings.seg(16)
 	axle_mesh.rings = 1
 	var axle := MeshInstance3D.new()
 	axle.name = "Axle"
@@ -580,14 +678,18 @@ func _build_wheels(root: Node3D) -> void:
 	root.add_child(axle)
 
 
+func _spoke_transform(center: Vector3, angle: float) -> Transform3D:
+	var basis := Basis(Vector3.RIGHT, angle)
+	return Transform3D(basis, center + basis * Vector3(0.0, SPOKE_MID_RADIUS, 0.0))
+
+
 ## Спицы крутятся вместе с колесом: угол = базовый + пройденный путь / радиус.
 func _update_spokes() -> void:
 	if _spokes == null:
 		return
 	for index in _spoke_angles.size():
-		_spokes.set_instance_transform(index, Transform3D(
-			Basis(Vector3.RIGHT, _spoke_angles[index] + _wheel_spin),
-			_spoke_centers[index]))
+		_spokes.set_instance_transform(index,
+			_spoke_transform(_spoke_centers[index], _spoke_angles[index] + _wheel_spin))
 
 
 func _add_box(root: Node3D, size: Vector3, position: Vector3,
@@ -599,6 +701,41 @@ func _add_box(root: Node3D, size: Vector3, position: Vector3,
 	instance.material_override = material
 	instance.position = position
 	instance.rotation_degrees = rotation_degrees_value
+	root.add_child(instance)
+	return instance
+
+
+func _add_cylinder(root: Node3D, position: Vector3, top_radius: float, bottom_radius: float,
+		height: float, material: StandardMaterial3D, rotation_degrees_value := Vector3.ZERO,
+		node_name := "") -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top_radius
+	mesh.bottom_radius = bottom_radius
+	mesh.height = height
+	mesh.radial_segments = GraphicsSettings.seg(14)
+	mesh.rings = 1
+	var instance := MeshInstance3D.new()
+	if not node_name.is_empty():
+		instance.name = node_name
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.position = position
+	instance.rotation_degrees = rotation_degrees_value
+	root.add_child(instance)
+	return instance
+
+
+func _add_sphere(root: Node3D, position: Vector3, radius: float,
+		material: StandardMaterial3D) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = GraphicsSettings.seg(12)
+	mesh.rings = GraphicsSettings.seg(6)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = material
+	instance.position = position
 	root.add_child(instance)
 	return instance
 
