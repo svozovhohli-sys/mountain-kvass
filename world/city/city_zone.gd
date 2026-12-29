@@ -1,7 +1,9 @@
 extends Node3D
-## Город за восточным порталом дороги (x +70): плоская земля и дорога за
-## пределами сетки ландшафта долины (она кончается на x = ±120).
-## Минимум вида: без домов и декора — это волна визуала.
+## Город за восточным порталом дороги (x +70): плоская земля, дорога за
+## пределами сетки ландшафта долины (она кончается на x = ±120) и два
+## кирпично-каменных павильона у обочины: «Лавка города» и «Магазин товаров».
+## Геометрия павильонов — процедурная, собрана в батчи по материалам
+## (1 материал = 1 draw call) поверх коробки-основы Stall.
 
 const ShopInteractableScript := preload("res://world/landmarks/shop_interactable.gd")
 
@@ -21,6 +23,13 @@ const CITY_SUPPLY_POINT := Vector3(480.0, 0.0, ROAD_Z)
 ## Павильон стоит у обочины: центр за краем полосы (z 56..62) на её ширину.
 const STALL_SIZE := Vector3(4.0, 3.0, 3.0)
 const PAVILION_Z := ROAD_Z + ROAD_WIDTH + STALL_SIZE.z * 0.5
+## Верх кирпичной кладки, карниз и конёк крыши (локальные Y павильона;
+## фасад смотрит на -Z, к дороге).
+const EAVE_Y := 3.16
+const RIDGE_Y := 4.62
+const SIGN_Y := 2.725
+
+var _prims := {}
 
 
 func _ready() -> void:
@@ -37,13 +46,13 @@ func _build_shops() -> void:
 		make_shop("CitySalesShop", "shop_city_sales", "city_sales",
 			"Лавка города", CITY_SALES_POINT),
 		"Лавка города",
-		Color(0.5, 0.36, 0.22)
+		Color(0.15, 0.34, 0.25)
 	)
 	_add_shop(
 		make_shop("CitySupplyShop", "shop_city_supply", "city_supply",
 			"Магазин товаров", CITY_SUPPLY_POINT),
 		"Магазин товаров",
-		Color(0.36, 0.42, 0.5)
+		Color(0.17, 0.30, 0.47)
 	)
 
 
@@ -63,26 +72,728 @@ static func make_shop(node_name: String, station_id: String, mode: String,
 	return shop
 
 
-## Минимальный вид точки: коробка-павильон и вывеска над ней.
+## Павильон у обочины. color — акцент навеса и вывески. Коробка Stall остаётся
+## телу-основе с тёмным швом кладки (тест меряет её габарит), все детали — в
+## дочернем узле Building.
 func _add_shop(shop: Node3D, title: String, color: Color) -> void:
+	var supply := String(shop.get("mode")) == "city_supply"
+	var pal := _shop_palette(supply, color)
+	var geo := {"tools": {}, "mats": {}, "extra": []}
+	for key in pal:
+		geo["mats"][key] = _shop_material(String(key), pal[key])
+
 	var mesh := BoxMesh.new()
 	mesh.size = STALL_SIZE
-	mesh.material = _mat(color)
+	mesh.material = geo["mats"]["mortar"]
 	var stall := MeshInstance3D.new()
 	stall.name = "Stall"
 	stall.mesh = mesh
-	stall.position = Vector3(0.0, 1.5, 0.0)
+	stall.position = Vector3(0.0, STALL_SIZE.y * 0.5, 0.0)
 	shop.add_child(stall)
+
+	_shop_shell(geo)
+	if supply:
+		_shop_facade_supply(geo)
+	else:
+		_shop_facade_sales(geo)
+	_finish_geo(geo, shop, "Building")
 
 	var sign_label := Label3D.new()
 	sign_label.name = "Sign"
 	sign_label.text = title
-	sign_label.position = Vector3(0.0, 3.6, 0.0)
-	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign_label.pixel_size = 0.01
+	sign_label.font_size = 64
+	sign_label.pixel_size = clampf(2.85 / (float(title.length()) * 0.60 * 64.0),
+		0.0038, 0.0056)
+	sign_label.modulate = Color(1.0, 0.93, 0.76)
+	sign_label.outline_size = 12
+	sign_label.outline_modulate = Color(0.10, 0.07, 0.04)
+	sign_label.position = Vector3(0.0, SIGN_Y, -1.69)
+	sign_label.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 	shop.add_child(sign_label)
 	add_child(shop)
 
+
+# ---------------------------------------------------------------------------
+# Палитра и материалы павильонов
+# ---------------------------------------------------------------------------
+
+## Тёплая городская гамма. Лавка — красный кирпич и тёплый камень, магазин —
+## бурый кирпич и серый камень; color — акцент навеса и вывески.
+func _shop_palette(supply: bool, color: Color) -> Dictionary:
+	if supply:
+		return {
+			"mortar": Color(0.20, 0.19, 0.17),
+			"brick": Color(0.45, 0.25, 0.18),
+			"brick_alt": Color(0.51, 0.29, 0.20),
+			"stone": Color(0.65, 0.64, 0.59),
+			"stone_dark": Color(0.50, 0.50, 0.47),
+			"wood": Color(0.30, 0.19, 0.11),
+			"wood_light": Color(0.56, 0.39, 0.22),
+			"metal": Color(0.16, 0.17, 0.19),
+			"brass": Color(0.76, 0.59, 0.28),
+			"roof": Color(0.33, 0.36, 0.42),
+			"roof_alt": Color(0.27, 0.30, 0.36),
+			"roof_dark": Color(0.19, 0.21, 0.26),
+			"glass": Color(0.09, 0.15, 0.21),
+			"accent": color,
+			"cream": Color(0.90, 0.88, 0.80),
+			"lamp": Color(1.0, 0.84, 0.50),
+			"amber": Color(0.43, 0.24, 0.07),
+			"sack": Color(0.58, 0.49, 0.33),
+		}
+	return {
+		"mortar": Color(0.23, 0.19, 0.16),
+		"brick": Color(0.56, 0.24, 0.16),
+		"brick_alt": Color(0.62, 0.29, 0.19),
+		"stone": Color(0.80, 0.73, 0.58),
+		"stone_dark": Color(0.64, 0.56, 0.43),
+		"wood": Color(0.33, 0.20, 0.11),
+		"wood_light": Color(0.60, 0.41, 0.22),
+		"metal": Color(0.17, 0.17, 0.18),
+		"brass": Color(0.80, 0.61, 0.27),
+		"roof": Color(0.62, 0.30, 0.17),
+		"roof_alt": Color(0.55, 0.26, 0.15),
+		"roof_dark": Color(0.40, 0.18, 0.11),
+		"glass": Color(0.10, 0.16, 0.20),
+		"accent": color,
+		"cream": Color(0.94, 0.89, 0.76),
+		"lamp": Color(1.0, 0.84, 0.50),
+		"amber": Color(0.45, 0.25, 0.07),
+		"sack": Color(0.60, 0.50, 0.34),
+	}
+
+
+func _shop_material(key: String, color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.9
+	match key:
+		"metal":
+			material.metallic = 0.55
+			material.roughness = 0.45
+		"brass":
+			material.metallic = 0.7
+			material.roughness = 0.35
+		"glass":
+			material.metallic = 0.4
+			material.roughness = 0.12
+		"amber":
+			material.metallic = 0.15
+			material.roughness = 0.2
+		"lamp":
+			material.roughness = 0.35
+			material.emission_enabled = true
+			material.emission = Color(1.0, 0.70, 0.34)
+			material.emission_energy_multiplier = 1.6
+	return material
+
+
+# ---------------------------------------------------------------------------
+# Батч-геометрия: примитивы копятся в SurfaceTool по ключу материала
+# ---------------------------------------------------------------------------
+
+func _prim(key: String) -> PrimitiveMesh:
+	if _prims.has(key):
+		return _prims[key]
+	var mesh: PrimitiveMesh
+	match key:
+		"cyl":
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 1.0
+			cyl.bottom_radius = 1.0
+			cyl.height = 1.0
+			cyl.radial_segments = 20
+			cyl.rings = 1
+			mesh = cyl
+		"tile":
+			# Мелкие валики (каркас навеса, черепица, жёлоб) — 10 сегментов.
+			var thin := CylinderMesh.new()
+			thin.top_radius = 1.0
+			thin.bottom_radius = 1.0
+			thin.height = 1.0
+			thin.radial_segments = 10
+			thin.rings = 1
+			mesh = thin
+		"cone":
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.02
+			cone.bottom_radius = 1.0
+			cone.height = 1.0
+			cone.radial_segments = 20
+			cone.rings = 1
+			mesh = cone
+		"lantern":
+			# Гранёный (шестигранный) стакан фонаря, сужается книзу.
+			var hex := CylinderMesh.new()
+			hex.top_radius = 1.0
+			hex.bottom_radius = 0.62
+			hex.height = 1.0
+			hex.radial_segments = 6
+			hex.rings = 1
+			mesh = hex
+		"ball":
+			var ball := SphereMesh.new()
+			ball.radius = 1.0
+			ball.height = 2.0
+			ball.radial_segments = 14
+			ball.rings = 7
+			mesh = ball
+		"torus":
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.9
+			torus.outer_radius = 1.0
+			torus.rings = 22
+			torus.ring_segments = 8
+			mesh = torus
+		"torus_sm":
+			# Мелкие обручи и венчики: 14 × 6 сегментов.
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.9
+			ring.outer_radius = 1.0
+			ring.rings = 14
+			ring.ring_segments = 6
+			mesh = ring
+		"prism":
+			var prism := PrismMesh.new()
+			prism.size = Vector3.ONE
+			mesh = prism
+		_:
+			var box := BoxMesh.new()
+			box.size = Vector3.ONE
+			mesh = box
+	_prims[key] = mesh
+	return mesh
+
+
+func _geo_add(geo: Dictionary, mat: String, mesh: Mesh, xf: Transform3D) -> void:
+	var tools: Dictionary = geo["tools"]
+	var tool: SurfaceTool = tools.get(mat)
+	if tool == null:
+		tool = SurfaceTool.new()
+		tools[mat] = tool
+	tool.append_from(mesh, 0, xf)
+
+
+func _geo_put(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		size: Vector3, rot: Vector3, prim: String) -> void:
+	var xf := base * Transform3D(Basis.from_euler(rot) * Basis.from_scale(size), pos)
+	_geo_add(geo, mat, _prim(prim), xf)
+
+
+## Коробка: center/размер в локальных осях фасада (base).
+func _gb(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		size: Vector3, rot := Vector3.ZERO) -> void:
+	_geo_put(geo, mat, base, pos, size, rot, "box")
+
+
+## Цилиндр/призма вдоль Y (до поворота rot): radius, height.
+func _gc(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		radius: float, height: float, rot := Vector3.ZERO, prim := "cyl") -> void:
+	_geo_put(geo, mat, base, pos, Vector3(radius, height, radius), rot, prim)
+
+
+## Эллипсоид: radii — полуоси.
+func _gs(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		radii: Vector3, rot := Vector3.ZERO) -> void:
+	_geo_put(geo, mat, base, pos, radii, rot, "ball")
+
+
+## Кольцо (тор) вокруг Y: радиус кольца и радиус трубки.
+func _gr(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		ring: float, tube: float, rot := Vector3.ZERO, prim := "torus_sm") -> void:
+	_geo_put(geo, mat, base, pos, Vector3(ring / 0.95, tube / 0.05, ring / 0.95), rot, prim)
+
+
+## Конус вершиной вверх: радиус основания и высота.
+func _gk(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		radius: float, height: float, rot := Vector3.ZERO) -> void:
+	_geo_put(geo, mat, base, pos, Vector3(radius, height, radius), rot, "cone")
+
+
+## Треугольная призма-фронтон: ширина, высота, толщина.
+func _gp(geo: Dictionary, mat: String, base: Transform3D, pos: Vector3,
+		size: Vector3) -> void:
+	_geo_put(geo, mat, base, pos, size, Vector3.ZERO, "prism")
+
+
+func _finish_geo(geo: Dictionary, parent: Node3D, node_name: String) -> void:
+	var holder := Node3D.new()
+	holder.name = node_name
+	parent.add_child(holder)
+	var mats: Dictionary = geo["mats"]
+	var tools: Dictionary = geo["tools"]
+	for key in tools:
+		var tool: SurfaceTool = tools[key]
+		tool.set_material(mats[key])
+		var instance := MeshInstance3D.new()
+		instance.name = String(key).to_pascal_case()
+		instance.mesh = tool.commit()
+		holder.add_child(instance)
+	var index := 0
+	for extra in geo["extra"]:
+		index += 1
+		var instance := MeshInstance3D.new()
+		instance.name = "Lathe%02d" % index
+		instance.mesh = extra["mesh"]
+		instance.material_override = mats[extra["mat"]]
+		holder.add_child(instance)
+
+
+## Тело вращения вокруг Y с гладкими нормалями: profile — пары (радиус, высота)
+## снизу вверх. Две точки на одной высоте дают жёсткую кромку (крышка, борт).
+func _lathe(tool: SurfaceTool, profile: Array, segments: int, base: Transform3D) -> void:
+	var count := profile.size()
+	var seg_n: Array[Vector2] = []
+	for i in count - 1:
+		var d: Vector2 = profile[i + 1] - profile[i]
+		seg_n.append(Vector2(d.y, -d.x).normalized() if d.length_squared() > 1e-10
+			else Vector2.ZERO)
+	for i in count:
+		var n := Vector2.ZERO
+		if i > 0:
+			n += seg_n[i - 1]
+		if i < count - 1:
+			n += seg_n[i]
+		if n.length_squared() < 1e-10:
+			n = Vector2(0.0, 1.0)
+		n = n.normalized()
+		var point: Vector2 = profile[i]
+		for j in segments:
+			var angle := TAU * float(j) / float(segments)
+			var ca := cos(angle)
+			var sa := sin(angle)
+			tool.set_normal((base.basis * Vector3(n.x * ca, n.y, n.x * sa)).normalized())
+			tool.add_vertex(base * Vector3(point.x * ca, point.y, point.x * sa))
+	for i in count - 1:
+		for j in segments:
+			var a := i * segments + j
+			var b := i * segments + (j + 1) % segments
+			var c := (i + 1) * segments + (j + 1) % segments
+			var d2 := (i + 1) * segments + j
+			tool.add_index(a)
+			tool.add_index(b)
+			tool.add_index(c)
+			tool.add_index(a)
+			tool.add_index(c)
+			tool.add_index(d2)
+
+
+# ---------------------------------------------------------------------------
+# Корпус павильона: цоколь, рустованная кладка, угловые камни, крыша
+# ---------------------------------------------------------------------------
+
+func _shop_shell(geo: Dictionary) -> void:
+	var id := Transform3D.IDENTITY
+	var hw := STALL_SIZE.x * 0.5
+	var hd := STALL_SIZE.z * 0.5
+	# Каменный цоколь в два уступа.
+	_gb(geo, "stone_dark", id, Vector3(0.0, 0.18, 0.0),
+		Vector3(hw * 2.0 + 0.36, 0.36, hd * 2.0 + 0.36))
+	_gb(geo, "stone", id, Vector3(0.0, 0.40, 0.0),
+		Vector3(hw * 2.0 + 0.46, 0.08, hd * 2.0 + 0.46))
+	# Нижний ярус — рустованные каменные блоки (2 ряда), верхний — кирпич (12 рядов).
+	var y0 := 0.44
+	var rust_pitch := 0.50
+	for row in 2:
+		var y := y0 + rust_pitch * (row + 0.5)
+		var mat := "stone" if row % 2 == 0 else "stone_dark"
+		_masonry_row(geo, mat, y, 0.44, 0.50, 0.035, Vector2(hw, hd), 0.5, (row % 2) * 0.25)
+	var brick_y0 := y0 + rust_pitch * 2.0
+	var brick_rows := 12
+	var brick_pitch := (STALL_SIZE.y - 0.03 - brick_y0) / float(brick_rows)
+	for row in brick_rows:
+		var y := brick_y0 + brick_pitch * (row + 0.5)
+		var mat := "brick" if row % 2 == 0 else "brick_alt"
+		_masonry_row(geo, mat, y, brick_pitch - 0.028, 0.25, 0.02, Vector2(hw, hd), 0.5, (row % 2) * 0.125)
+	_shop_quoins(geo, hw, hd, y0, STALL_SIZE.y - 0.02)
+	# Карниз в две ступени.
+	_gb(geo, "stone", id, Vector3(0.0, 3.01, 0.0),
+		Vector3(hw * 2.0 + 0.42, 0.10, hd * 2.0 + 0.42))
+	_gb(geo, "stone", id, Vector3(0.0, 3.11, 0.0),
+		Vector3(hw * 2.0 + 0.60, 0.10, hd * 2.0 + 0.60))
+	_shop_roof(geo, hw, hd)
+	_shop_side_windows(geo, hw, hd)
+
+
+## Ряд кладки по четырём стенам: блоки с зазорами-швами, не заходят на угловые
+## камни (margin). Нечётные ряды сдвинуты на полблока и подрезаны по краям.
+func _masonry_row(geo: Dictionary, mat: String, y: float, block_h: float,
+		pitch: float, protrude: float, half: Vector2, margin: float, shift: float) -> void:
+	var id := Transform3D.IDENTITY
+	var gap := 0.022
+	var depth := 0.06 + protrude
+	var span_x := half.x - margin
+	var span_z := half.y - margin
+	for k in range(int(floor((-span_x - shift) / pitch)), int(ceil((span_x - shift) / pitch))):
+		var a := maxf(-span_x, k * pitch + shift + gap * 0.5)
+		var b := minf(span_x, (k + 1) * pitch + shift - gap * 0.5)
+		if b - a < 0.03:
+			continue
+		var mid := (a + b) * 0.5
+		for side in [-1.0, 1.0]:
+			_gb(geo, mat, id, Vector3(mid, y, side * (half.y + (protrude - 0.06) * 0.5)),
+				Vector3(b - a, block_h, depth))
+	for k in range(int(floor((-span_z - shift) / pitch)), int(ceil((span_z - shift) / pitch))):
+		var a := maxf(-span_z, k * pitch + shift + gap * 0.5)
+		var b := minf(span_z, (k + 1) * pitch + shift - gap * 0.5)
+		if b - a < 0.03:
+			continue
+		var mid := (a + b) * 0.5
+		for side in [-1.0, 1.0]:
+			_gb(geo, mat, id, Vector3(side * (half.x + (protrude - 0.06) * 0.5), y, mid),
+				Vector3(depth, block_h, b - a))
+
+
+## Угловые камни (квадры): длинные и короткие через ряд, выступают над кладкой.
+func _shop_quoins(geo: Dictionary, hw: float, hd: float, y0: float, y1: float) -> void:
+	var id := Transform3D.IDENTITY
+	var rows := 12
+	var pitch := (y1 - y0) / float(rows)
+	for row in rows:
+		var y := y0 + pitch * (row + 0.5)
+		var h := pitch - 0.035
+		var long := row % 2 == 0
+		var p_front := 0.075 if long else 0.050
+		var p_side := 0.055 if long else 0.040
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_gb(geo, "stone", id,
+					Vector3(sx * (hw - 0.26), y, sz * (hd + (p_front - 0.07) * 0.5)),
+					Vector3(0.52, h, 0.07 + p_front))
+				_gb(geo, "stone_dark", id,
+					Vector3(sx * (hw + (p_side - 0.07) * 0.5), y, sz * (hd - 0.26)),
+					Vector3(0.07 + p_side, h, 0.52))
+
+
+## Крыша: двускатная, конёк вдоль Z (фронтон смотрит на дорогу), 6 нахлёстных
+## рядов черепицы на каждом скате, жёлоб, коньковый валик и резные фронтоны.
+func _shop_roof(geo: Dictionary, hw: float, hd: float) -> void:
+	var id := Transform3D.IDENTITY
+	var eave_x := hw + 0.42
+	var rise := RIDGE_Y - EAVE_Y
+	var slope := Vector2(eave_x, rise).length()
+	var beta := atan2(rise, eave_x)
+	var roof_z := hd + 0.38
+	var depth := roof_z * 2.0
+	for side: float in [-1.0, 1.0]:
+		var u := Vector2(side * eave_x, -rise) / slope
+		var n := Vector2(side * rise, eave_x) / slope
+		var ridge := Vector2(0.0, RIDGE_Y)
+		var rot_z := -beta * side
+		# Тёмная плита ската под черепицей.
+		var slab := ridge + u * (slope * 0.5) - n * 0.05
+		_gb(geo, "roof_dark", id, Vector3(slab.x, slab.y, 0.0),
+			Vector3(slope + 0.08, 0.10, depth - 0.06), Vector3(0.0, 0.0, rot_z))
+		# Черепица: 6 нахлёстных рядов, каждый ряд — 8 плиток со сдвигом через ряд.
+		var courses := 6
+		var step := slope / float(courses)
+		var tile_pitch := depth / 8.0
+		for k in courses:
+			var length := step + 0.09
+			var c := ridge + u * (k * step + length * 0.5) + n * (0.018 + 0.013 * k)
+			var shift := (tile_pitch * 0.5) if k % 2 == 1 else 0.0
+			for ti in range(int(floor(-depth * 0.5 / tile_pitch)) - 1,
+					int(ceil(depth * 0.5 / tile_pitch)) + 1):
+				var a := maxf(-depth * 0.5, ti * tile_pitch + shift + 0.009)
+				var b := minf(depth * 0.5, (ti + 1) * tile_pitch + shift - 0.009)
+				if b - a < 0.06:
+					continue
+				var tile_mat := "roof" if posmod(ti + k, 2) == 0 else "roof_alt"
+				_gb(geo, tile_mat, id, Vector3(c.x, c.y, (a + b) * 0.5),
+					Vector3(length, 0.05, b - a), Vector3(0.0, 0.0, rot_z))
+		# Жёлоб под свесом.
+		_gc(geo, "metal", id, Vector3(side * (eave_x + 0.03), EAVE_Y - 0.06, 0.0),
+			0.06, depth + 0.02, Vector3(PI * 0.5, 0.0, 0.0), "tile")
+		# Резной карниз фронтона (по скату, в плоскости свеса).
+		var trim := ridge + u * (slope * 0.5) - n * 0.09
+		for sz in [-1.0, 1.0]:
+			_gb(geo, "stone", id, Vector3(trim.x, trim.y, sz * roof_z * 0.97),
+				Vector3(slope + 0.06, 0.17, 0.12), Vector3(0.0, 0.0, rot_z))
+	# Коньковый валик.
+	_gc(geo, "roof_dark", id, Vector3(0.0, RIDGE_Y + 0.07, 0.0), 0.11, depth + 0.04,
+		Vector3(PI * 0.5, 0.0, 0.0))
+	# Фронтоны: кирпичные треугольники под скатами, слуховое окно на переднем.
+	var gable_h := rise
+	for sz in [-1.0, 1.0]:
+		_gp(geo, "brick", id, Vector3(0.0, EAVE_Y + gable_h * 0.5, sz * (hd + 0.02)),
+			Vector3(hw * 2.0, gable_h, 0.18))
+		# Акротерий на вершине фронтона.
+		_gs(geo, "stone", id, Vector3(0.0, RIDGE_Y + 0.03, sz * roof_z * 0.94),
+			Vector3(0.09, 0.10, 0.09))
+	_gr(geo, "stone_dark", id, Vector3(0.0, 3.74, -1.66), 0.33, 0.05,
+		Vector3(PI * 0.5, 0.0, 0.0), "torus")
+	_gc(geo, "glass", id, Vector3(0.0, 3.74, -1.63), 0.27, 0.05,
+		Vector3(PI * 0.5, 0.0, 0.0))
+	_gb(geo, "brass", id, Vector3(0.0, 3.74, -1.67), Vector3(0.56, 0.035, 0.04))
+	_gb(geo, "brass", id, Vector3(0.0, 3.74, -1.67), Vector3(0.035, 0.56, 0.04))
+
+
+# ---------------------------------------------------------------------------
+# Фасад: вывеска, витрина, дверь, навес, фонарь, прилавок, товар у входа
+# ---------------------------------------------------------------------------
+
+## Вывеска на фризе под карнизом: цветное поле в латунной раме.
+func _shop_sign(geo: Dictionary) -> void:
+	var id := Transform3D.IDENTITY
+	_gb(geo, "accent", id, Vector3(0.0, SIGN_Y, -1.58), Vector3(3.50, 0.37, 0.09))
+	_gb(geo, "brass", id, Vector3(0.0, SIGN_Y + 0.225, -1.60), Vector3(3.64, 0.06, 0.13))
+	_gb(geo, "brass", id, Vector3(0.0, SIGN_Y - 0.215, -1.60), Vector3(3.64, 0.06, 0.13))
+	for sx in [-1.0, 1.0]:
+		_gb(geo, "brass", id, Vector3(sx * 1.79, SIGN_Y, -1.60), Vector3(0.06, 0.50, 0.13))
+
+
+## Витрина: каменная обвязка с замковым камнем, стекло, деревянные переплёты.
+## base — плоскость стены (перед/бок/зад), координаты локальные для фасада.
+func _shop_window(geo: Dictionary, cx: float, cy: float, w: float, h: float,
+		base := Transform3D.IDENTITY) -> void:
+	var jamb := 0.12
+	_gb(geo, "glass", base, Vector3(cx, cy, -1.57), Vector3(w, h, 0.05))
+	for k in [-1.0, 1.0]:
+		_gb(geo, "wood", base, Vector3(cx + k * w / 6.0, cy, -1.61), Vector3(0.045, h, 0.07))
+	_gb(geo, "wood", base, Vector3(cx, cy, -1.61), Vector3(w, 0.045, 0.07))
+	for k in [-1.0, 1.0]:
+		_gb(geo, "stone", base, Vector3(cx + k * (w * 0.5 + jamb * 0.5), cy, -1.60),
+			Vector3(jamb, h + 0.02, 0.16))
+	_gb(geo, "stone", base, Vector3(cx, cy + h * 0.5 + 0.075, -1.61),
+		Vector3(w + jamb * 2.0 + 0.06, 0.15, 0.18))
+	_gb(geo, "stone_dark", base, Vector3(cx, cy + h * 0.5 + 0.095, -1.63),
+		Vector3(0.16, 0.20, 0.20))
+	_gb(geo, "stone_dark", base, Vector3(cx, cy - h * 0.5 - 0.05, -1.68),
+		Vector3(w + jamb * 2.0 + 0.12, 0.10, 0.30))
+
+
+## Дверь: каменная обвязка с замковым камнем, порог-ступень, филёнчатое
+## полотно с застеклённым верхом, латунная ручка. dw — ширина полотна.
+func _shop_door(geo: Dictionary, cx: float, dw := 0.86) -> void:
+	var id := Transform3D.IDENTITY
+	var y0 := 0.44
+	var top := 2.30
+	var cy := (y0 + top) * 0.5
+	var h := top - y0
+	var hw := dw * 0.5
+	for k in [-1.0, 1.0]:
+		_gb(geo, "stone", id, Vector3(cx + k * (hw + 0.055), 1.41, -1.60),
+			Vector3(0.11, 1.94, 0.16))
+	_gb(geo, "stone", id, Vector3(cx, 2.385, -1.62), Vector3(dw + 0.28, 0.15, 0.19))
+	_gb(geo, "stone_dark", id, Vector3(cx, 2.40, -1.65), Vector3(0.17, 0.15, 0.20))
+	_gb(geo, "stone_dark", id, Vector3(cx, 0.08, -1.82), Vector3(dw + 0.36, 0.16, 0.54))
+	_gb(geo, "wood", id, Vector3(cx, cy, -1.585), Vector3(dw, h, 0.08))
+	# Нижняя филёнка: рамка из молдингов.
+	var py := 1.03
+	_gb(geo, "wood_light", id, Vector3(cx, py + 0.30, -1.64), Vector3(dw - 0.20, 0.06, 0.045))
+	_gb(geo, "wood_light", id, Vector3(cx, py - 0.30, -1.64), Vector3(dw - 0.20, 0.06, 0.045))
+	for k in [-1.0, 1.0]:
+		_gb(geo, "wood_light", id, Vector3(cx + k * (hw - 0.13), py, -1.64),
+			Vector3(0.06, 0.54, 0.045))
+	# Верхнее застекление с переплётом.
+	_gb(geo, "glass", id, Vector3(cx, 1.80, -1.62), Vector3(dw - 0.28, 0.60, 0.05))
+	_gb(geo, "wood_light", id, Vector3(cx, 2.13, -1.65), Vector3(dw - 0.14, 0.06, 0.045))
+	_gb(geo, "wood_light", id, Vector3(cx, 1.47, -1.65), Vector3(dw - 0.14, 0.06, 0.045))
+	for k in [-1.0, 1.0]:
+		_gb(geo, "wood_light", id, Vector3(cx + k * (hw - 0.10), 1.80, -1.65),
+			Vector3(0.06, 0.72, 0.045))
+	_gb(geo, "wood_light", id, Vector3(cx, 1.80, -1.65), Vector3(0.035, 0.60, 0.045))
+	_gb(geo, "wood_light", id, Vector3(cx, 1.80, -1.656), Vector3(dw - 0.28, 0.035, 0.045))
+	# Латунная ручка на планке.
+	_gb(geo, "metal", id, Vector3(cx, 0.57, -1.635), Vector3(dw - 0.08, 0.16, 0.03))
+	var hx := cx + hw - 0.11
+	_gb(geo, "brass", id, Vector3(hx, 1.27, -1.632), Vector3(0.07, 0.24, 0.025))
+	_gc(geo, "brass", id, Vector3(hx, 1.30, -1.655), 0.018, 0.06, Vector3(PI * 0.5, 0.0, 0.0), "tile")
+	_gc(geo, "brass", id, Vector3(hx, 1.25, -1.675), 0.022, 0.16, Vector3.ZERO, "tile")
+
+
+## Полосатый навес-маркиза со скруглёнными фестонами и металлическим каркасом.
+func _shop_awning(geo: Dictionary, x0: float, x1: float) -> void:
+	var id := Transform3D.IDENTITY
+	var width := x1 - x0
+	var cx := (x0 + x1) * 0.5
+	var y_wall := 2.42
+	var z_wall := -1.57
+	var run := 0.98
+	var drop := 0.32
+	var slope_len := sqrt(run * run + drop * drop)
+	var tilt := -atan2(drop, run)
+	var z_out := z_wall - run
+	var y_out := y_wall - drop
+	var cy := (y_wall + y_out) * 0.5
+	var cz := (z_wall + z_out) * 0.5
+	var stripes := 6
+	var sw := width / float(stripes)
+	_gb(geo, "wood", id, Vector3(cx, cy - 0.012, cz), Vector3(width, 0.03, slope_len),
+		Vector3(tilt, 0.0, 0.0))
+	for i in stripes:
+		var mat := "accent" if i % 2 == 0 else "cream"
+		var sx := x0 + sw * (i + 0.5)
+		_gb(geo, mat, id, Vector3(sx, cy, cz), Vector3(sw + 0.004, 0.05, slope_len),
+			Vector3(tilt, 0.0, 0.0))
+		# Фестон: полоса-подвес и скруглённый низ.
+		_gb(geo, mat, id, Vector3(sx, y_out - 0.085, z_out - 0.012), Vector3(sw + 0.004, 0.17, 0.035))
+		_gc(geo, mat, id, Vector3(sx, y_out - 0.17, z_out - 0.012), sw * 0.5, 0.035,
+			Vector3(PI * 0.5, 0.0, 0.0), "tile")
+	# Каркас: передняя штанга и два кронштейна к стене.
+	_gc(geo, "metal", id, Vector3(cx, y_out - 0.02, z_out - 0.035), 0.022, width - 0.08,
+		Vector3(0.0, 0.0, PI * 0.5), "tile")
+	for ax in [x0 + 0.14, x1 - 0.14]:
+		var a := Vector3(ax, 1.96, -1.60)
+		var b := Vector3(ax, y_out - 0.03, z_out - 0.03)
+		var d := b - a
+		_gc(geo, "metal", id, (a + b) * 0.5, 0.02, d.length(),
+			Vector3(atan2(d.z, d.y), 0.0, 0.0), "tile")
+
+
+## Фонарь на кованом кронштейне: тёплое гранёное стекло, колпак, чаша.
+func _shop_lantern(geo: Dictionary, x: float, y: float) -> void:
+	var id := Transform3D.IDENTITY
+	var lz := -1.97
+	_gb(geo, "metal", id, Vector3(x, y + 0.24, -1.60), Vector3(0.11, 0.24, 0.06))
+	_gc(geo, "metal", id, Vector3(x, y + 0.26, (lz - 1.57) * 0.5), 0.022,
+		absf(lz + 1.57) + 0.02, Vector3(PI * 0.5, 0.0, 0.0), "tile")
+	var a := Vector3(x, y + 0.10, -1.61)
+	var b := Vector3(x, y + 0.25, lz + 0.05)
+	var d := b - a
+	_gc(geo, "metal", id, (a + b) * 0.5, 0.018, d.length(),
+		Vector3(atan2(d.z, d.y), 0.0, 0.0), "tile")
+	_gc(geo, "metal", id, Vector3(x, y + 0.24, lz), 0.016, 0.06, Vector3.ZERO, "tile")
+	_gc(geo, "lamp", id, Vector3(x, y - 0.005, lz), 0.125, 0.26, Vector3.ZERO, "lantern")
+	_gk(geo, "metal", id, Vector3(x, y + 0.19, lz), 0.185, 0.13)
+	_gc(geo, "metal", id, Vector3(x, y - 0.165, lz), 0.055, 0.06, Vector3.ZERO, "lantern")
+	_gs(geo, "brass", id, Vector3(x, y - 0.225, lz), Vector3(0.035, 0.04, 0.035))
+
+
+## Деревянный прилавок перед витриной: столешница, филёнки, угловые стойки.
+func _shop_counter(geo: Dictionary, cx: float, w: float) -> void:
+	var id := Transform3D.IDENTITY
+	_gb(geo, "wood", id, Vector3(cx, 0.425, -1.80), Vector3(w, 0.85, 0.52))
+	_gb(geo, "wood_light", id, Vector3(cx, 0.88, -1.815), Vector3(w + 0.14, 0.06, 0.64))
+	for s: float in [-1.0, 1.0]:
+		var px := cx + s * (w * 0.25 - 0.02)
+		_gb(geo, "wood_light", id, Vector3(px, 0.42, -2.085), Vector3(w * 0.5 - 0.20, 0.58, 0.05))
+		_gb(geo, "wood", id, Vector3(px, 0.42, -2.072), Vector3(w * 0.5 - 0.34, 0.42, 0.02))
+		_gb(geo, "wood_light", id, Vector3(cx + s * (w * 0.5 - 0.045), 0.43, -2.10),
+			Vector3(0.09, 0.86, 0.09))
+
+
+## Бутылка кваса: корпус, покатые плечи, горлышко, венчик (высота ~h).
+func _bottle(geo: Dictionary, base: Vector3, h: float) -> void:
+	var id := Transform3D.IDENTITY
+	_gc(geo, "amber", id, base + Vector3(0.0, h * 0.33, 0.0), h * 0.175, h * 0.62, Vector3.ZERO, "tile")
+	_gs(geo, "amber", id, base + Vector3(0.0, h * 0.64, 0.0), Vector3(h * 0.135, h * 0.14, h * 0.135))
+	_gc(geo, "amber", id, base + Vector3(0.0, h * 0.80, 0.0), h * 0.062, h * 0.24, Vector3.ZERO, "tile")
+	_gc(geo, "amber", id, base + Vector3(0.0, h * 0.925, 0.0), h * 0.078, h * 0.035, Vector3.ZERO, "tile")
+
+
+## Деревянный ящик с тёмной обвязкой; pos — центр, yaw — поворот вокруг Y.
+func _crate(geo: Dictionary, pos: Vector3, size: Vector3, yaw: float) -> void:
+	var id := Transform3D.IDENTITY
+	var rot := Vector3(0.0, yaw, 0.0)
+	var basis := Basis.from_euler(rot)
+	_gb(geo, "wood_light", id, pos, size, rot)
+	_gb(geo, "wood", id, pos + Vector3(0.0, size.y * 0.5 - 0.03, 0.0),
+		Vector3(size.x + 0.03, 0.05, size.z + 0.03), rot)
+	_gb(geo, "wood", id, pos + Vector3(0.0, -size.y * 0.5 + 0.03, 0.0),
+		Vector3(size.x + 0.03, 0.05, size.z + 0.03), rot)
+	for k in [-1.0, 1.0]:
+		for face in [-1.0, 1.0]:
+			var off := basis * Vector3(k * (size.x * 0.5 - 0.035), 0.0, face * (size.z * 0.5 + 0.008))
+			_gb(geo, "wood", id, pos + off, Vector3(0.055, size.y - 0.02, 0.025), rot)
+
+
+## Дубовая бочка у входа: пузатое тело вращения и три железных обруча.
+func _barrel(geo: Dictionary, pos: Vector3, radius: float, height: float) -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := radius
+	var h := height
+	var profile := [
+		Vector2(0.0, 0.0), Vector2(r * 0.78, 0.0), Vector2(r * 0.78, 0.0),
+		Vector2(r * 0.93, h * 0.16), Vector2(r, h * 0.5),
+		Vector2(r * 0.93, h * 0.84), Vector2(r * 0.78, h),
+		Vector2(r * 0.78, h), Vector2(r * 0.66, h + 0.012), Vector2(0.0, h + 0.012),
+	]
+	_lathe(tool, profile, 20, Transform3D(Basis(), pos))
+	geo["extra"].append({"mesh": tool.commit(), "mat": "wood"})
+	for hoop in [[0.16, 0.93], [0.5, 1.0], [0.84, 0.93]]:
+		_gr(geo, "metal", Transform3D.IDENTITY,
+			pos + Vector3(0.0, h * float(hoop[0]), 0.0), r * float(hoop[1]) + 0.006, 0.016)
+
+
+## Мешок с завязанным горлом; body — центр низа, radii — полуоси.
+func _sack(geo: Dictionary, pos: Vector3, radii: Vector3, yaw: float, tilt := 0.0) -> void:
+	var id := Transform3D.IDENTITY
+	var rot := Vector3(tilt, yaw, 0.0)
+	var center := pos + Vector3(0.0, radii.y, 0.0)
+	_gs(geo, "sack", id, center, radii, rot)
+	var top := center + Basis.from_euler(rot) * Vector3(0.0, radii.y * 0.92, 0.0)
+	_gc(geo, "sack", id, top + Vector3(0.0, 0.035, 0.0), 0.075, 0.12, rot, "cone")
+	_gc(geo, "wood", id, top + Vector3(0.0, 0.005, 0.0), 0.064, 0.04, rot, "tile")
+
+
+func _shop_side_windows(geo: Dictionary, hw: float, hd: float) -> void:
+	var right := Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(hw - hd, 0.0, 0.0))
+	var left := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(hd - hw, 0.0, 0.0))
+	var back := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+	_shop_window(geo, 0.0, 1.56, 0.95, 1.05, right)
+	_shop_window(geo, 0.0, 1.56, 0.95, 1.05, left)
+	_shop_window(geo, 0.0, 1.56, 1.10, 1.05, back)
+
+
+## «Лавка города»: витрина с прилавком слева, дверь справа, навес над витриной,
+## фонарь и бочки у входа.
+func _shop_facade_sales(geo: Dictionary) -> void:
+	var id := Transform3D.IDENTITY
+	_shop_sign(geo)
+	_shop_window(geo, -0.72, 1.54, 1.12, 1.12)
+	_shop_door(geo, 0.86)
+	_shop_awning(geo, -1.44, 0.00)
+	_shop_lantern(geo, 1.72, 2.06)
+	_shop_counter(geo, -0.72, 1.30)
+	# Ящик с бутылками и пара бутылок на прилавке.
+	_crate(geo, Vector3(-1.12, 1.02, -1.86), Vector3(0.36, 0.22, 0.28), 0.12)
+	for off in [Vector3(-0.09, 0.0, -0.05), Vector3(0.02, 0.0, 0.06), Vector3(0.10, 0.0, -0.04)]:
+		_bottle(geo, Vector3(-1.12, 1.06, -1.86) + off, 0.30)
+	_bottle(geo, Vector3(-0.74, 0.91, -1.90), 0.31)
+	_bottle(geo, Vector3(-0.58, 0.91, -1.86), 0.29)
+	# Бутылки на каменном подоконнике.
+	for bx in [-1.15, -1.02, -0.89]:
+		_bottle(geo, Vector3(bx, 0.98, -1.69), 0.27)
+	# Небольшая стойка-ценник на прилавке.
+	_gb(geo, "wood", id, Vector3(-0.30, 0.985, -1.92), Vector3(0.20, 0.15, 0.03), Vector3(-0.25, 0.15, 0.0))
+	_gb(geo, "cream", id, Vector3(-0.298, 0.99, -1.935), Vector3(0.16, 0.11, 0.012), Vector3(-0.25, 0.15, 0.0))
+	# Бочки у правого угла и ящик у левого.
+	_barrel(geo, Vector3(1.72, 0.0, -2.04), 0.21, 0.54)
+	_barrel(geo, Vector3(2.18, 0.0, -1.80), 0.185, 0.46)
+	_crate(geo, Vector3(-2.08, 0.21, -1.96), Vector3(0.40, 0.42, 0.40), -0.22)
+
+
+## «Магазин товаров»: дверь слева, витрина с навесом справа, фонарь, мешки и
+## ящики с бочкой у входа.
+func _shop_facade_supply(geo: Dictionary) -> void:
+	var id := Transform3D.IDENTITY
+	_shop_sign(geo)
+	_shop_window(geo, 0.72, 1.54, 1.12, 1.12)
+	_shop_door(geo, -0.86)
+	_shop_awning(geo, 0.00, 1.44)
+	_shop_lantern(geo, -1.72, 2.06)
+	# Мешки у левого угла: два на земле, один лежит сверху.
+	_sack(geo, Vector3(-1.84, 0.0, -1.94), Vector3(0.27, 0.18, 0.22), 0.15)
+	_sack(geo, Vector3(-1.72, 0.30, -1.87), Vector3(0.20, 0.13, 0.17), 0.65, 0.10)
+	_sack(geo, Vector3(-2.28, 0.0, -1.94), Vector3(0.23, 0.17, 0.21), -0.35, -0.10)
+	# Бочка между дверью и витриной.
+	_barrel(geo, Vector3(-0.15, 0.0, -1.98), 0.20, 0.52)
+	# Пирамида ящиков справа под витриной, на верхнем — бутылки.
+	_crate(geo, Vector3(1.55, 0.27, -2.00), Vector3(0.62, 0.54, 0.52), 0.10)
+	_crate(geo, Vector3(1.52, 0.71, -1.98), Vector3(0.52, 0.34, 0.46), -0.18)
+	_crate(geo, Vector3(2.22, 0.24, -1.86), Vector3(0.58, 0.48, 0.50), 0.35)
+	_bottle(geo, Vector3(1.44, 0.84, -2.02), 0.30)
+	_bottle(geo, Vector3(1.60, 0.84, -1.95), 0.30)
+	# Пара бутылок на подоконнике.
+	_bottle(geo, Vector3(0.44, 0.98, -1.69), 0.27)
+	_bottle(geo, Vector3(0.58, 0.98, -1.69), 0.27)
+
+
+# ---------------------------------------------------------------------------
+# Земля и дорога
+# ---------------------------------------------------------------------------
 
 func _build_ground() -> void:
 	var center := Vector3((START_X + END_X) * 0.5, 0.0,
