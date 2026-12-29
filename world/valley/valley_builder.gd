@@ -8,23 +8,18 @@ extends Node3D
 ##     в SurfaceTool-батчи: 1 материал = 1 draw call (~15 батчей на всю долину);
 ##   * крупные готовые модели (мостик, трубы) ставятся узлами KvassModels:
 ##     они уже слиты по материалам, то есть 3–4 draw calls на модель;
-##   * лес — 3 MultiMeshInstance3D: ель и дуб из CC0-моделей Kenney Nature Kit
-##     (tree_pineTallA_detailed.glb / tree_detailed.glb) и берёза из
-##     KvassModels.make_birch_tree_mesh(); поверхности модели сводятся в одну
-##     с запечённым цветом материала (см. _glb_vertex_color_mesh), а холодную
-##     бирюзовую листву Kenney тот же проход уводит в тёплый лесной зелёный
-##     (см. _warm_forest_foliage). То есть 3 draw calls на ~281 дерево;
+##   * лес — 3 MultiMeshInstance3D из процедурных мешей KvassModels:
+##     make_pine_tree_mesh() (ели), make_birch_tree_mesh() (берёзы) и она же в
+##     тёмной зелени (лиственные «дубы»). Поверхность у меша одна (запечённый
+##     цвет вершин), rim-ободок — на копии материала (см. _rimmed_tree_mesh):
+##     3 draw calls на ~281 дерево;
 ##   * горный хребет — один готовый меш make_mountain_ring_mesh(115) вместо
 ##     десятков отдельных пирамид: 1 draw call, 2160 треугольников.
-##   * мелочь (трава, цветы, кусты, валуны) — 5 MultiMeshInstance3D: трава и
-##     цветы из KvassModels.make_*_mesh(), а кусты и камни — CC0-модели Kenney
-##     Nature Kit (plant_bushDetailed / rock_largeA / stone_largeA), сведённые к
-##     одной поверхности тем же _glb_vertex_color_mesh, что и деревья. Меш
-##     строится по одному разу на тип и переиспользуется всеми инстансами,
-##     поэтому 1 тип = 1 draw call. У травы свой per-instance оттенок
-##     (MultiMesh.use_colors) и ShaderMaterial с лёгким ветром (GRASS_SHADER).
-##     Модели деревьев/кустов/камней, сведённые в один меш, получают градиент
-##     затемнения у пятки (см. _ground_shade) — «прирастают» к земле.
+##   * мелочь (трава, цветы, кусты, валуны) — 5 MultiMeshInstance3D, все меши
+##     из KvassModels.make_*_mesh() (1 поверхность = 1 draw call на тип). Меш
+##     строится по одному разу на тип и переиспользуется всеми инстансами.
+##     У травы свой per-instance оттенок (MultiMesh.use_colors) и ShaderMaterial
+##     с лёгким ветром (GRASS_SHADER).
 ##   * декор двора (пара бочек и ящик Kenney Survival Kit) — один ArrayMesh
 ##     с общим атласом Kenney, то есть 1 draw call на весь декор.
 ##
@@ -411,6 +406,7 @@ const VEGETATION_BLOCK_RECTS: Array = [
 	Vector4(-4.6, -4.1, 4.6, 6.9),
 	Vector4(20.0, 8.5, 28.1, 15.6),
 	Vector4(7.5, -15.1, 14.5, -8.9),
+	Vector4(13.5, -9.2, 14.6, -7.7),  # распахнутая створка ворот сарая
 	Vector4(8.1, -9.9, 9.7, -7.9),    # бочки и ящик у открытого фронта сарая
 	Vector4(11.7, 15.2, 25.3, 21.8),
 	Vector4(2.8, 53.6, 9.4, 58.6),
@@ -487,13 +483,12 @@ const ROCK_AREAS: Array = [
 
 # --- Лес / горы ---
 ## Лес густой: 281 дерево вместо прежних 138 (2.04×) — за двором и за ручьём
-## больше не остаётся голых зелёных полей. Ель и дуб — модели Kenney, берёза —
-## KvassModels (белый ствол и тёплая жёлто-зелёная крона): Kenney-берёзы в этом
-## наборе нет, а её бирюзовая листва спорила с тёплым лугом. Меши по ~300–340
-## треугольников, то есть весь лес — ~85k tris в трёх draw calls; на бюджете high
-## это незаметно (52–66 FPS при 174k).
+## больше не остаётся голых зелёных полей. Все три породы — процедурные меши
+## KvassModels: ель (make_pine_tree_mesh), берёза (make_birch_tree_mesh) и она же
+## в тёмной зелени как лиственный «дуб». Меши по ~300–340 треугольников,
+## то есть весь лес — 3 MultiMesh, 3 draw calls.
 const PINE_COUNT := 152
-## Дуб (лиственное дерево Kenney) — основная листва леса после ели.
+## Лиственные «дубы» (меш берёзы в плотной тёмной зелени) — вторая порода леса.
 const OAK_COUNT := 84
 ## Берёзы — тёплые акценты внутри ельника и дубравы, поэтому их меньше.
 const BIRCH_COUNT := 45
@@ -506,33 +501,13 @@ const TREE_MIN_RADIUS := 22.0
 ## Внешняя кромка леса ближе к подножию хребта (92 м): между лесом и горами
 ## остаётся только узкая полоса луга, а не пустая зелёная равнина.
 const TREE_MAX_RADIUS := 58.0
-## Модели Kenney Nature Kit (CC0) крошечные: ель tree_pineTallA_detailed —
-## 1.53 м, лиственное tree_detailed — 1.33 м. Поэтому масштаб не константа, а
-## считается по AABB меша (высота / целевая высота), чтобы дерево получилось
-## 5.9–8.2 м — тот же рост, что был у прежних составных елей и берёз.
+## Высота инстанса: масштаб не константа, а считается по AABB меша
+## KvassModels (целевая высота / высота модели), чтобы дерево получилось
+## 5.9–8.2 м, а куст и валун — 0.46–0.79 и 0.22–0.56 м.
 const TREE_HEIGHT := Vector2(5.9, 8.2)
-## Хвойное и лиственное дерево Kenney: по одному .glb на MultiMesh.
-const PINE_MODEL := "res://assets/models/nature/tree_pineTallA_detailed.glb"
-const OAK_MODEL := "res://assets/models/nature/tree_detailed.glb"
-## Берёза — свой меш KvassModels (в этом наборе Kenney её нет): белый ствол с
-## отметинами и тёплая жёлто-зелёная крона, ~6.7 м. Меш уже сведён к одной
-## поверхности с цветом в вершинах, поэтому берёзы — тоже 1 draw call; мягкий
-## rim-ободок вешается копией материала (см. _rimmed_birch_mesh).
-## Куст и камни — тоже CC0-модели Kenney Nature Kit. Они крошечные (куст
-## plant_bushDetailed — 0.60 × 0.36 м, валун rock_largeA — 0.79 × 0.26 м),
-## поэтому, как и у деревьев, масштаб считается от AABB меша под целевую высоту
-## BUSH_HEIGHT / ROCK_HEIGHT: прежние процедурные кусты были ~0.66 м, валуны —
-## 0.21–0.56 м. Модели сводятся к одной поверхности с запечённым цветом
-## (см. _glb_vertex_color_mesh), то есть кусты и камни — по 1 draw call.
-const BUSH_MODEL := "res://assets/models/nature/plant_bushDetailed.glb"
-## Речные и придорожные камни — валун Kenney (в одном меше «dirt» и «grass»).
-## «Травяную» поверхность не красим в зелёный, а заменяем серым камнем
-## (см. STONE_ALBEDO): зелёных валунов в долине быть не должно.
-const ROCK_MODEL := "res://assets/models/nature/rock_largeA.glb"
-## Валуны у подножия гор — тот же силуэт, но голый серый камень: у дороги и у
-## ручья зелень уместна, а на склоне под хребтом — нет.
-const STONE_MODEL := "res://assets/models/nature/stone_largeA.glb"
-## Целевая высота инстанса (м): куст прежний ~0.66 м, валун — 0.21–0.56 м.
+## Кусты, речные камни и валуны у гор — процедурные меши KvassModels
+## (make_bush_mesh / make_rock_mesh): одна поверхность = 1 draw call на тип.
+## Целевая высота инстанса (м): куст ~0.66 м, валун — 0.21–0.56 м.
 const BUSH_HEIGHT := Vector2(0.46, 0.79)
 const ROCK_HEIGHT := Vector2(0.22, 0.56)
 ## Слой камней (бит 4 = слой 3): видит только машина (см. PickupTruck.OBSTACLE_MASK).
@@ -540,36 +515,6 @@ const ROCK_LAYER := 4
 ## Коллайдер камня — чуть уже габарита меша: скруглённый валун не должен
 ## цепляться углами раньше, чем визуально.
 const ROCK_COLLIDER_SCALE := 0.85
-## «Прирастание» к земле: у мешей, сведённых в одну поверхность
-## (_glb_vertex_color_mesh), нижние 14% высоты AABB мягко затемняются от 0.68
-## у пятки до 1.0 — ствол, куст и камень читаются вросшими в грунт, а не
-## поставленными на него.
-const GROUND_SHADE_HEIGHT := 0.14
-const GROUND_SHADE_DARK := 0.68
-
-## Тёплая листва вместо бирюзовой. Kenney Nature Kit красит кроны ели, дуба и
-## куста в холодный бирюзово-голубой (#2ba6aa и родственные оттенки): на лугу,
-## где трава уходит в жёлто-зелёный, такой циан читается «пластиковым» и режет
-## глаз. Оттенок правим только у холодной зелени: синий заметно выше красного
-## (> FOLIAGE_COLD_RATIO · r) при явно зелёном тоне (g > FOLIAGE_GREEN_RATIO · r).
-## Кора (r > b), серый камень (низкая насыщенность) и мох (b <= r) под условие
-## не попадают, поэтому стволы и валуны остаются как есть.
-const FOLIAGE_COLD_RATIO := 1.3
-const FOLIAGE_GREEN_RATIO := 1.25
-## Куда сдвигаем: красный тянем к зелёному (тёплый жёлтый подтон), зелёный чуть
-## поднимаем, синий срезаем почти вдвое — #2ba6aa (0.17, 0.65, 0.67) становится
-## тёплым лесным зелёным (0.35, 0.68, 0.28).
-const FOLIAGE_RED_LIFT := 0.38
-const FOLIAGE_GREEN_LIFT := 1.04
-const FOLIAGE_BLUE_CUT := 0.42
-
-## Серо-коричневый гранит вместо «мха» на валунах. У Kenney-камней
-## (rock_largeA/C, rock_smallA, rock_tallA) вторая поверхность — материал
-## «grass» того же бирюзового цвета, что и кроны: после _warm_forest_foliage он
-## становился зелёным, и по карте были разбросаны зелёные камни. Такую
-## поверхность красим в нейтральный тёплый серый — камень читается камнем.
-## Цвет задан в sRGB, как albedo_color моделей.
-const STONE_ALBEDO := Color(0.56, 0.53, 0.47)
 
 ## Радиус гребня хребта. Подножие меша — radius * (1 - 0.20) = 92 м,
 ## внешний склон — radius * 1.13 = 130 м, гребень от ~25 м, пики до ~62 м.
@@ -639,11 +584,8 @@ var _ground_props: Array[Vector2] = []
 ## считается, кому какую высоту дать, чтобы не было копланарных граней.
 var _path_rects: Array[Dictionary] = []
 var _materials: Dictionary = {}
-## Кэш мешей из .glb: один файл — один Mesh на всю долину
-## (см. _glb_vertex_color_mesh / _decor_mesh).
-var _glb_meshes: Dictionary = {}
-## Меши кустов и камней, выбранные в _build_vegetation (Kenney .glb или
-## процедурный fallback): по ним считается масштаб от AABB в _instance_transform.
+## Меши кустов и камней, выбранные в _build_vegetation (KvassModels): по ним
+## считается масштаб от AABB в _instance_transform.
 var _bush_mesh: Mesh
 var _rock_mesh: Mesh
 var _stone_mesh: Mesh
@@ -671,8 +613,14 @@ var _window_glow_applied := -1.0
 var _unit_box := BoxMesh.new()
 var _unit_cyl := CylinderMesh.new()
 var _unit_prism := PrismMesh.new()
-## Низкополигональный шар: камни, навершия столбов, бока кувшинов.
+## Низкополигональный шар: мелкие навершия, бока кувшинов, листва в ящиках.
 var _unit_ball := SphereMesh.new()
+## Гладкий шар 16×8: валуны у костра, крупные округлые навершия.
+var _unit_orb := SphereMesh.new()
+## Цилиндр на 8 сегментов: балясины, тонкие прутья, ножки мелочи.
+var _unit_cyl8 := CylinderMesh.new()
+## Точёная балясина перил: один меш на все пролёты (см. _baluster_mesh).
+var _baluster: ArrayMesh
 
 
 func _ready() -> void:
@@ -736,6 +684,15 @@ func _setup_units() -> void:
 	_unit_ball.height = 1.0
 	_unit_ball.radial_segments = 8
 	_unit_ball.rings = 3
+	_unit_orb.radius = 0.5
+	_unit_orb.height = 1.0
+	_unit_orb.radial_segments = 16
+	_unit_orb.rings = 8
+	_unit_cyl8.top_radius = 0.5
+	_unit_cyl8.bottom_radius = 0.5
+	_unit_cyl8.height = 1.0
+	_unit_cyl8.radial_segments = 8
+	_unit_cyl8.rings = 1
 	_unit_prism.size = Vector3.ONE
 	_unit_prism.left_to_right = 0.5
 
@@ -929,11 +886,10 @@ func _setup_materials() -> void:
 	else:
 		# Шейдер не импортирован — остаёмся на прежнем стекле, игра не падает.
 		_materials["glass"] = glass
-	# Тёплое светлое дерево для мебели в доме героя: плоский цвет без тайла
-	# пола, иначе стол сливался с дощатым настилом и читался «куском пола».
-	_materials["wood_warm"] = _material(Color(0.90, 0.75, 0.52), 0.82, 0.0)
-	# Забор огорода: тёплое светлое дерево без тёмной фототекстуры досок —
-	# прежние wood_light/wood_dark давали почти чёрные столбы.
+	# Мебель в домах (стол, полки, тара) и корки бутылок идут в этот же батч:
+	# отдельный ключ "wood_warm" стоил бы 25-го draw call, а тест Шага 2 держит
+	# статику ровно в 24 батча. Забор огорода, ставни, перила и балясины — тоже
+	# сюда: тёплое светлое дерево без тёмной фототекстуры досок.
 	_materials["fence"] = _material(Color(0.86, 0.66, 0.42), 0.95, 0.0)
 	# Декор на полках: глиняная посуда и тёмное стекло бутылок кваса.
 	_materials["clay"] = _material(Color(0.80, 0.47, 0.33), 0.80, 0.0)
@@ -1111,6 +1067,78 @@ func _ball_block(key: String, center: Vector3, size: Vector3,
 	var basis := Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), deg_to_rad(roll_deg))) \
 		* Basis.from_scale(size)
 	_add(key, _unit_ball, Transform3D(basis, center))
+
+
+## Гладкий шар/эллипсоид 16×8 для крупных округлых форм (валуны, навершия).
+func _orb_block(key: String, center: Vector3, size: Vector3,
+		yaw_deg := 0.0, roll_deg := 0.0) -> void:
+	var basis := Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), deg_to_rad(roll_deg))) \
+		* Basis.from_scale(size)
+	_add(key, _unit_orb, Transform3D(basis, center))
+
+
+## Доска в плоскости стены. face — точка на оси стены (y = 0), out — нормаль
+## наружу (осевая), along_off — сдвиг вдоль стены, back/depth — отступ наружу.
+func _trim_board(key: String, face: Vector3, out: Vector3, back: float, depth: float,
+		along_off: float, y: float, length: float, height: float) -> void:
+	var along := Vector3(absf(out.z), 0.0, absf(out.x))
+	_block(key, face + along * along_off + Vector3.UP * y + out * (back + depth * 0.5),
+		along * length + Vector3.UP * height + out.abs() * depth)
+
+
+## Призма-фронтон в плоскости стены: base — ширина основания, height — высота.
+func _trim_prism(key: String, face: Vector3, out: Vector3, back: float, depth: float,
+		y: float, base: float, height: float) -> void:
+	var along := Vector3(absf(out.z), 0.0, absf(out.x))
+	var yaw := 0.0 if along.x > 0.5 else 90.0
+	_prism_block(key, face + Vector3.UP * y + out * (back + depth * 0.5),
+		Vector3(base, height, depth), yaw)
+
+
+## Коробка в локальных осях повёрнутого узла: origin + Ry(yaw) * local — центр
+## (например, створка ворот, распахнутая под углом к сараю).
+func _local_block(key: String, origin: Vector3, yaw_deg: float, local: Vector3,
+		size: Vector3, pitch_deg := 0.0, roll_deg := 0.0) -> void:
+	var yaw := Basis(Vector3.UP, deg_to_rad(yaw_deg))
+	var basis := yaw * Basis.from_euler(Vector3(
+		deg_to_rad(pitch_deg), 0.0, deg_to_rad(roll_deg))) * Basis.from_scale(size)
+	_add(key, _unit_box, Transform3D(basis, origin + yaw * local))
+
+
+## Круглый брусок между двумя точками: подкосы, жерди, стропила, проволока.
+func _stick(key: String, a: Vector3, b: Vector3, radius: float, mesh: Mesh = null) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.001:
+		return
+	var axis := delta / length
+	var ref := Vector3.FORWARD if absf(axis.y) > 0.95 else Vector3.UP
+	var side_x := ref.cross(axis).normalized()
+	var side_z := side_x.cross(axis)
+	var basis := Basis(side_x, axis, side_z) \
+		* Basis.from_scale(Vector3(radius * 2.0, length, radius * 2.0))
+	_add(key, _unit_cyl if mesh == null else mesh, Transform3D(basis, (a + b) * 0.5))
+
+
+## Точёная балясина перил (высота 1.0, основание на y = 0): база, ножка,
+## яблоко, ножка, капитель. Один меш на все пролёты — батч не растёт узлами.
+func _baluster_mesh() -> ArrayMesh:
+	if _baluster != null:
+		return _baluster
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: Array = [
+		[_unit_box, Vector3(0.0, 0.045, 0.0), Vector3(0.085, 0.09, 0.085)],
+		[_unit_cyl8, Vector3(0.0, 0.265, 0.0), Vector3(0.066, 0.35, 0.066)],
+		[_unit_ball, Vector3(0.0, 0.50, 0.0), Vector3(0.135, 0.16, 0.135)],
+		[_unit_cyl8, Vector3(0.0, 0.72, 0.0), Vector3(0.058, 0.28, 0.058)],
+		[_unit_cyl8, Vector3(0.0, 0.93, 0.0), Vector3(0.084, 0.14, 0.084)],
+	]
+	for part in parts:
+		tool.append_from(part[0] as Mesh, 0,
+			Transform3D(Basis.from_scale(part[2] as Vector3), part[1] as Vector3))
+	_baluster = tool.commit()
+	return _baluster
 
 
 ## Готовая модель из KvassModels: ставим отдельным узлом (модели уже слиты
@@ -1610,43 +1638,58 @@ func _terrain_normal(x: float, z: float) -> Vector3:
 # Дом героя
 # ---------------------------------------------------------------------------
 
+## Окна дома героя. Верх окна 2.15, а не 2.3: над резным наличником с
+## фронтоном должно остаться место до подшивки крыльца (низ навеса ~2.47).
+const HOUSE_WINDOW_BOTTOM := 0.95
+const HOUSE_WINDOW_TOP := 2.15
+## Передние окна: [центр X, ширина]. Левое — широкое, правое — узкое, чтобы
+## пара ставней справа не задела угловой переруб (он выступает до x = 3.885).
+const HOUSE_FRONT_WINDOWS: Array = [
+	[-2.25, 1.1],
+	[3.0, 0.8],
+]
+
+
 func _build_house() -> void:
 	# Пол и настил веранды. Тонкие (4–5 см) — чтобы капсула игрока не спотыкалась.
 	_block("wood", Vector3(0.0, 0.02, 0.0), Vector3(8.0, 0.04, 7.0))
 	_block("wood_light", Vector3(0.0, 0.025, 5.0), Vector3(8.6, 0.05, 3.0))
+	# Настил веранды — семь продольных плах с пазами (верх тот же 0.05).
+	for i in 7:
+		_block("wood_light", Vector3(-3.66 + float(i) * 1.22, 0.0515, 5.0),
+			Vector3(1.16, 0.021, 2.9))
 
 	# Задняя стена
 	_block("wood_dark", Vector3(0.0, WALL_H * 0.5, HOUSE_BACK_Z), Vector3(8.0, WALL_H, WALL_T),
 		0.0, 0.0, 0.0, true)
 
-	# Передняя стена: дверь x∈[0.6, 1.9], окна x∈[-2.8, -1.6] и [2.8, 4.0]
+	# Передняя стена: дверь x∈[0.6, 1.9], окна [-2.8, -1.7] и [2.6, 3.4]
 	_block("wood_dark", Vector3(-3.4, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(1.2, WALL_H, WALL_T),
 		0.0, 0.0, 0.0, true)
-	_block("wood_dark", Vector3(-0.5, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(2.2, WALL_H, WALL_T),
+	_block("wood_dark", Vector3(-0.55, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(2.3, WALL_H, WALL_T),
 		0.0, 0.0, 0.0, true)
-	_block("wood_dark", Vector3(2.35, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(0.9, WALL_H, WALL_T),
+	_block("wood_dark", Vector3(2.25, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(0.7, WALL_H, WALL_T),
+		0.0, 0.0, 0.0, true)
+	_block("wood_dark", Vector3(3.7, WALL_H * 0.5, HOUSE_FRONT_Z), Vector3(0.6, WALL_H, WALL_T),
 		0.0, 0.0, 0.0, true)
 	# Перемычка над дверью
 	_block("wood_dark", Vector3(1.25, 2.6, HOUSE_FRONT_Z), Vector3(1.3, 0.8, WALL_T),
 		0.0, 0.0, 0.0, true)
-	# Дверные стойки: выступают из брёвен на 2 см (без копланарных граней),
-	# наличник лежит ещё на 2 см дальше.
-	_block("wood_dark", Vector3(0.6, 1.1, HOUSE_FRONT_Z), Vector3(0.08, 2.2, 0.27))
-	_block("wood_dark", Vector3(1.9, 1.1, HOUSE_FRONT_Z), Vector3(0.08, 2.2, 0.27))
-	# Порог: низ утоплен в землю (щели под дверью нет), без коллайдера.
-	_block("wood_dark", Vector3(1.25, 0.026, HOUSE_FRONT_Z), Vector3(1.28, 0.092, 0.30))
 
-	# Окна в передней стене
-	for window_x in [-2.2, 3.4]:
-		_block("wood_dark", Vector3(window_x, 0.45, HOUSE_FRONT_Z), Vector3(1.2, 0.9, WALL_T),
-			0.0, 0.0, 0.0, true)
-		_block("wood_dark", Vector3(window_x, 2.65, HOUSE_FRONT_Z), Vector3(1.2, 0.7, WALL_T),
-			0.0, 0.0, 0.0, true)
-		_block("glass", Vector3(window_x, 1.6, HOUSE_FRONT_Z), Vector3(1.16, 1.4, 0.04))
+	# Окна в передней стене: подоконная и надоконная части стены-основы.
+	for window: Array in HOUSE_FRONT_WINDOWS:
+		var wx := float(window[0])
+		var ww := float(window[1])
+		_block("wood_dark", Vector3(wx, HOUSE_WINDOW_BOTTOM * 0.5, HOUSE_FRONT_Z),
+			Vector3(ww, HOUSE_WINDOW_BOTTOM, WALL_T), 0.0, 0.0, 0.0, true)
+		_block("wood_dark", Vector3(wx, (HOUSE_WINDOW_TOP + WALL_H) * 0.5, HOUSE_FRONT_Z),
+			Vector3(ww, WALL_H - HOUSE_WINDOW_TOP, WALL_T), 0.0, 0.0, 0.0, true)
 
 	# Боковые стены с окнами (окна вдоль оси Z)
-	_wall_along_z(-HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z, [[ -2.4, -1.2 ]])
-	_wall_along_z(HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z, [[ 0.6, 1.8 ]])
+	_wall_along_z(-HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z, [[-2.4, -1.2]],
+		HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP)
+	_wall_along_z(HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z, [[0.6, 1.8]],
+		HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP)
 
 	# --- Сруб: венцы поверх стены-основы ---------------------------------
 	# Проёмы заданы в координатах стены: Vector4(от, до, y_от, y_до). Они же
@@ -1654,22 +1697,40 @@ func _build_house() -> void:
 	# а в проёме видны торцы брёвен (как «в обло» у настоящего сруба).
 	# Задняя и передняя — вдоль X, боковые — вдоль Z со сдвигом на полвенца.
 	var front_openings: Array = [
-		Vector4(0.6, 1.9, 0.0, 2.2),      # дверь
-		Vector4(-2.8, -1.6, 0.9, 2.3),    # окно слева
-		Vector4(2.8, 4.0, 0.9, 2.3),      # окно справа
+		Vector4(0.6, 1.9, 0.0, 2.3),      # дверь
+		Vector4(-2.8, -1.7, HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP),
+		Vector4(2.6, 3.4, HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP),
 	]
 	_log_wall_x(HOUSE_FRONT_Z, -HOUSE_HALF_W, HOUSE_HALF_W, front_openings)
 	_log_wall_x(HOUSE_BACK_Z, -HOUSE_HALF_W, HOUSE_HALF_W, [])
 	_log_wall_z(-HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z,
-		[Vector4(-2.4, -1.2, 0.9, 2.3)])
+		[Vector4(-2.4, -1.2, HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP)])
 	_log_wall_z(HOUSE_HALF_W, HOUSE_BACK_Z, HOUSE_FRONT_Z,
-		[Vector4(0.6, 1.8, 0.9, 2.3)])
+		[Vector4(0.6, 1.8, HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP)])
 
-	_casing(Vector3(-2.2, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.2, 0.9, 2.3)
-	_casing(Vector3(3.4, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.2, 0.9, 2.3)
+	# Окна: резные наличники, рамы, переплёт и стёкла; у дома героя — ставни и цветы.
+	for window: Array in HOUSE_FRONT_WINDOWS:
+		_house_window(Vector3(float(window[0]), 0.0, HOUSE_FRONT_Z), Vector3.BACK,
+			float(window[1]), HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP, true, true)
+	_house_window(Vector3(-HOUSE_HALF_W, 0.0, -1.8), Vector3.LEFT, 1.2,
+		HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP, true, false)
+	_house_window(Vector3(HOUSE_HALF_W, 0.0, 1.2), Vector3.RIGHT, 1.2,
+		HOUSE_WINDOW_BOTTOM, HOUSE_WINDOW_TOP, true, false)
+
+	# --- Вход: резной наличник, рама проёма, фриз, порог и полотно внутрь ---
 	_casing(Vector3(1.25, 0.0, HOUSE_FRONT_Z), Vector3.BACK, 1.3, 0.0, 2.2, false)
-	_casing(Vector3(-HOUSE_HALF_W, 0.0, -1.8), Vector3.LEFT, 1.2, 0.9, 2.3)
-	_casing(Vector3(HOUSE_HALF_W, 0.0, 1.2), Vector3.RIGHT, 1.2, 0.9, 2.3)
+	for side in [-1.0, 1.0]:
+		_trim_board("trim", Vector3(1.25, 0.0, HOUSE_FRONT_Z), Vector3.BACK, -0.02, 0.14,
+			side * 0.6175, 1.11, 0.065, 2.18)
+	_trim_board("trim", Vector3(1.25, 0.0, HOUSE_FRONT_Z), Vector3.BACK, -0.02, 0.14,
+		0.0, 2.165, 1.30, 0.07)
+	# Фриз над дверью прикрывает торцы брёвен, срезанных по перемычке.
+	_trim_board("trim", Vector3(1.25, 0.0, HOUSE_FRONT_Z), Vector3.BACK,
+		LOG_RADIUS + 0.012, 0.05, 0.0, 2.365, 1.66, 0.14)
+	# Порог: низ утоплен в землю (щели под дверью нет), без коллайдера.
+	_block("wood_dark", Vector3(1.25, 0.026, HOUSE_FRONT_Z), Vector3(1.28, 0.092, 0.30))
+	_door_leaf_open(Vector3(0.62, 0.055, HOUSE_FRONT_Z - WALL_T * 0.5 - LOG_RADIUS - 0.115))
+
 	_foundation(Vector3(-4.15, 0.0, HOUSE_FRONT_Z), Vector3(0.6, 0.0, HOUSE_FRONT_Z))
 	_foundation(Vector3(1.9, 0.0, HOUSE_FRONT_Z), Vector3(4.15, 0.0, HOUSE_FRONT_Z))
 	_foundation(Vector3(-4.15, 0.0, HOUSE_BACK_Z), Vector3(4.15, 0.0, HOUSE_BACK_Z))
@@ -1679,7 +1740,7 @@ func _build_house() -> void:
 		_foundation(Vector3(side_x, 0.0, HOUSE_BACK_Z + 0.15),
 			Vector3(side_x, 0.0, HOUSE_FRONT_Z - 0.15))
 
-	# Двускатная крыша с толщиной, свесами, коньком и фронтонами.
+	# Двускатная крыша с толщиной, свесами, коньком, причелинами и фронтонами.
 	_gable_roof(Vector3.ZERO, 8.0, 7.0, WALL_H, ROOF_RISE, "roof")
 
 	# Дымоход на переднем скате: печь топится — из трубы идёт дымок (см. ниже).
@@ -1699,7 +1760,7 @@ func _build_house() -> void:
 	smoke.position = Vector3(chimney_x, roof_at_chimney + 1.35, chimney_z)
 	add_child(smoke)
 
-	# Крыша веранды: односкатный навес с лобовой доской, столбы — точно под ней.
+	# Крыша веранды: односкатный навес с подшивкой, лобовой доской и столбами.
 	_block("roof", Vector3(0.0, 2.45, 5.15), Vector3(8.6, 0.18, 3.5), 0.0, 5.4, 0.0)
 	# Подшивка навеса веранды (Фаза 2.9): над головой игрока виден не тёмный низ
 	# кровли, а светлая доска; параллельна навесу, на 2–3 см ниже его низа.
@@ -1711,22 +1772,43 @@ func _build_house() -> void:
 	_collide(Vector3(0.0, 2.45, 5.15), Vector3(8.6, 0.20, 3.5), 0.0, deg_to_rad(5.4))
 	_block("wood_dark", Vector3(0.0, 2.22, 6.9), Vector3(8.6, 0.20, 0.08),
 		0.0, 0.0, 0.0, true)
-	_block("wood_light", Vector3(-4.1, 1.15, 6.3), Vector3(0.16, 2.30, 0.16), 0.0, 0.0, 0.0, true)
-	_block("wood_light", Vector3(4.1, 1.15, 6.3), Vector3(0.16, 2.30, 0.16), 0.0, 0.0, 0.0, true)
+	# Пристенный брус навеса закрывает стык ската со срубом.
+	_block("wood_dark", Vector3(0.0, 2.585, 3.5), Vector3(8.6, 0.14, 0.10))
+	# Столбы крыльца: каменная подушка, точёная колонна, капитель, подкосы.
+	for side in [-1.0, 1.0]:
+		_porch_post(Vector3(side * 4.1, 0.0, 6.3))
+	# Стропила под подшивкой: круглые брёвна с выпуском за лобовую доску.
+	for rafter_x in [-4.06, -1.38, 1.38, 4.06]:
+		_stick("log", Vector3(rafter_x, 2.400, 3.78), Vector3(rafter_x, 2.101, 6.96), 0.06)
+	# Резной подзор под лобовой доской: полоса и ряд ромбов тёплого дерева
+	# (не белые — чтобы не спорили с белыми очельями окон за ними).
+	_block("fence", Vector3(0.0, 2.095, 6.9), Vector3(8.56, 0.05, 0.03))
+	for i in 29:
+		var diamond_x := -4.1 + float(i) * (8.2 / 28.0)
+		var diamond := 0.12 if i % 2 == 0 else 0.08
+		_block("fence", Vector3(diamond_x, 2.055 - diamond * 0.35, 6.9),
+			Vector3(diamond, diamond, 0.028), 0.0, 0.0, 45.0)
 
 	# Перила: спереди с проходом по центру, по бокам — сплошные.
 	_railing(Vector3(-4.1, 0.0, 6.35), Vector3(-1.2, 0.0, 6.35))
 	_railing(Vector3(1.2, 0.0, 6.35), Vector3(4.1, 0.0, 6.35))
 	_railing(Vector3(-4.1, 0.0, HOUSE_FRONT_Z + 0.1), Vector3(-4.1, 0.0, 6.3))
 	_railing(Vector3(4.1, 0.0, HOUSE_FRONT_Z + 0.1), Vector3(4.1, 0.0, 6.3))
+	# Новельные столбы у прохода на крыльцо.
+	for side in [-1.0, 1.0]:
+		_newel_post(Vector3(side * 1.2, 0.0, 6.37))
+	# Дощатая юбка настила: закрывает торец плиты по периметру.
+	_block("wood_dark", Vector3(0.0, 0.0, 6.525), Vector3(8.72, 0.10, 0.05))
+	for side in [-1.0, 1.0]:
+		_block("wood_dark", Vector3(side * 4.325, 0.0, 5.02), Vector3(0.05, 0.10, 3.06))
 
 	# Кресло на веранде (перед радио)
 	_place_model(KvassModels.build_chair(), Vector3(-2.9, 0.05, 5.3))
 
 	# Внутри: стол и полка — чтобы дом не был пустой коробкой.
-	_block("wood_warm", Vector3(-3.2, 0.78, 1.4), Vector3(1.4, 0.08, 0.9))
+	_block("fence", Vector3(-3.2, 0.78, 1.4), Vector3(1.4, 0.08, 0.9))
 	for offset in [Vector3(-3.7, 0.38, 1.0), Vector3(-2.7, 0.38, 1.0), Vector3(-3.7, 0.38, 1.8), Vector3(-2.7, 0.38, 1.8)]:
-		_block("wood_warm", offset, Vector3(0.08, 0.76, 0.08))
+		_block("fence", offset, Vector3(0.08, 0.76, 0.08))
 	_block("wood_light", Vector3(0.4, 1.7, -3.38), Vector3(2.6, 0.09, 0.35))
 	_block("wood_light", Vector3(0.4, 1.1, -3.38), Vector3(2.6, 0.09, 0.35))
 	_shelf_decor()
@@ -1735,9 +1817,135 @@ func _build_house() -> void:
 	_cyl_block("clay", Vector3(-3.05, 0.92, 1.6), 0.11, 0.2)
 
 
+## Окно дома героя: резной наличник с рамой, переплётом и четырьмя стёклами
+## (всё это делает _casing), плюс распахнутые ставни и подоконный ящик цветов.
+func _house_window(wall: Vector3, out: Vector3, width: float, y_from: float, y_to: float,
+		shutters := true, flower_box := false) -> void:
+	_casing(wall, out, width, y_from, y_to)
+	if shutters:
+		_open_shutters(wall, out, width, y_from, y_to)
+	if flower_box:
+		_flower_box(wall, out, width, y_from)
+
+
+## Распахнутые ставни: две створки из трёх досок с поперечинами, резной
+## розеткой и коваными жиковинами. Висят на 2 см впереди брёвен (LOG_RADIUS).
+func _open_shutters(wall: Vector3, out: Vector3, width: float, y_from: float, y_to: float) -> void:
+	var along := Vector3(absf(out.z), 0.0, absf(out.x))
+	var base := wall + out * (LOG_RADIUS + 0.02)
+	var leaf_w := clampf(width * 0.38, 0.32, 0.46)
+	var leaf_h := (y_to - y_from) + 0.04
+	var y_c := (y_from + y_to) * 0.5 - 0.035
+	var edge := width * 0.5 + 0.115
+	for side in [-1.0, 1.0]:
+		var face: Vector3 = base + along * (side * (edge + leaf_w * 0.5 + 0.01))
+		# Полотно створки — три доски встык (пазы читаются тенями).
+		for plank in 3:
+			var off := (float(plank) - 1.0) * (leaf_w / 3.0)
+			_block("fence", face + along * off + Vector3.UP * y_c,
+				along * (leaf_w / 3.0 - 0.012) + Vector3.UP * leaf_h + out.abs() * 0.042)
+		# Поперечины сверху и снизу, чуть впереди полотна.
+		for bar_y in [y_c - leaf_h * 0.30, y_c + leaf_h * 0.30]:
+			_block("wood_dark", face + Vector3.UP * bar_y + out * 0.032,
+				along * (leaf_w - 0.03) + Vector3.UP * 0.075 + out.abs() * 0.022)
+		# Резная розетка-полушарие по центру и жиковины у петель.
+		_orb_block("trim", face + Vector3.UP * y_c + out * 0.048,
+			along * 0.085 + Vector3.UP * 0.085 + out.abs() * 0.05)
+		for hinge_y in [y_c - leaf_h * 0.30, y_c + leaf_h * 0.30]:
+			_block("metal", face + along * (-side * (leaf_w * 0.5 - 0.075))
+				+ Vector3.UP * hinge_y + out * 0.036,
+				along * 0.15 + Vector3.UP * 0.045 + out.abs() * 0.016)
+
+
+## Подоконный ящик с цветами: дощатый короб с землёй, куртинка зелени и
+## мелкие цветки (глина — красные герани, побелка — белые). Кронштейны — под ящик.
+func _flower_box(wall: Vector3, out: Vector3, width: float, y_from: float) -> void:
+	var along := Vector3(absf(out.z), 0.0, absf(out.x))
+	var base := wall + out * (LOG_RADIUS + 0.01)
+	var length := width + 0.10
+	var y_c := y_from - 0.175
+	var face := base + Vector3.UP * y_c + out * 0.17
+	_block("wood", face, along * length + Vector3.UP * 0.17 + out.abs() * 0.20)
+	_block("wood_dark", face + Vector3.UP * 0.075,
+		along * (length + 0.04) + Vector3.UP * 0.035 + out.abs() * 0.23)
+	_block("soil", face + Vector3.UP * 0.08,
+		along * (length - 0.05) + Vector3.UP * 0.03 + out.abs() * 0.15)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(round(width * 1000.0)) + int(round(wall.x * 37.0 + wall.z * 91.0))
+	for i in 5:
+		var t := (float(i) + 0.5) / 5.0 - 0.5
+		var c := face + along * (t * (length - 0.14)) + Vector3.UP * 0.125
+		var leaf := rng.randf_range(0.15, 0.21)
+		_ball_block("grass", c + along * rng.randf_range(-0.02, 0.02),
+			along * leaf * 1.15 + Vector3.UP * leaf * 0.9 + out.abs() * leaf)
+		for j in 2:
+			var bloom := c + along * rng.randf_range(-0.06, 0.06) \
+				+ Vector3.UP * (leaf * 0.42) + out * rng.randf_range(0.0, 0.08)
+			_ball_block("clay" if (i + j) % 3 != 0 else "trim", bloom, Vector3.ONE * 0.048)
+	# Кронштейны под ящиком.
+	for side in [-1.0, 1.0]:
+		_block("wood_dark", base + along * (side * (length * 0.5 - 0.10))
+			+ Vector3.UP * (y_c - 0.13) + out * 0.07,
+			along * 0.05 + Vector3.UP * 0.10 + out.abs() * 0.14)
+
+
+## Столб крыльца: каменная подушка, точёная колонна с поясками, капитель и
+## круглые подкосы к стропилам навеса. Коллайдер — прежняя коробка 0.16×2.3×0.16.
+func _porch_post(at: Vector3) -> void:
+	_collide(at + Vector3(0.0, 1.15, 0.0), Vector3(0.16, 2.30, 0.16))
+	_block("stone", at + Vector3(0.0, 0.08, 0.0), Vector3(0.26, 0.16, 0.26))
+	_block("wood_dark", at + Vector3(0.0, 0.29, 0.0), Vector3(0.20, 0.26, 0.20))
+	_stick("fence", at + Vector3(0.0, 0.40, 0.0), at + Vector3(0.0, 2.14, 0.0), 0.07)
+	_cyl_block("fence", at + Vector3(0.0, 0.44, 0.0), 0.098, 0.07)
+	_cyl_block("fence", at + Vector3(0.0, 1.32, 0.0), 0.084, 0.055)
+	_cyl_block("fence", at + Vector3(0.0, 2.08, 0.0), 0.096, 0.07)
+	# Капитель-подушка упирается в подшивку навеса.
+	_block("wood_dark", at + Vector3(0.0, 2.185, 0.0), Vector3(0.22, 0.13, 0.22))
+	# Подкосы: круглые бруски от колонны к стропилам (вперёд и назад).
+	_stick("fence", at + Vector3(0.0, 1.72, 0.0), at + Vector3(0.0, 2.13, 0.56), 0.045, _unit_cyl8)
+	_stick("fence", at + Vector3(0.0, 1.88, 0.0), at + Vector3(0.0, 2.24, -0.50), 0.045, _unit_cyl8)
+
+
+## Новельный столб у прохода на крыльцо: резной столбик с шапкой и яблоком.
+func _newel_post(at: Vector3) -> void:
+	_block("fence", at + Vector3(0.0, 0.57, 0.0), Vector3(0.13, 1.14, 0.13))
+	_block("wood_dark", at + Vector3(0.0, 0.07, 0.0), Vector3(0.17, 0.14, 0.17))
+	_block("wood_dark", at + Vector3(0.0, 0.62, 0.0), Vector3(0.145, 0.46, 0.06))
+	_block("wood_dark", at + Vector3(0.0, 1.17, 0.0), Vector3(0.18, 0.045, 0.18))
+	_orb_block("fence", at + Vector3(0.0, 1.25, 0.0), Vector3(0.13, 0.13, 0.13))
+	_orb_block("fence", at + Vector3(0.0, 1.345, 0.0), Vector3(0.06, 0.07, 0.06))
+
+
+## Входная дверь дома героя: полотно распахнуто внутрь и прижато к внутренней
+## стене слева от проёма, поэтому проход свободен. Доски, поперечины, раскос,
+## кованые жиковины и кольцо-скоба. hinge — нижний угол у петли.
+func _door_leaf_open(hinge: Vector3) -> void:
+	var leaf_w := 1.24
+	var leaf_h := 2.06
+	var z := hinge.z
+	for i in 5:
+		var plank_w := leaf_w / 5.0
+		_block("wood_light", Vector3(hinge.x - plank_w * (float(i) + 0.5), hinge.y + leaf_h * 0.5, z),
+			Vector3(plank_w - 0.008, leaf_h, 0.045))
+	# Лицо полотна обращено в комнату (-Z): поперечины, раскос, жиковины, кольцо.
+	var face_z := z - 0.031
+	for bar_y in [hinge.y + 0.42, hinge.y + leaf_h - 0.42]:
+		_block("wood", Vector3(hinge.x - leaf_w * 0.5, bar_y, face_z),
+			Vector3(leaf_w - 0.06, 0.10, 0.024))
+	_block("wood", Vector3(hinge.x - leaf_w * 0.5, hinge.y + leaf_h * 0.5, face_z),
+		Vector3(0.10, 1.58, 0.024), 0.0, 0.0, -39.3)
+	for hy in [hinge.y + 0.35, hinge.y + leaf_h * 0.5, hinge.y + leaf_h - 0.35]:
+		_block("metal", Vector3(hinge.x - 0.12, hy, face_z - 0.004), Vector3(0.22, 0.05, 0.022))
+		_cyl_block("metal", Vector3(hinge.x + 0.015, hy, z + 0.01), 0.02, 0.11)
+	_block("metal", Vector3(hinge.x - leaf_w + 0.15, hinge.y + 1.02, face_z - 0.006),
+		Vector3(0.07, 0.16, 0.026))
+	_orb_block("metal", Vector3(hinge.x - leaf_w + 0.15, hinge.y + 0.93, face_z - 0.03),
+		Vector3(0.085, 0.085, 0.03))
+
+
 ## Декор на двух полках у задней стены дома героя: бутылки кваса, глиняные
 ## банки, кружки, миска и коробки. Это те же примитивы, что и остальная
-## статика, поэтому новых draw calls всего три (wood_warm, clay, bottle) —
+## статика, поэтому новых draw calls не появляется (fence, clay, bottle — уже есть) —
 ## по одному батчу на материал, а не по одному на предмет.
 func _shelf_decor() -> void:
 	# Верхние грани полок: 1.745 и 1.145. Предметы стоят на передней половине
@@ -1752,7 +1960,7 @@ func _shelf_decor() -> void:
 	_jar(Vector3(0.04, upper, z), 0.10, 0.20)
 	_mug(Vector3(0.34, upper, z), 0.065, 0.11)
 	_bowl(Vector3(0.72, upper, z), 0.105, 0.08)
-	_block("wood_warm", Vector3(1.16, upper + 0.11, z), Vector3(0.34, 0.22, 0.24), 8.0)
+	_block("fence", Vector3(1.16, upper + 0.11, z), Vector3(0.34, 0.22, 0.24), 8.0)
 	_block("clay", Vector3(1.50, upper + 0.08, z), Vector3(0.16, 0.16, 0.22), -12.0)
 
 	# --- Нижняя полка: ряд бутылок, две банки, пара кружек, корзина, ящик ---
@@ -1763,7 +1971,7 @@ func _shelf_decor() -> void:
 	_mug(Vector3(0.52, lower, z), 0.06, 0.10)
 	_mug(Vector3(0.70, lower, z), 0.06, 0.10)
 	_bowl(Vector3(1.02, lower, z), 0.10, 0.10)
-	_block("wood_warm", Vector3(1.42, lower + 0.10, z), Vector3(0.30, 0.20, 0.22), -6.0)
+	_block("fence", Vector3(1.42, lower + 0.10, z), Vector3(0.30, 0.20, 0.22), -6.0)
 
 
 ## Бутылка кваса: тёмное стекло, горлышко и деревянная пробка.
@@ -1771,7 +1979,7 @@ func _bottle(center: Vector3, radius: float, body_height: float) -> void:
 	_cyl_block("bottle", center + Vector3(0.0, body_height * 0.5, 0.0), radius, body_height)
 	var neck_y := body_height + 0.045
 	_cyl_block("bottle", center + Vector3(0.0, neck_y, 0.0), radius * 0.42, 0.09)
-	_cyl_block("wood_warm", center + Vector3(0.0, neck_y + 0.06, 0.0),
+	_cyl_block("fence", center + Vector3(0.0, neck_y + 0.06, 0.0),
 		radius * 0.48, 0.03)
 
 
@@ -1796,7 +2004,9 @@ func _bowl(center: Vector3, radius: float, height: float) -> void:
 
 
 ## Стена вдоль Z на заданной X. windows — массив [z_от, z_до] проёмов.
-func _wall_along_z(x: float, z_from: float, z_to: float, windows: Array) -> void:
+## win_y0/win_y1 — низ и верх оконного проёма; стекло рисует наличник (_casing).
+func _wall_along_z(x: float, z_from: float, z_to: float, windows: Array,
+		win_y0 := 0.9, win_y1 := 2.3) -> void:
 	var cursor := z_from
 	for window in windows:
 		var a := float(window[0])
@@ -1806,9 +2016,10 @@ func _wall_along_z(x: float, z_from: float, z_to: float, windows: Array) -> void
 				Vector3(WALL_T, WALL_H, a - cursor), 0.0, 0.0, 0.0, true)
 		var mid := (a + b) * 0.5
 		var width := b - a
-		_block("wood_dark", Vector3(x, 0.45, mid), Vector3(WALL_T, 0.9, width), 0.0, 0.0, 0.0, true)
-		_block("wood_dark", Vector3(x, 2.65, mid), Vector3(WALL_T, 0.7, width), 0.0, 0.0, 0.0, true)
-		_block("glass", Vector3(x, 1.6, mid), Vector3(0.04, 1.4, width - 0.04))
+		_block("wood_dark", Vector3(x, win_y0 * 0.5, mid),
+			Vector3(WALL_T, win_y0, width), 0.0, 0.0, 0.0, true)
+		_block("wood_dark", Vector3(x, (win_y1 + WALL_H) * 0.5, mid),
+			Vector3(WALL_T, WALL_H - win_y1, width), 0.0, 0.0, 0.0, true)
 		cursor = b
 	if z_to > cursor + 0.001:
 		_block("wood_dark", Vector3(x, WALL_H * 0.5, (cursor + z_to) * 0.5),
@@ -1816,7 +2027,8 @@ func _wall_along_z(x: float, z_from: float, z_to: float, windows: Array) -> void
 
 
 ## Стена вдоль X на заданной Z.
-func _wall_along_x(z: float, x_from: float, x_to: float, windows: Array) -> void:
+func _wall_along_x(z: float, x_from: float, x_to: float, windows: Array,
+		win_y0 := 0.9, win_y1 := 2.3) -> void:
 	var cursor := x_from
 	for window in windows:
 		var a := float(window[0])
@@ -1826,9 +2038,10 @@ func _wall_along_x(z: float, x_from: float, x_to: float, windows: Array) -> void
 				Vector3(a - cursor, WALL_H, WALL_T), 0.0, 0.0, 0.0, true)
 		var mid := (a + b) * 0.5
 		var width := b - a
-		_block("wood_dark", Vector3(mid, 0.45, z), Vector3(width, 0.9, WALL_T), 0.0, 0.0, 0.0, true)
-		_block("wood_dark", Vector3(mid, 2.65, z), Vector3(width, 0.7, WALL_T), 0.0, 0.0, 0.0, true)
-		_block("glass", Vector3(mid, 1.6, z), Vector3(width - 0.04, 1.4, 0.04))
+		_block("wood_dark", Vector3(mid, win_y0 * 0.5, z),
+			Vector3(width, win_y0, WALL_T), 0.0, 0.0, 0.0, true)
+		_block("wood_dark", Vector3(mid, (win_y1 + WALL_H) * 0.5, z),
+			Vector3(width, WALL_H - win_y1, WALL_T), 0.0, 0.0, 0.0, true)
 		cursor = b
 	if x_to > cursor + 0.001:
 		_block("wood_dark", Vector3((cursor + x_to) * 0.5, WALL_H * 0.5, z),
@@ -1919,31 +2132,77 @@ func _log_wall_z(x: float, z_from: float, z_to: float, openings: Array,
 		y += LOG_PITCH
 
 
-## Наличник снаружи проёма. wall — середина проёма на линии стены (y = 0),
-## out — нормаль наружу; доски лежат поверх брёвен и без коллайдеров.
+## Фигурный наличник с резьбой: стойки с внутренней жилкой и «серьгами»,
+## очелье с двускатным фронтоном и бусинами, подоконная доска с фартуком.
+## wall — середина проёма на оси стены (y = 0), out — нормаль наружу (осевая).
+## Для окон (sill = true) здесь же рисуются рама, переплёт и четыре стекла —
+## поэтому стекло у любого дома появляется ровно один раз, вместе с наличником.
+## Доски висят на брёвнах, без коллайдеров.
 func _casing(wall: Vector3, out: Vector3, width: float, y_from: float, y_to: float,
 		sill := true) -> void:
+	var base := LOG_RADIUS + 0.015
 	var along := Vector3(absf(out.z), 0.0, absf(out.x))
-	var base := wall + out * (LOG_RADIUS + 0.015)
-	var depth := out.abs() * 0.05
-	for side in [-1.0, 1.0]:
-		_block("trim", base + along * side * (width * 0.5 + 0.05)
-			+ Vector3.UP * (y_from + y_to) * 0.5,
-			depth + along * 0.1 + Vector3.UP * (y_to - y_from))
-	_block("trim", base + Vector3.UP * (y_to + 0.07),
-		depth + along * (width + 0.32) + Vector3.UP * 0.14)
 	if sill:
-		_block("trim", base + Vector3.UP * (y_from - 0.045),
-			depth + along * (width + 0.26) + Vector3.UP * 0.09)
+		# --- Рама проёма: четыре доски от оси стены до лица брёвен ---
+		var mid_y := (y_from + y_to) * 0.5
+		_trim_board("trim", wall, out, -0.02, 0.135, -(width * 0.5 - 0.035), mid_y, 0.07, y_to - y_from)
+		_trim_board("trim", wall, out, -0.02, 0.135, width * 0.5 - 0.035, mid_y, 0.07, y_to - y_from)
+		_trim_board("trim", wall, out, -0.02, 0.135, 0.0, y_from + 0.035, width, 0.07)
+		_trim_board("trim", wall, out, -0.02, 0.135, 0.0, y_to - 0.035, width, 0.07)
+		# --- Переплёт: вертикальная и горизонтальная перекладины ---
+		var muntin_y := mid_y + 0.13
+		_trim_board("trim", wall, out, 0.03, 0.06, 0.0, mid_y, 0.055, y_to - y_from - 0.14)
+		_trim_board("trim", wall, out, 0.03, 0.06, 0.0, muntin_y, width - 0.14, 0.055)
+		# --- Стекла: четыре панели, у каждой свой UV 0..1 (фаска шейдера) ---
+		var pane_w := (width - 0.14 - 0.055) * 0.5
+		var low_h := (muntin_y - 0.0275) - (y_from + 0.07)
+		var high_h := (y_to - 0.07) - (muntin_y + 0.0275)
+		for sx in [-1.0, 1.0]:
+			var cx: float = sx * (0.0275 + pane_w * 0.5)
+			_trim_board("glass", wall, out, 0.02, 0.03, cx,
+				y_from + 0.07 + low_h * 0.5, pane_w, low_h)
+			_trim_board("glass", wall, out, 0.02, 0.03, cx,
+				muntin_y + 0.0275 + high_h * 0.5, pane_w, high_h)
+	# --- Стойки: широкая доска, внутренняя жилка и «серьга» под очельем ---
+	var bottom := y_from + 0.015 if sill else 0.03
+	var top := y_to + 0.12
+	for side in [-1.0, 1.0]:
+		_trim_board("trim", wall, out, base - 0.005, 0.055, side * (width * 0.5 + 0.0575),
+			(bottom + top) * 0.5, 0.115, top - bottom)
+		_trim_board("wood_dark", wall, out, base, 0.022, side * (width * 0.5 + 0.022),
+			(bottom + 0.045 + top - 0.03) * 0.5, 0.036, top - bottom - 0.075)
+		_trim_board("fence", wall, out, base, 0.055, side * (width * 0.5 + 0.095),
+			y_to - 0.075, 0.075, 0.19)
+	# --- Очелье: карнизная доска, поясок, двускатный фронтон, бусины ---
+	_trim_board("trim", wall, out, base - 0.005, 0.075, 0.0, y_to + 0.065, width + 0.36, 0.11)
+	_trim_board("wood_dark", wall, out, base, 0.025, 0.0, y_to + 0.012, width + 0.24, 0.028)
+	_trim_prism("trim", wall, out, base + 0.012, 0.06, y_to + 0.12 + 0.045, width * 0.68, 0.09)
+	for side in [-1.0, 1.0]:
+		_orb_block("trim", wall + along * (side * width * 0.36) + Vector3.UP * (y_to + 0.095)
+			+ out * (base + 0.04), along * 0.085 + Vector3.UP * 0.085 + out.abs() * 0.07)
+	_orb_block("fence", wall + Vector3.UP * (y_to + 0.16) + out * (base + 0.045),
+		along * 0.085 + Vector3.UP * 0.085 + out.abs() * 0.07)
+	# --- Подоконная доска с фартуком и розеткой (у двери подоконника нет) ---
+	if sill:
+		_trim_board("trim", wall, out, base - 0.005, 0.13, 0.0, y_from - 0.025, width + 0.34, 0.075)
+		_trim_board("fence", wall, out, base - 0.005, 0.05, 0.0, y_from - 0.105, width + 0.14, 0.09)
+		_orb_block("wood_dark", wall + Vector3.UP * (y_from - 0.105) + out * (base + 0.035),
+			along * 0.075 + Vector3.UP * 0.075 + out.abs() * 0.05)
 
 
-## Каменный цоколь от точки a до b (по оси X или Z), чуть шире брёвен.
+## Каменный цоколь от точки a до b (по оси X или Z), чуть шире брёвен:
+## основной пояс + выступающий каменный капельник сверху.
 func _foundation(a: Vector3, b: Vector3) -> void:
 	var span := (b - a).abs()
-	_block("stone", (a + b) * 0.5 + Vector3.UP * 0.12,
+	var center := (a + b) * 0.5
+	_block("stone", center + Vector3.UP * 0.12,
 		Vector3(maxf(span.x, 0.3), 0.24, maxf(span.z, 0.3)))
+	_block("stone_dark", center + Vector3.UP * 0.238,
+		Vector3(maxf(span.x, 0.3) + 0.05, 0.052, maxf(span.z, 0.3) + 0.05))
 
 
+## Перила крыльца: точеные балясины (общий меш _baluster_mesh), круглый поручень
+## на подушке, нижняя обвязка. Коллайдер — прежняя сплошная коробка 0.09 × 0.9.
 func _railing(a: Vector3, b: Vector3) -> void:
 	var flat := Vector2(b.x - a.x, b.z - a.z)
 	var length := flat.length()
@@ -1951,14 +2210,21 @@ func _railing(a: Vector3, b: Vector3) -> void:
 		return
 	var yaw := rad_to_deg(atan2(flat.x, flat.y))
 	var center := (a + b) * 0.5
-	_block("wood_light", Vector3(center.x, 1.02, center.z), Vector3(0.09, 0.09, length), yaw, 0.0, 0.0, true)
-	# Нижняя часть перил — сплошной коллайдер: поручень выше 1 м капсула и так
-	# задевала, а между балясинами проскакивала. Теперь перила не пройти.
 	_collide(Vector3(center.x, 0.53, center.z), Vector3(0.09, 0.9, length), deg_to_rad(yaw))
-	var count := maxi(2, int(round(length / 0.65)))
+	# Подушка поручня, круглый поручень поверх и нижняя обвязка под балясинами.
+	_block("fence", Vector3(center.x, 0.985, center.z), Vector3(0.11, 0.05, length), yaw)
+	var rail_basis := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, PI * 0.5) \
+		* Basis.from_scale(Vector3(0.105, length, 0.105))
+	_add("fence", _unit_cyl, Transform3D(rail_basis, Vector3(center.x, 1.035, center.z)))
+	_block("wood_light", Vector3(center.x, 0.16, center.z), Vector3(0.09, 0.07, length), yaw)
+	# Балясины: шаг ~0.24 м, высота 0.80 (от 0.185 до 0.985 — под подушкой поручня).
+	var count := maxi(1, int(round(length / 0.24)))
+	var baluster := _baluster_mesh()
 	for i in range(count + 1):
-		var point := a.lerp(b, float(i) / float(count))
-		_block("wood_light", Vector3(point.x, 0.52, point.z), Vector3(0.06, 0.92, 0.06))
+		var t := (float(i) + 0.5) / float(count + 1)
+		var point := a.lerp(b, t)
+		var basis := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis.from_scale(Vector3(1.0, 0.80, 1.0))
+		_add("fence", baluster, Transform3D(basis, Vector3(point.x, 0.185, point.z)))
 
 
 # ---------------------------------------------------------------------------
@@ -1985,12 +2251,34 @@ func _build_garden() -> void:
 	_path_slab(Vector3(-9.6, 0.0, 0.0), 1.0, 7.4, 0.0)
 
 
+## Грядка-короб: дощатый борт из двух ярусов с тёмным капельником и угловыми
+## столбиками под шатровой шапкой, внутри — земля и четыре ровных борозды-
+## валика (призмы, читаются сверху). Габарит 2.2 × 1.6 м и высота до 0.36 —
+## внутри коллайдера грядки (2.2 × 0.6 × 1.6). Маркер — в той же точке (y = 0.2).
 func _plot(center: Vector3, plot_id: String) -> void:
-	_block("wood_light", center + Vector3(0.0, 0.05, 0.0), Vector3(2.2, 0.1, 1.6))
-	_block("soil", center + Vector3(0.0, 0.11, 0.0), Vector3(2.0, 0.06, 1.4))
-	# Три борозды — «грядка», читается сверху.
-	for row in [-0.4, 0.0, 0.4]:
-		_block("soil", center + Vector3(0.0, 0.15, row), Vector3(1.9, 0.05, 0.2))
+	# Земля внутри короба (верх 0.16 — чуть выше старого 0.14, всходы ржи
+	# начинаются с y = 0.18 и выходят прямо из борозд).
+	_block("soil", center + Vector3(0.0, 0.08, 0.0), Vector3(2.08, 0.16, 1.48))
+	# Длинные и короткие борта короба (верх 0.22) — между угловыми столбиками.
+	for side in [-1.0, 1.0]:
+		_block("wood_light", center + Vector3(0.0, 0.11, side * 0.77), Vector3(2.02, 0.22, 0.06))
+		_block("wood_light", center + Vector3(side * 1.07, 0.11, 0.0), Vector3(0.06, 0.22, 1.42))
+		# Тёмный капельник по верху борта (чуть шире доски, с выступом внутрь).
+		_block("wood_dark", center + Vector3(0.0, 0.24, side * 0.77), Vector3(2.01, 0.04, 0.095))
+		_block("wood_dark", center + Vector3(side * 1.07, 0.24, 0.0), Vector3(0.095, 0.04, 1.41))
+	# Угловые столбики со шатровыми шапками (до 0.36 — низкий борт, не мешает).
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var post := center + Vector3(sx * 1.0525, 0.0, sz * 0.7525)
+			_block("wood_dark", post + Vector3(0.0, 0.15, 0.0), Vector3(0.095, 0.30, 0.095))
+			_prism_block("wood", post + Vector3(0.0, 0.30 + 0.035, 0.0), Vector3(0.125, 0.07, 0.125))
+	# Четыре борозды-валика: призмы вдоль длинной стороны, верх на 0.26.
+	for row in [-0.51, -0.17, 0.17, 0.51]:
+		_prism_block("soil", center + Vector3(0.0, 0.155 + 0.0525, row),
+			Vector3(0.25, 0.105, 1.86), 90.0)
+	# Хозяйский колышек с табличкой в левой борозде грядки.
+	_block("wood_dark", center + Vector3(-0.86, 0.31, 0.0), Vector3(0.03, 0.36, 0.03))
+	_block("trim", center + Vector3(-0.86, 0.44, 0.018), Vector3(0.17, 0.11, 0.022), -6.0)
 	var marker := Marker3D.new()
 	marker.name = plot_id
 	marker.position = center + Vector3(0.0, 0.2, 0.0)
@@ -2022,6 +2310,9 @@ func _build_well() -> void:
 	add_child(body)
 
 
+## Жердевой забор огорода: круглые столбики-брёвнышки с шатровыми макушками,
+## три жерди с выпуском за крайние столбы и две проволоки между ними.
+## Коллайдеры — прежние коробки (две жерди + столбы).
 func _fence_line(a: Vector3, b: Vector3) -> void:
 	var flat := Vector2(b.x - a.x, b.z - a.z)
 	var length := flat.length()
@@ -2029,19 +2320,26 @@ func _fence_line(a: Vector3, b: Vector3) -> void:
 		return
 	var yaw := rad_to_deg(atan2(flat.x, flat.y))
 	var center := (a + b) * 0.5
-	# Жерди круглые; коллайдеры — прежние коробки.
-	var along := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, PI * 0.5) \
-		* Basis.from_scale(Vector3(0.09, length, 0.09))
-	for rail_y: float in [0.92, 0.5]:
-		var rail := Vector3(center.x, rail_y, center.z)
-		_add("fence", _unit_cyl, Transform3D(along, rail))
-		_collide(rail, Vector3(0.07, 0.09, length), deg_to_rad(yaw))
+	var dir := (b - a).normalized()
+	# Три жерди: концы выпущены за крайние столбы на 14 см.
+	var along := Basis(Vector3.UP, deg_to_rad(yaw)) * Basis(Vector3.RIGHT, PI * 0.5)
+	for pole_y: float in [0.34, 0.66, 0.98]:
+		var pole := Vector3(center.x, pole_y, center.z)
+		_add("fence", _unit_cyl, Transform3D(
+			along * Basis.from_scale(Vector3(0.088, length + 0.28, 0.088)), pole))
+	# Две проволоки между жердями: тонкие тёмные нити, натянутые по линии.
+	for wire_y: float in [0.50, 0.82]:
+		_stick("metal", Vector3(a.x, wire_y, a.z) - dir * 0.14,
+			Vector3(b.x, wire_y, b.z) + dir * 0.14, 0.010, _unit_cyl8)
+	_collide(Vector3(center.x, 0.92, center.z), Vector3(0.07, 0.09, length), deg_to_rad(yaw))
+	_collide(Vector3(center.x, 0.5, center.z), Vector3(0.07, 0.09, length), deg_to_rad(yaw))
 	var posts := maxi(2, int(round(length / 1.6)))
 	for i in range(posts + 1):
 		var point := a.lerp(b, float(i) / float(posts))
-		# Столбик-кругляк со скруглённой макушкой.
-		_cyl_block("fence", Vector3(point.x, 0.53, point.z), 0.07, 1.06)
-		_ball_block("fence", Vector3(point.x, 1.06, point.z), Vector3(0.14, 0.11, 0.14))
+		# Столбик-кругляк: комель, спил-капельник и шатровая макушка.
+		_cyl_block("log", Vector3(point.x, 0.51, point.z), 0.078, 1.15)
+		_cyl_block("log_light", Vector3(point.x, 1.096, point.z), 0.088, 0.036)
+		_prism_block("log_light", Vector3(point.x, 1.159, point.z), Vector3(0.14, 0.09, 0.14), yaw)
 		_collide(Vector3(point.x, 0.55, point.z), Vector3(0.11, 1.1, 0.11))
 
 
@@ -2053,69 +2351,163 @@ func _build_shed() -> void:
 	var c := SHED_CENTER
 	# Пол (верх 0.06, см. WorkbenchStation.SHED_FLOOR_Y).
 	_block("wood", c + Vector3(0.0, 0.03, 0.0), Vector3(6.0, 0.06, 5.0))
+	# Носок настила и боковые доски закрывают торец плиты пола.
+	_block("wood_dark", c + Vector3(0.0, 0.0225, 2.52), Vector3(6.06, 0.075, 0.06))
+	for side in [-1.0, 1.0]:
+		_block("wood_dark", c + Vector3(side * 3.02, 0.0225, 0.0), Vector3(0.06, 0.075, 5.04))
 
-	# Светлая дощатая кровля: один скат, поднят к открытому фронту (+Z).
+	# --- Дощатая кровля: один скат к открытому фронту (+Z), уклон 5° ---
 	var roof_y := 2.75
 	var pitch := -5.0
 	var slope := tan(deg_to_rad(-pitch))
-	var thick := 0.1
-	var under := roof_y - thick * 0.5 / cos(deg_to_rad(pitch))
-	_block("wood_light", c + Vector3(0.0, roof_y, 0.0), Vector3(6.8, thick, 5.9), 0.0, pitch, 0.0)
-	# Нащельники по стыкам досок и лобовые доски на свесах.
-	for i in 11:
-		_block("wood", c + Vector3(-3.3 + 0.66 * float(i), roof_y + 0.062, 0.0),
-			Vector3(0.05, 0.03, 5.88), 0.0, pitch, 0.0)
-	for dz in [-2.95, 2.95]:
-		_block("wood", c + Vector3(0.0, roof_y + slope * dz, dz), Vector3(6.82, 0.15, 0.06))
+	# Тёмный настил + 12 светлых продольных плах поверх (пазы читаются тенями).
+	_block("wood", c + Vector3(0.0, roof_y, 0.0), Vector3(6.8, 0.09, 5.9), 0.0, pitch, 0.0)
+	for i in 12:
+		_block("wood_light", c + Vector3(-3.146 + 0.572 * float(i), roof_y + 0.060, -0.005),
+			Vector3(0.548, 0.034, 5.92), 0.0, pitch, 0.0)
+	# Лобовая доска на переднем свесе и торцевая на заднем.
+	_block("wood_dark", c + Vector3(0.0, roof_y + slope * 2.95 - 0.04, 2.965),
+		Vector3(6.86, 0.17, 0.055))
+	_block("wood_dark", c + Vector3(0.0, roof_y - slope * 2.96 + 0.03, -2.965),
+		Vector3(6.86, 0.16, 0.055))
+	# Стропила под настилом: семь брусьев вдоль ската с выпуском за лобовую доску.
+	for i in 7:
+		_block("wood", c + Vector3(-3.18 + 1.06 * float(i), roof_y - 0.12, 0.0),
+			Vector3(0.085, 0.14, 6.04), 0.0, pitch, 0.0)
+	# Прогоны на передних и задних стойках (под стропилами).
+	var front_purlin: float = roof_y + slope * 2.35 - 0.19
+	var back_purlin: float = roof_y - slope * 2.35 - 0.19
+	for pz in [2.35, -2.35]:
+		_block("wood_dark", c + Vector3(0.0, front_purlin if pz > 0.0 else back_purlin, pz),
+			Vector3(6.2, 0.10, 0.11))
 
-	# Ровные стойки по углам и обвязка под кровлей.
-	for x in [-2.85, 2.85]:
-		for z in [-2.35, 2.35]:
-			var top: float = under + slope * z + 0.015
-			_block("wood", c + Vector3(x, top * 0.5, z), Vector3(0.16, top, 0.16),
-				0.0, 0.0, 0.0, true)
-		_block("wood", c + Vector3(x, under - 0.065, 0.0), Vector3(0.12, 0.14, 4.7), 0.0, pitch, 0.0)
-	for z in [-2.35, 2.35]:
-		_block("wood", c + Vector3(0.0, under + slope * z - 0.08, z), Vector3(5.7, 0.14, 0.12))
+	# --- Каркас: передние стойки на каменных подушках и подкосы к прогону ---
+	var front_post_x := [-2.85, -0.95, 0.95, 2.85]
+	for px: float in front_post_x:
+		var post_top: float = front_purlin - 0.05
+		_block("stone", c + Vector3(px, 0.08, 2.35), Vector3(0.26, 0.16, 0.26))
+		_block("wood", c + Vector3(px, (0.16 + post_top) * 0.5, 2.35),
+			Vector3(0.17, post_top - 0.16, 0.17), 0.0, 0.0, 0.0, true)
+		# Подкосы: у крайних стоек — внутрь пролёта, у средних — в обе стороны;
+		# в каждом пролёте получается ровная «ёлочка» под прогоном.
+		var brace_dirs: Array = [-1.0, 1.0]
+		if px < -2.0:
+			brace_dirs = [0.0, 1.0]
+		elif px > 2.0:
+			brace_dirs = [-1.0, 0.0]
+		for dir_x: float in brace_dirs:
+			if is_zero_approx(dir_x):
+				continue
+			_stick("fence", c + Vector3(px, post_top - 0.62, 2.35),
+				c + Vector3(px + dir_x * 0.42, post_top - 0.03, 2.35), 0.036, _unit_cyl8)
+	# Задние угловые стойки уходят в стену.
+	for px: float in [-2.85, 2.85]:
+		var post_top: float = back_purlin - 0.05
+		_block("stone", c + Vector3(px, 0.08, -2.35), Vector3(0.26, 0.16, 0.26))
+		_block("wood", c + Vector3(px, (0.16 + post_top) * 0.5, -2.35),
+			Vector3(0.17, post_top - 0.16, 0.17), 0.0, 0.0, 0.0, true)
 
-	# Задняя стена и низкие боковые борта: над бортами открыто, внутри светло.
+	# --- Задняя стена: дощатая обшивка, пояса и стойки-нащельники ---
 	_block("wood_light", c + Vector3(0.0, 1.23, -2.35), Vector3(5.7, 2.34, 0.1),
 		0.0, 0.0, 0.0, true)
+	for band_y: float in [0.98, 1.94]:
+		_block("wood_dark", c + Vector3(0.0, band_y, -2.292), Vector3(5.7, 0.07, 0.03))
 	for i in 8:
-		_block("wood", c + Vector3(-2.45 + 0.7 * float(i), 1.21, -2.295), Vector3(0.04, 2.3, 0.02))
-	for x in [-2.85, 2.85]:
-		_block("wood_light", c + Vector3(x, 0.50, 0.0), Vector3(0.1, 0.88, 4.54),
-			0.0, 0.0, 0.0, true)
-		_block("wood", c + Vector3(x, 0.965, 0.0), Vector3(0.14, 0.05, 4.54))
+		_block("wood", c + Vector3(-2.49 + 0.71 * float(i), 1.21, -2.293),
+			Vector3(0.045, 2.28, 0.025))
 
-	# Стол с чертежами у задней стены справа (верх 0.945).
-	_block("wood_light", c + Vector3(1.9, 0.90, -1.87), Vector3(1.4, 0.09, 0.8))
+	# --- Низкие боковые борта: обшивка внахлёст, верхняя обвязка, нащельники ---
+	for side in [-1.0, 1.0]:
+		# Коллайдер — прежняя коробка 0.1 × 0.88 × 4.54.
+		_collide(c + Vector3(side * 2.85, 0.50, 0.0), Vector3(0.1, 0.88, 4.54))
+		_block("wood", c + Vector3(side * 2.85, 0.49, 0.0), Vector3(0.08, 0.86, 4.54))
+		_block("wood_dark", c + Vector3(side * 2.85, 0.955, 0.0), Vector3(0.15, 0.055, 4.62))
+		for i in 8:
+			_block("wood_light", c + Vector3(side * 2.895, 0.49, -1.99 + 0.568 * float(i)),
+				Vector3(0.035, 0.80, 0.11))
+		for band_y in [0.30, 0.68]:
+			_block("wood_dark", c + Vector3(side * 2.916, band_y, 0.0), Vector3(0.02, 0.05, 4.5))
+
+	# --- Ворота: створка в правом пролёте распахнута наружу ---
+	# Петля — на правой угловой стойке; створка уходит вправо-вперёд, проход
+	# (центральный пролёт и левый пролёт) свободен.
+	_shed_gate(c + Vector3(2.79, 0.11, 2.44), -75.0, 1.60, 2.02)
+
+	# --- Стол с чертежами у задней стены справа (верх 0.945) ---
+	_block("wood_light", c + Vector3(1.9, 0.91, -1.87), Vector3(1.4, 0.07, 0.8))
 	for x in [1.28, 2.52]:
 		for z in [-2.19, -1.55]:
-			_block("wood", c + Vector3(x, 0.46, z), Vector3(0.08, 0.8, 0.08))
+			_block("wood", c + Vector3(x, 0.485, z), Vector3(0.08, 0.85, 0.08))
+	_block("wood", c + Vector3(1.9, 0.845, -1.50), Vector3(1.2, 0.09, 0.03))
+	_block("wood", c + Vector3(1.9, 0.845, -2.24), Vector3(1.2, 0.09, 0.03))
+	_block("wood", c + Vector3(1.23, 0.845, -1.87), Vector3(0.03, 0.09, 0.68))
+	_block("wood", c + Vector3(2.57, 0.845, -1.87), Vector3(0.03, 0.09, 0.68))
+	_block("wood", c + Vector3(1.9, 0.27, -1.87), Vector3(1.16, 0.035, 0.60))
+	# Свиток чертежа и чернильница на столе (сам чертёж — BlueprintPickup).
+	_stick("trim", c + Vector3(1.14, 0.972, -1.62), c + Vector3(1.40, 0.972, -1.56), 0.032, _unit_cyl8)
+	_block("wood_dark", c + Vector3(2.40, 0.956, -2.08), Vector3(0.13, 0.022, 0.13))
+	_cyl_block("clay", c + Vector3(2.40, 0.992, -2.08), 0.045, 0.07)
 
-	# Стеллаж у левого борта под ресурсы (верх полки 0.86). Без коллайдеров:
-	# иначе луч [E] упирался бы в полку, а не в предмет.
-	_block("wood_light", c + Vector3(-2.42, 0.83, -0.4), Vector3(0.72, 0.06, 3.0))
-	_block("wood_light", c + Vector3(-2.42, 0.32, -0.4), Vector3(0.66, 0.05, 2.94))
-	for x in [-2.74, -2.10]:
-		for z in [-1.86, -0.4, 1.06]:
-			_block("wood", c + Vector3(x, 0.43, z), Vector3(0.06, 0.75, 0.06))
+	# --- Стеллаж у левого борта под ресурсы (верх полки 0.86). Без коллайдеров:
+	# иначе луч [E] упирался бы в полку, а не в предмет. ---
+	_block("wood_light", c + Vector3(-2.42, 0.8325, -0.4), Vector3(0.74, 0.055, 3.0))
+	_block("wood_light", c + Vector3(-2.42, 0.3625, -0.4), Vector3(0.70, 0.045, 2.96))
+	for z in [-1.86, -0.4, 1.06]:
+		for x in [-2.73, -2.11]:
+			_block("wood", c + Vector3(x, 0.46, z), Vector3(0.065, 0.80, 0.065))
+	_block("wood", c + Vector3(-2.755, 0.60, -0.4), Vector3(0.03, 0.06, 3.0))
 	for z in [-1.4, -0.9, 0.3]:
-		_block("wood", c + Vector3(-2.42, 0.475, z), Vector3(0.4, 0.26, 0.34))
+		_block("wood", c + Vector3(-2.42, 0.485, z), Vector3(0.42, 0.20, 0.36))
+		_block("wood_dark", c + Vector3(-2.42, 0.598, z), Vector3(0.46, 0.026, 0.40))
 
-	# Полки на задней стене: банки и ящички.
+	# --- Полки на задней стене: кронштейны, банки и ящички ---
 	for y in [1.55, 2.0]:
-		_block("wood", c + Vector3(-0.6, y, -2.16), Vector3(2.4, 0.05, 0.28))
+		_block("wood_light", c + Vector3(-0.6, y, -2.17), Vector3(2.4, 0.05, 0.28))
+		for bx in [-1.55, -0.6, 0.35]:
+			_block("wood_dark", c + Vector3(bx, y - 0.085, -2.245), Vector3(0.05, 0.14, 0.15))
 		for i in 4:
-			_jar(c + Vector3(-1.55 + 0.45 * float(i), y + 0.025, -2.16), 0.08, 0.16)
-		_block("wood_light", c + Vector3(0.3, y + 0.125, -2.16), Vector3(0.3, 0.2, 0.22))
+			_jar(c + Vector3(-1.55 + 0.45 * float(i), y + 0.025, -2.17), 0.08, 0.16)
+		_block("wood_light", c + Vector3(0.3, y + 0.125, -2.17), Vector3(0.3, 0.2, 0.22))
 
-	# Фонарь под кровлей (свет добавляет ValleyLife).
-	var hang := under - 0.01
-	_block("metal", c + Vector3(0.0, hang - 0.17, 0.0), Vector3(0.025, 0.36, 0.025))
-	_block("metal", c + Vector3(0.0, hang - 0.36, 0.0), Vector3(0.22, 0.04, 0.22))
-	_ball_block("lamp", c + Vector3(0.0, hang - 0.47, 0.0), Vector3(0.16, 0.2, 0.16))
+	# --- Фонарь под кровлей на цепи (свет добавляет ValleyLife) ---
+	_stick("metal", c + Vector3(0.0, 2.57, 0.0), c + Vector3(0.0, 2.44, 0.0), 0.012, _unit_cyl8)
+	_prism_block("metal", c + Vector3(0.0, 2.44, 0.0), Vector3(0.24, 0.09, 0.24))
+	_cyl_block("metal", c + Vector3(0.0, 2.39, 0.0), 0.12, 0.022)
+	_orb_block("lamp", c + Vector3(0.0, 2.285, 0.0), Vector3(0.165, 0.19, 0.165))
+	_cyl_block("metal", c + Vector3(0.0, 2.285, 0.0), 0.088, 0.016)
+	_cyl_block("metal", c + Vector3(0.0, 2.18, 0.0), 0.09, 0.026)
+
+
+## Створка ворот сарая: пять досок, тёмные стойки, пояса, раскос, жиковины и
+## кольцо-скоба. origin — ось петли у пола, створка занимает local x 0..width.
+func _shed_gate(origin: Vector3, yaw_deg: float, width: float, height: float) -> void:
+	for i in 5:
+		var pw := width / 5.0
+		_local_block("fence", origin, yaw_deg, Vector3(pw * (float(i) + 0.5), height * 0.5, 0.0),
+			Vector3(pw - 0.012, height, 0.045))
+	# Стойки и пояса со стороны улицы (local +Z).
+	for sx in [0.05, width - 0.05]:
+		_local_block("wood_dark", origin, yaw_deg, Vector3(sx, height * 0.5, 0.034),
+			Vector3(0.10, height, 0.024))
+	for ry in [0.30, height - 0.30]:
+		_local_block("wood_dark", origin, yaw_deg, Vector3(width * 0.5, ry, 0.034),
+			Vector3(width - 0.20, 0.11, 0.024))
+	# Раскос из нижнего левого угла в верхний правый.
+	var dx := width - 0.26
+	var dy := height - 0.72
+	var roll := -rad_to_deg(atan2(dx, dy))
+	_local_block("wood_dark", origin, yaw_deg, Vector3(width * 0.5, height * 0.5, 0.034),
+		Vector3(0.10, sqrt(dx * dx + dy * dy), 0.024), 0.0, roll)
+	# Жиковины (3 шт.) и кольцо-скоба у свободного края.
+	for hy in [0.36, height * 0.5, height - 0.36]:
+		_local_block("metal", origin, yaw_deg, Vector3(0.17, hy, 0.052),
+			Vector3(0.30, 0.055, 0.02))
+		_local_block("metal", origin, yaw_deg, Vector3(0.0, hy, 0.0),
+			Vector3(0.045, 0.12, 0.045))
+	_local_block("metal", origin, yaw_deg, Vector3(width - 0.17, height * 0.5 - 0.05, 0.055),
+		Vector3(0.07, 0.16, 0.024))
+	_local_block("metal", origin, yaw_deg, Vector3(width - 0.17, height * 0.5 - 0.14, 0.07),
+		Vector3(0.10, 0.10, 0.03))
 
 
 ## Пеньки и валуны в пустых местах поляны перед лесом. Уходят в общие батчи
@@ -2278,65 +2670,80 @@ func _build_campfire_clearing() -> void:
 	var center := CAMP_CENTER
 	var ground := terrain_height(center.x, center.y)
 
-	# Кострище: девять валунов кольцом. Пятка утоплена в грунт, поворот и
-	# наклон случайные — кольцо не читается «штампованным». По Y камень держит
-	# 0.70–0.88 габарита (было 0.55–0.70): пологая «шайба» с плоским верхом у
-	# огня превращалась в чёрную крышку, потому что свет костра приходит снизу.
-	for i in 9:
-		var angle := TAU * (float(i) + 0.32) / 9.0
-		var radius := CAMP_RING_RADIUS + rng.randf_range(-0.10, 0.22)
+	# --- Кострище: 10 валунов кольцом (гладкие эллипсоиды 16×8 + подбоины) ---
+	# Пятка утоплена в грунт, поворот и наклон случайные — кольцо не читается
+	# «штампованным». Подбоина у подножия вросла в землю: валун не лежит шайбой.
+	for i in 10:
+		var angle := TAU * (float(i) + 0.32) / 10.0
+		var radius := CAMP_RING_RADIUS + rng.randf_range(-0.08, 0.20)
 		var px := center.x + cos(angle) * radius
 		var pz := center.y + sin(angle) * radius
-		var size := rng.randf_range(0.34, 0.50)
-		_ball_block("stone" if i % 3 != 0 else "stone_dark",
-			Vector3(px, terrain_height(px, pz) + size * 0.26, pz),
+		var size := rng.randf_range(0.42, 0.58)
+		var key := "stone" if i % 3 != 0 else "stone_dark"
+		_orb_block(key, Vector3(px, terrain_height(px, pz) + size * 0.22, pz),
 			Vector3(
-				size * rng.randf_range(0.90, 1.30),
-				size * rng.randf_range(0.70, 0.88),
-				size * rng.randf_range(0.85, 1.15)) * 1.15,
-			rng.randf_range(0.0, 180.0), rng.randf_range(-24.0, 24.0))
+				size * rng.randf_range(1.05, 1.35),
+				size * rng.randf_range(0.72, 0.90),
+				size * rng.randf_range(0.95, 1.20)),
+			rng.randf_range(0.0, 180.0), rng.randf_range(-18.0, 18.0))
+		var chip := Vector2(cos(angle + 0.35), sin(angle + 0.35)) * size * 0.60
+		_ball_block("stone_dark" if i % 3 != 0 else "stone",
+			Vector3(px + chip.x, terrain_height(px + chip.x, pz + chip.y) + size * 0.10, pz + chip.y),
+			Vector3(size * 0.64, size * 0.42, size * 0.56), rng.randf_range(0.0, 180.0))
 
-	# Три полена внахлёст: костёр «сложен», а не воткнут одним бревном.
+	# --- Очаг: зольная подушка, внутреннее кольцо мелких камней, головешки ---
+	_cyl_block("stone_dark", Vector3(center.x, ground + 0.015, center.y), 0.52, 0.05)
+	for i in 7:
+		var inner_a := TAU * float(i) / 7.0 + 0.2
+		var ix := center.x + cos(inner_a) * 0.50
+		var iz := center.y + sin(inner_a) * 0.50
+		_orb_block("stone_dark", Vector3(ix, terrain_height(ix, iz) + 0.06, iz),
+			Vector3(0.24, 0.17, 0.22), rad_to_deg(inner_a), 0.0)
+	# Два полена в основании и три внахлёст поверх — костёр «сложен».
+	_camp_log("log", Vector3(center.x, ground + 0.095, center.y - 0.15), 0.085, 1.02, 78.0, "log_light")
+	_camp_log("log", Vector3(center.x, ground + 0.095, center.y + 0.15), 0.085, 1.02, 102.0, "log_light")
 	for i in 3:
-		_camp_log("wood_dark",
-			Vector3(center.x, ground + 0.10 + float(i) * 0.035, center.y),
-			0.115, rng.randf_range(1.25, 1.45),
-			float(i) * 60.0 + rng.randf_range(-9.0, 9.0))
+		_camp_log("log",
+			Vector3(center.x, ground + 0.205 + float(i) * 0.03, center.y),
+			0.072, 0.94, float(i) * 60.0 + 15.0 + rng.randf_range(-6.0, 6.0), "log_light")
+	# Угли и пламя: тёплые самосветящиеся «языки» (материал lamp) — днём
+	# костёр читается огнём, ночью его подсвечивает OmniLight ниже.
+	for i in 6:
+		var ea := TAU * float(i) / 6.0 + 0.4
+		_ball_block("lamp", Vector3(center.x + cos(ea) * 0.17, ground + 0.075, center.y + sin(ea) * 0.17),
+			Vector3(0.11, 0.07, 0.11), rad_to_deg(ea))
+	_prism_block("lamp", Vector3(center.x, ground + 0.33, center.y), Vector3(0.21, 0.40, 0.19), 20.0)
+	_prism_block("lamp", Vector3(center.x - 0.11, ground + 0.28, center.y + 0.04), Vector3(0.14, 0.28, 0.13), -15.0)
+	_prism_block("lamp", Vector3(center.x + 0.11, ground + 0.27, center.y - 0.04), Vector3(0.13, 0.26, 0.12), 40.0)
 
-	# Скамейки: бревно лежит по своей низкой опоре, поэтому на склоне не парит,
-	# а верхним концом слегка вминается в грунт.
+	# --- Скамейки из брёвен на чурках-подпорках (три, вокруг костра) ---
 	for bench in [
 		[Vector2(-2.85, -33.25), 22.0],
 		[Vector2(2.85, -33.35), -18.0],
 		[Vector2(0.5, -29.55), 96.0],
 	]:
-		var at: Vector2 = bench[0]
-		var yaw := float(bench[1])
-		_camp_log("wood_light", _camp_log_point(at, yaw, 2.05, 0.215),
-			0.215, 2.05, yaw)
+		_camp_bench(bench[0] as Vector2, float(bench[1]), 2.05)
 
-	# Поленница: три ряда чурок в шахматку, торцы смотрят на костёр. Стоит
-	# справа от входа на поляну, под рукой у скамейки. Корпус — «log» (кора с
-	# волокном), торцы — светлые спилы «log_light»: сложенные чурки должны
-	# читаться дровами, а не тёмными колёсами.
+	# --- Поленница: три ряда чурок в шахматку на подставке с колышками ---
 	var pile := Vector2(3.55, -30.15)
-	# Поленница ~60 см шириной: 2 см запаса вниз, иначе на неровности нижний
-	# ряд чурок повисал бы над травой.
 	var pile_ground := terrain_height(pile.x, pile.y) - 0.02
-	for row in 3:
-		for col in 4:
-			var offset_z := (float(col) - 1.5) * 0.20 \
-				+ (0.10 if row % 2 == 1 else 0.0)
+	_block("wood_dark", Vector3(pile.x, pile_ground + 0.04, pile.y), Vector3(0.58, 0.06, 1.02))
+	for sz in [-0.46, 0.46]:
+		_block("wood_dark", Vector3(pile.x, pile_ground + 0.27, pile.y + sz), Vector3(0.05, 0.52, 0.05))
+	for row in 4:
+		var row_cols := 5 if row % 2 == 0 else 4
+		for col in row_cols:
+			var offset_z := (float(col) - float(row_cols - 1) * 0.5) * 0.195
 			_camp_log("log",
-				Vector3(pile.x, pile_ground + 0.10 + float(row) * 0.17,
+				Vector3(pile.x, pile_ground + 0.16 + float(row) * 0.165,
 					pile.y + offset_z),
-				0.085, rng.randf_range(0.85, 1.00),
+				0.082, rng.randf_range(0.84, 0.98),
 				90.0 + rng.randf_range(-4.0, 4.0), "log_light")
 
-	# Ульи: три короба в ряд на северо-восточной кромке поляны. Днище на низкой
-	# подставке (не гниёт о землю, склон не перекашивает короб), крышка
-	# двускатная со свесом, леток — тёмная щель, лицом к кострищу (+Z). Корпус
-	# выше 70 см, поэтому получает коллайдер: сквозь улей игрок не проходит.
+	# --- Ульи: три домика в ряд на северо-восточной кромке поляны ---
+	# Точные позиции/коллайдер (0.62 × 0.66 × 0.56) прежние; корпус — два яруса
+	# медового дерева с тёмным поясом и летком, дощатое днище на лагах,
+	# прилётная доска и двускатная черепичная крыша со свесом.
 	for i in 3:
 		var hive_x := 7.4 + float(i) * 1.25
 		var hive_z := -34.2 + float(i) * 0.25
@@ -2344,18 +2751,33 @@ func _build_campfire_clearing() -> void:
 		var body_w := 0.62
 		var body_h := 0.66
 		var body_d := 0.56
-		# Подставка утоплена в грунт на 3 см: на склоне угол короба не висит.
 		var base_top := hive_y + 0.13
-		_block("wood_dark", Vector3(hive_x, hive_y + 0.05, hive_z),
-			Vector3(body_w + 0.08, 0.16, body_d + 0.06))
-		_block("wood", Vector3(hive_x, base_top + body_h * 0.5, hive_z),
-			Vector3(body_w, body_h, body_d), 0.0, 0.0, 0.0, true)
-		_prism_block("wood_light",
-			Vector3(hive_x, base_top + body_h + 0.09, hive_z),
-			Vector3(body_w + 0.18, 0.22, body_d + 0.14))
-		_block("tunnel_dark",
-			Vector3(hive_x, base_top + 0.38, hive_z + body_d * 0.5 + 0.005),
-			Vector3(0.26, 0.05, 0.02))
+		_collide(Vector3(hive_x, base_top + body_h * 0.5, hive_z), Vector3(body_w, body_h, body_d))
+		for sz in [-0.20, 0.20]:
+			_block("wood_dark", Vector3(hive_x, hive_y + 0.05, hive_z + sz), Vector3(body_w + 0.14, 0.12, 0.11))
+		_block("wood_light", Vector3(hive_x, hive_y + 0.112, hive_z), Vector3(body_w + 0.08, 0.036, body_d + 0.08))
+		# Нижний и верхний корпуса, тёмный пояс-щель между ними.
+		_block("fence", Vector3(hive_x, base_top + 0.155, hive_z), Vector3(body_w, 0.31, body_d))
+		_block("wood_dark", Vector3(hive_x, base_top + 0.322, hive_z), Vector3(body_w + 0.016, 0.024, body_d + 0.016))
+		_block("fence", Vector3(hive_x, base_top + 0.49, hive_z), Vector3(body_w, 0.31, body_d))
+		# Угловые накладки-планки спереди и сзади.
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				_block("wood_dark", Vector3(hive_x + sx * (body_w * 0.5 - 0.025),
+					base_top + 0.33, hive_z + sz * (body_d * 0.5 + 0.004)),
+					Vector3(0.045, 0.62, 0.018))
+		# Леток (тёмная щель) и прилётная доска под ним.
+		_block("tunnel_dark", Vector3(hive_x, base_top + 0.36, hive_z + body_d * 0.5 + 0.006),
+			Vector3(0.24, 0.05, 0.02))
+		_block("wood_light", Vector3(hive_x, base_top + 0.27, hive_z + body_d * 0.5 + 0.075),
+			Vector3(0.32, 0.035, 0.14))
+		for sx in [-1.0, 1.0]:
+			_block("wood_dark", Vector3(hive_x + sx * 0.12, base_top + 0.225,
+				hive_z + body_d * 0.5 + 0.055), Vector3(0.03, 0.09, 0.09))
+		# Крыша: карнизная доска, шатёр-домик и коньковый брусок.
+		_block("wood_dark", Vector3(hive_x, base_top + 0.66, hive_z), Vector3(body_w + 0.22, 0.036, body_d + 0.20))
+		_prism_block("roof", Vector3(hive_x, base_top + 0.678 + 0.105, hive_z), Vector3(body_w + 0.20, 0.21, body_d + 0.16))
+		_block("wood_dark", Vector3(hive_x, base_top + 0.678 + 0.21, hive_z), Vector3(0.05, 0.035, body_d + 0.20))
 
 	# Тёплый огонёк костра: тень выключена (кольцо камней её всё равно съедает,
 	# а теневой проход лишний), радиус 6 м достаёт до скамеек, но не заливает
@@ -2371,6 +2793,23 @@ func _build_campfire_clearing() -> void:
 	light.light_energy = 1.4
 	light.omni_range = 6.0
 	holder.add_child(light)
+
+
+## Бревно-скамейка на двух чурках-подпорках: чурки лежат поперёк бревна и
+## утоплены в грунт, бревно-сиденье опирается на обе (по высокой из двух —
+## на склоне скамейка не перекашивается, а чуть вминается в низкую чурку).
+func _camp_bench(at: Vector2, yaw_deg: float, length: float) -> void:
+	var dir := Vector2(sin(deg_to_rad(yaw_deg)), cos(deg_to_rad(yaw_deg)))
+	var seat_r := 0.21
+	var support_r := 0.11
+	var seat_y := -1000.0
+	for t in [-0.62, 0.62]:
+		var p := at + dir * (float(t) * length * 0.5)
+		var gy := terrain_height(p.x, p.y)
+		_camp_log("log", Vector3(p.x, gy + support_r * 0.72, p.y), support_r,
+			0.58, yaw_deg + 90.0, "log_light")
+		seat_y = maxf(seat_y, gy + support_r * 1.44 + seat_r - 0.035)
+	_camp_log("log", Vector3(at.x, seat_y, at.y), seat_r, length, yaw_deg, "log_light")
 
 
 ## Точка посадки лежащего бревна: ось идёт по (sin yaw, cos yaw), а высота
@@ -2555,10 +2994,10 @@ func _house(origin: Vector3, size: Vector3, roof_key: String) -> void:
 
 	# --- Интерьер: сквозь прозрачные окна видно жилой дом, а не пустой пол ---
 	# Стол под восточным окном: столешница на 0.84, чтобы её было видно с улицы.
-	_block("wood_warm", origin + Vector3(2.1, 0.80, -0.8), Vector3(1.25, 0.08, 0.85))
+	_block("fence", origin + Vector3(2.1, 0.80, -0.8), Vector3(1.25, 0.08, 0.85))
 	for leg in [Vector3(1.55, 0.40, -1.15), Vector3(2.65, 0.40, -1.15),
 			Vector3(1.55, 0.40, -0.45), Vector3(2.65, 0.40, -0.45)]:
-		_block("wood_warm", origin + leg, Vector3(0.08, 0.76, 0.08))
+		_block("fence", origin + leg, Vector3(0.08, 0.76, 0.08))
 	_cyl_block("clay", origin + Vector3(1.9, 0.89, -0.7), 0.07, 0.1)
 	_jar(origin + Vector3(2.5, 0.84, -0.95), 0.1, 0.2)
 	# Табурет у стола.
@@ -2574,7 +3013,7 @@ func _house(origin: Vector3, size: Vector3, roof_key: String) -> void:
 	_block("wood_light", origin + Vector3(-2.15, 1.55, -2.62), Vector3(1.8, 0.07, 0.32))
 	_jar(origin + Vector3(-2.8, 1.585, -2.6), 0.09, 0.18)
 	_mug(origin + Vector3(-2.4, 1.585, -2.6), 0.06, 0.1)
-	_block("wood_warm", origin + Vector3(-1.95, 1.68, -2.6), Vector3(0.32, 0.2, 0.22), 10.0)
+	_block("fence", origin + Vector3(-1.95, 1.68, -2.6), Vector3(0.32, 0.2, 0.22), 10.0)
 	# Пара коробок в северо-западном углу и кадка у западной стены.
 	_block("wood_light", origin + Vector3(-2.9, 0.3, 2.35), Vector3(0.6, 0.6, 0.6), 14.0)
 	_block("wood_light", origin + Vector3(-2.85, 0.72, 2.3), Vector3(0.44, 0.44, 0.44), -10.0)
@@ -2601,9 +3040,9 @@ func _wall_along_z_door(x: float, z_from: float, z_to: float, windows: Array,
 
 
 ## Двускатная крыша «как настоящая»: два ската с толщиной, свес со всех сторон,
-## коньковый брус и лобовые доски. origin — центр дома, wall_top — верх стен.
-## Раньше скаты были тонкими листами без конька: с земли они читались парящими
-## бумажками и не касались стен.
+## коньковый брус, лобовые доски, подшивка, резные причелины с серьгами,
+## прогоны под свесами, навершия на коньке и слуховые окошки на фронтонах.
+## origin — центр дома, wall_top — верх стен.
 func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 		rise: float, key: String, overhang := ROOF_OVERHANG,
 		thickness := ROOF_THICKNESS) -> void:
@@ -2611,6 +3050,7 @@ func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 	var run := half + overhang              # свес по скату (по Z)
 	var slope := rise / half                # тангенс угла ската
 	var pitch_deg := rad_to_deg(atan(slope))
+	var pitch := deg_to_rad(pitch_deg)
 	var slope_len := run * sqrt(1.0 + slope * slope)
 	var ridge_y := wall_top + rise
 	var eave_y := ridge_y - run * slope     # свес опускается ниже верха стены
@@ -2631,30 +3071,84 @@ func _gable_roof(origin: Vector3, width: float, depth: float, wall_top: float,
 	for side in [-1.0, 1.0]:
 		_block("wood_dark", Vector3(origin.x, eave_y - thickness * 0.3,
 			origin.z + side * run), Vector3(width_full, thickness * 1.1, 0.07))
-	# Подшивка свесов (Фаза 2.9): светлая доска под свесом, параллельно скату,
-	# на 2–3 см ниже низа кровли. С земли виден именно низ кровли, и раньше он
-	# читался тёмной дранкой; теперь это тёплое дерево `soffit` (готовый цвет
-	# 0.90/0.85/0.75, без множителя: albedo > 1.0 в SDFGI вспыхивал белым)
-	# без собственной тени (NO_SHADOW_KEYS). Доска накрывает
-	# только свес за стеной — остальной низ кровли спрятан в доме.
-	var soffit_pitch := deg_to_rad(pitch_deg)
-	var soffit_len := overhang / cos(soffit_pitch) + 0.06
+	# Подшивка свесов (Фаза 2.9): светлая доска под скатом, без собственной тени.
+	var soffit_len := overhang / cos(pitch) + 0.06
 	var soffit_run := half + overhang * 0.5
 	for side in [-1.0, 1.0]:
-		var soffit_normal := Vector3(0.0, cos(soffit_pitch), side * sin(soffit_pitch))
+		var soffit_normal := Vector3(0.0, cos(pitch), side * sin(pitch))
 		var soffit_mid := Vector3(origin.x, ridge_y - soffit_run * slope,
 			origin.z + side * soffit_run)
 		_block("soffit", soffit_mid - soffit_normal * (thickness * 0.5 + 0.005),
 			Vector3(width_full, 0.04, soffit_len), 0.0, side * pitch_deg, 0.0)
 	# Фронтоны: треугольник от верха стен до конька, чуть выступает из стены.
-	# Конёк идёт вдоль X, значит торцы — боковые стены при x = ±width/2. Призму
-	# поворачиваем на 90° вокруг Y: её основание (локальная X) ложится вдоль Z и
-	# закрывает треугольный торец. Иначе треугольники стояли бы поперёк конька,
-	# поверх скатов (у свесов кровля уже ниже верха стен).
 	for side in [-1.0, 1.0]:
 		_prism_block("gable", Vector3(origin.x + side * width * 0.5,
 			wall_top + rise * 0.5, origin.z),
 			Vector3(depth, rise, WALL_T + 0.04), 90.0)
+
+	# --- Резные причелины по краям скатов, серьги, прогоны под свесами ---
+	# Доска идёт вдоль ската (локальный +Z повторяет наклон). Скат -Z чуть
+	# толще и выступает наружу: в коньке доски не спорят за пиксель.
+	for zside in [-1.0, 1.0]:
+		var normal := Vector3(0.0, cos(pitch), zside * sin(pitch))
+		for xside in [-1.0, 1.0]:
+			var board_thick := 0.07 if zside > 0.0 else 0.085
+			var outer_x := 0.01 if zside > 0.0 else 0.035
+			var board_x: float = origin.x + xside * (width_full * 0.5 - outer_x - board_thick * 0.5)
+			var board_center := Vector3(board_x, center_y, origin.z + zside * run * 0.5) \
+				- normal * (thickness * 0.5 + 0.105)
+			_block("trim", board_center, Vector3(board_thick, 0.26, slope_len - 0.02),
+				0.0, zside * pitch_deg, 0.0)
+			# Серьга на нижнем конце причелины с резной бусиной.
+			var drop := Vector3(origin.x + xside * (width_full * 0.5 - 0.05),
+				eave_y - thickness * 0.15 - 0.10, origin.z + zside * (run - 0.10))
+			_block("trim", drop, Vector3(0.075, 0.30, 0.15))
+			_orb_block("fence", drop + Vector3.UP * -0.165,
+				Vector3(0.085, 0.085, 0.085))
+			# Прогон под свесом (кронштейн): держит причелину от стены фронтона.
+			for dist_frac in [0.34, 0.72]:
+				var dist: float = run * float(dist_frac)
+				var purlin_y := ridge_y - dist * slope - thickness * 0.5 / cos(pitch) - 0.055
+				_block("wood_dark", Vector3(
+					origin.x + xside * (width * 0.5 + overhang * 0.5 - 0.02),
+					purlin_y, origin.z + zside * dist),
+					Vector3(overhang - 0.04, 0.11, 0.10))
+	# --- Навершия на концах конька: столбик, шар и остриё ---
+	for xside in [-1.0, 1.0]:
+		var finial_x: float = origin.x + xside * (width_full * 0.5 - 0.16)
+		var finial_y := ridge_y + thickness * 0.6
+		_cyl_block("wood_dark", Vector3(finial_x, finial_y, origin.z), 0.05, 0.40)
+		_orb_block("trim", Vector3(finial_x, finial_y + 0.24, origin.z), Vector3(0.14, 0.15, 0.14))
+		_prism_block("trim", Vector3(finial_x, finial_y + 0.40, origin.z), Vector3(0.085, 0.16, 0.085))
+	# --- Слуховое окошко на каждом фронтоне ---
+	for side in [-1.0, 1.0]:
+		_attic_window(Vector3(origin.x + side * (width * 0.5 + (WALL_T + 0.04) * 0.5),
+			0.0, origin.z), Vector3(side, 0.0, 0.0), wall_top + rise * 0.38)
+
+
+## Маленькое чердачное окошко на фронтоне: наличник с фронтончиком, рама,
+## переплёт и четыре стекла. face — точка на плоскости фронтона (y = 0).
+func _attic_window(face: Vector3, out: Vector3, y_c: float) -> void:
+	var w := 0.46
+	var h := 0.46
+	for side in [-1.0, 1.0]:
+		_trim_board("trim", face, out, -0.005, 0.055, side * (w * 0.5 + 0.05), y_c, 0.10, h + 0.12)
+	_trim_board("trim", face, out, -0.005, 0.065, 0.0, y_c + h * 0.5 + 0.07, w + 0.30, 0.09)
+	_trim_prism("trim", face, out, 0.0, 0.06, y_c + h * 0.5 + 0.115 + 0.045, w * 0.86, 0.09)
+	_trim_board("trim", face, out, -0.005, 0.09, 0.0, y_c - h * 0.5 - 0.045, w + 0.26, 0.06)
+	# Рама, стёкла 2×2 и переплёт.
+	_trim_board("trim", face, out, -0.005, 0.06, -(w * 0.5 - 0.03), y_c, 0.06, h)
+	_trim_board("trim", face, out, -0.005, 0.06, w * 0.5 - 0.03, y_c, 0.06, h)
+	_trim_board("trim", face, out, -0.005, 0.06, 0.0, y_c + h * 0.5 - 0.03, w, 0.06)
+	_trim_board("trim", face, out, -0.005, 0.06, 0.0, y_c - h * 0.5 + 0.03, w, 0.06)
+	var pane_w := (w - 0.12 - 0.04) * 0.5
+	var pane_h := (h - 0.12 - 0.04) * 0.5
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			_trim_board("glass", face, out, 0.012, 0.024, sx * (0.02 + pane_w * 0.5),
+				y_c + sy * (0.02 + pane_h * 0.5), pane_w, pane_h)
+	_trim_board("trim", face, out, 0.024, 0.04, 0.0, y_c, 0.04, h - 0.10)
+	_trim_board("trim", face, out, 0.024, 0.04, 0.0, y_c, w - 0.10, 0.04)
 
 
 func _wall_along_z_at(x: float, z_from: float, z_to: float, windows: Array) -> void:
@@ -2680,9 +3174,45 @@ func _build_road_and_shop() -> void:
 	# Почтовый ящик: целиком на обочине. Полотно кончается на z = ROAD_Z - 3,
 	# поэтому стойку и корпус ставим ещё на 0.5 м дальше от дороги — иначе
 	# ящик «заступал» на проезжую часть (корпус 0.6 м в глубину).
+	# Домик-ящик на столбике-бревне: медовые щёчки, резная дворовая панель со
+	# щелью и конвертом, черепичная двускатная крышка, красный флажок сбоку.
+	# Габарит — в коллайдере mailbox_interactable (стойка 0.16×1.1, короб
+	# 0.46×0.42×0.64 на высоте 1.2).
+	var mailbox_x := 8.9
 	var mailbox_z := ROAD_Z - 3.5
-	_block("wood_dark", Vector3(8.9, 0.55, mailbox_z), Vector3(0.1, 1.1, 0.1))
-	_block("metal", Vector3(8.9, 1.2, mailbox_z), Vector3(0.42, 0.34, 0.6))
+	_cyl_block("log", Vector3(mailbox_x, 0.52, mailbox_z), 0.07, 1.10)
+	_cyl_block("log_light", Vector3(mailbox_x, 1.0, mailbox_z), 0.082, 0.036)
+	for stone in [
+		[Vector3(0.15, 0.0, 0.07), Vector3(0.20, 0.14, 0.17)],
+		[Vector3(-0.14, 0.0, -0.08), Vector3(0.16, 0.11, 0.14)],
+		[Vector3(0.02, 0.0, -0.17), Vector3(0.13, 0.09, 0.12)],
+	]:
+		var stone_off: Vector3 = stone[0]
+		var stone_size: Vector3 = stone[1]
+		_orb_block("stone", Vector3(mailbox_x + stone_off.x, 0.045, mailbox_z + stone_off.z),
+			stone_size, 30.0)
+	# Полка-подставка под коробом и сам короб.
+	_block("fence", Vector3(mailbox_x, 1.038, mailbox_z), Vector3(0.38, 0.055, 0.52))
+	_block("trim", Vector3(mailbox_x, 1.19, mailbox_z), Vector3(0.40, 0.26, 0.56))
+	# Передняя (дворовая) панель: накладка, металлическая губа, щель и конверт.
+	_block("fence", Vector3(mailbox_x, 1.185, mailbox_z - 0.288), Vector3(0.34, 0.19, 0.02))
+	_block("metal", Vector3(mailbox_x, 1.222, mailbox_z - 0.297), Vector3(0.28, 0.058, 0.016))
+	_block("tunnel_dark", Vector3(mailbox_x, 1.222, mailbox_z - 0.307), Vector3(0.22, 0.024, 0.012))
+	_block("trim", Vector3(mailbox_x - 0.02, 1.196, mailbox_z - 0.313), Vector3(0.19, 0.10, 0.012),
+		0.0, 0.0, 7.0)
+	_orb_block("clay", Vector3(mailbox_x + 0.005, 1.196, mailbox_z - 0.317), Vector3(0.036, 0.036, 0.018))
+	# Двускатная черепичная крышка: скаты, треугольные фронтончики, конёк.
+	for side in [-1.0, 1.0]:
+		_block("roof", Vector3(mailbox_x + side * 0.1175, 1.365, mailbox_z),
+			Vector3(0.262, 0.028, 0.64), 0.0, 0.0, side * -20.96)
+		_prism_block("trim", Vector3(mailbox_x, 1.365, mailbox_z + side * 0.265),
+			Vector3(0.40, 0.09, 0.03))
+	_block("wood_dark", Vector3(mailbox_x, 1.417, mailbox_z), Vector3(0.035, 0.03, 0.66))
+	# Флажок на правой щеке: стойка, полотнище и шарнир.
+	_stick("metal", Vector3(mailbox_x + 0.208, 1.08, mailbox_z),
+		Vector3(mailbox_x + 0.208, 1.40, mailbox_z), 0.012, _unit_cyl8)
+	_orb_block("metal", Vector3(mailbox_x + 0.208, 1.10, mailbox_z), Vector3(0.04, 0.04, 0.04))
+	_block("clay", Vector3(mailbox_x + 0.218, 1.345, mailbox_z), Vector3(0.018, 0.085, 0.10))
 
 
 ## Портал тоннеля на обоих концах дороги: дорога не врезается в склон, а
@@ -2964,122 +3494,26 @@ func _first_mesh_instance(node: Node) -> MeshInstance3D:
 	return null
 
 
-## Сводит все поверхности модели в одну, запекая цвет материала в вершины.
-## Зачем: у Kenney ствол и крона — разные материалы (2–3 поверхности), и
-## MultiMesh на такую модель стоил бы 2–3 draw calls вместо одного.
-## Цвет берём из albedo_color и переводим в линейное пространство: albedo_color
-## в Godot хранится в sRGB, а ARRAY_COLOR шейдер трактует как линейный (при
-## vertex_color_use_as_albedo). Без srgb_to_linear крона вышла бы бледной.
-## UV и нормали сохраняются — модель освещается так же, как в редакторе.
-## Перед линеаризацией альбедо проходит _warm_forest_foliage: бирюзовую листву
-## Kenney (#2ba6aa и родственные) уводим в тёплый лесной зелёный, а кора, камень
-## и мох остаются нетронутыми. Градиент затемнения у пятки накладывается после.
-## foliage_as_stone — для камней: «травяные» поверхности Kenney-валунов
-## (rock_largeA, rock_smallA, rock_tallA несут второй материал «grass» с тем же
-## бирюзовым цветом листвы) красятся не в зелёный, а в серо-коричневый камень
-## (см. STONE_ALBEDO): на скриншотах карта была усыпана зелёными камнями.
-func _glb_vertex_color_mesh(path: String, foliage_as_stone := false) -> Mesh:
-	# Вариант меша с другим цветом — отдельная запись кэша: один и тот же .glb
-	# может понадобиться и как «мшистый» декор, и как голый камень.
-	var cache_key := path if not foliage_as_stone else path + "|stone"
-	var cached: Mesh = _glb_meshes.get(cache_key)
-	if cached != null:
-		return cached
-	var source := _glb_source_mesh(path)
-	if source == null:
-		return null
-	# «Прирастание» к земле: градиент затемнения считается по AABB модели —
-	# пятка ствола, куста и камня уходит в мягкую тень (см. _ground_shade).
-	var box := source.get_aabb()
-	var tool := SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for surface in range(source.get_surface_count()):
-		var arrays := source.surface_get_arrays(surface)
-		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals = arrays[Mesh.ARRAY_NORMAL]
-		var uvs = arrays[Mesh.ARRAY_TEX_UV]
-		var indices = arrays[Mesh.ARRAY_INDEX]
-		var material := source.surface_get_material(surface) as StandardMaterial3D
-		# Холодную бирюзовую листву Kenney уводим в тёплый лесной зелёный ещё до
-		# линеаризации: и условие, и множители заданы в sRGB, как albedo_color.
-		var albedo := material.albedo_color if material != null else Color.WHITE
-		if foliage_as_stone and _is_foliage_albedo(albedo):
-			albedo = STONE_ALBEDO
-		var color := _warm_forest_foliage(albedo).srgb_to_linear()
-		var count: int = indices.size() if indices != null else verts.size()
-		for k in count:
-			var index: int = indices[k] if indices != null else k
-			if index < 0 or index >= verts.size():
-				continue
-			if normals != null and normals.size() == verts.size():
-				tool.set_normal(normals[index])
-			if uvs != null and uvs.size() == verts.size():
-				tool.set_uv(uvs[index])
-			# Цвет уже линейный (srgb_to_linear выше), поэтому затемнение —
-			# простое умножение каналов: оттенок не «уплывает» в серый.
-			var shade := _ground_shade(verts[index].y, box)
-			tool.set_color(Color(color.r * shade, color.g * shade, color.b * shade, color.a))
-			tool.add_vertex(verts[index])
-	var merged := tool.commit()
-	if merged == null:
-		return null
-	merged.surface_set_material(0, _vertex_color_material())
-	_glb_meshes[cache_key] = merged
-	return merged
-
-
-## Холодная листва Kenney: тон явно зелёный (g заметно выше красного) и при
-## этом подсиненный (b выше красного). Кора (r > b), дерево и серый камень под
-## условие не попадают. Одна формулировка на двоих: на ней держатся и правка
-## оттенка листвы (_warm_forest_foliage), и замена «моховых» поверхностей
-## Kenney-валунов на серый камень (STONE_ALBEDO).
-func _is_foliage_albedo(albedo: Color) -> bool:
-	return albedo.g > albedo.r * FOLIAGE_GREEN_RATIO \
-		and albedo.b > albedo.r * FOLIAGE_COLD_RATIO
-
-
-## Сдвиг холодной листвы в тёплый лесной зелёный (см. FOLIAGE_* выше).
-## Работает в sRGB — там же, где задан albedo_color модели. Ствол, кора и камень
-## проходят условие насквозь и возвращаются без изменений, поэтому перекрасить
-## их в зелёный нельзя: у коры красный выше синего, у камня тон серый.
-## Сила правки нарастает от самой границы условия (smoothstep по превышению
-## синего над 1.3·r): тёмная хвоя, которая «чуть-чуть» холоднее, не щёлкает
-## на ровном месте, а градиент оттенков кроны остаётся плавным.
-func _warm_forest_foliage(albedo: Color) -> Color:
-	if not _is_foliage_albedo(albedo):
-		return albedo
-	var excess := albedo.b - albedo.r * FOLIAGE_COLD_RATIO
-	var strength := smoothstep(0.0, 0.18, excess)
-	var warm := Color(
-		minf(albedo.r + (albedo.g - albedo.r) * FOLIAGE_RED_LIFT, 1.0),
-		minf(albedo.g * FOLIAGE_GREEN_LIFT, 1.0),
-		albedo.b * FOLIAGE_BLUE_CUT,
-		albedo.a)
-	return albedo.lerp(warm, strength)
-
-
-## Берёза из KvassModels: белый ствол с отметинами и тёплая жёлто-зелёная крона.
-## Меш уже сведён к одной поверхности, а материал с цветом вершин KvassModels
-## лежит в статическом кэше и делится с травой и цветами — поэтому rim-ободок
-## вешаем на копию, а общий ресурс не трогаем.
-func _rimmed_birch_mesh() -> Mesh:
-	var mesh := KvassModels.make_birch_tree_mesh()
+## Дерево из KvassModels с мягким rim-ободком: меш уже сведён к одной
+## поверхности, а материал с цветом вершин лежит в статическом кэше KvassModels
+## — поэтому rim вешаем на копию (и на копию меша), общий ресурс не трогаем.
+## tint подкрашивает «дуб»: та же лиственная модель, но в плотной тёмной
+## зелени, чтобы он не читался копией берёзы.
+func _rimmed_tree_mesh(pine: bool, tint := Color.WHITE) -> Mesh:
+	var mesh: Mesh = KvassModels.make_pine_tree_mesh() if pine \
+		else KvassModels.make_birch_tree_mesh()
 	if mesh == null:
 		return null
 	var material := mesh.surface_get_material(0) as StandardMaterial3D
-	if material != null:
-		mesh.surface_set_material(0, _with_rim(material.duplicate() as StandardMaterial3D))
+	if material == null:
+		return mesh
+	var copy := material.duplicate() as StandardMaterial3D
+	_with_rim(copy)
+	if tint != Color.WHITE:
+		copy.albedo_color = tint
+	mesh = mesh.duplicate()
+	mesh.surface_set_material(0, copy)
 	return mesh
-
-
-## Множитель цвета по высоте вершины: нижние GROUND_SHADE_HEIGHT (14%) высоты
-## AABB затемнены до GROUND_SHADE_DARK (0.68), дальше smoothstep мягко выводит
-## на 1.0. Без этого ствол дерева, куст и валун «стоят» на лугу наклейкой —
-## с затемнением пятка читается ушедшей в грунт и в собственную тень.
-func _ground_shade(y: float, box: AABB) -> float:
-	var band := maxf(box.size.y * GROUND_SHADE_HEIGHT, 0.0001)
-	var t := clampf((y - box.position.y) / band, 0.0, 1.0)
-	return lerpf(GROUND_SHADE_DARK, 1.0, smoothstep(0.0, 1.0, t))
 
 
 ## Слабый rim-ободок единый для всей стилизованной природы (деревья, кусты,
@@ -3094,16 +3528,6 @@ func _with_rim(material: StandardMaterial3D) -> StandardMaterial3D:
 	material.rim = 0.06
 	material.rim_tint = 0.55
 	return material
-
-
-## Материал меша с запечённым цветом: рисунка нет, цвет читается из ARRAY_COLOR,
-## блик гасим как у остальной природы — крона не должна блестеть пластиком.
-func _vertex_color_material() -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.9
-	material.metallic = 0.0
-	return _with_rim(material)
 
 
 ## Декор двора одним мешем: у пропсов Kenney один атлас
@@ -3147,23 +3571,18 @@ func _build_forest() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = FOREST_SEED
 
-	# Меши — CC0-модели Kenney Nature Kit, сведённые к одной поверхности
-	# (цвет материала запечён в вершины, см. _glb_vertex_color_mesh): у Kenney
-	# ствол и крона лежат в разных материалах, и «как есть» MultiMesh стоил бы
-	# 2–3 draw calls на тип. Берёза — меш KvassModels: в наборе Kenney берёзы
-	# нет, а её белый ствол и тёплая жёлто-зелёная крона держат палитру долины.
-	var pine_mesh := _glb_vertex_color_mesh(PINE_MODEL)
-	var oak_mesh := _glb_vertex_color_mesh(OAK_MODEL)
-	var birch_mesh := _rimmed_birch_mesh()
-	# Запасной путь: если .glb ещё не импортирован (чистый клон без .godot),
-	# лес остаётся на прежних эталонных мешах KvassModels — долина без деревьев
-	# выглядела бы сломанной. Масштаб от AABB и там даёт прежние 6–8 м.
+	# Меши — процедурные из KvassModels (единый стиль с травой, цветами и лесным
+	# сбором; Kenney-модели из леса ушли). Ель — хвойная, берёза — белый ствол с
+	# тёплой жёлто-зелёной кроной, «дуб» — та же лиственная модель в плотной
+	# тёмной зелени. У каждого меша одна поверхность, значит 1 MultiMesh = 1 draw call.
+	var pine_mesh := _rimmed_tree_mesh(true)
+	var oak_mesh := _rimmed_tree_mesh(false, Color(0.80, 0.86, 0.64))
+	var birch_mesh := _rimmed_tree_mesh(false)
+	# Страховка: если процедурный меш почему-то пуст — берём базовый из KvassModels.
 	if pine_mesh == null:
 		pine_mesh = KvassModels.make_pine_tree_mesh()
 	if oak_mesh == null:
-		# Дуб без импорта .glb — хвойный эталон KvassModels: порода не та, но
-		# пустая треть леса хуже, чем лишний хвойный силуэт.
-		oak_mesh = KvassModels.make_pine_tree_mesh()
+		oak_mesh = KvassModels.make_birch_tree_mesh()
 	if birch_mesh == null:
 		birch_mesh = KvassModels.make_birch_tree_mesh()
 
@@ -3206,9 +3625,8 @@ func _build_forest() -> void:
 		if _tree_blocked(position):
 			continue
 
-		# Масштаб считаем от AABB модели: у Kenney ель 1.53 м, лиственное 1.33 м,
-		# поэтому фиксированный множитель дал бы карликовый лес. Целевая высота
-		# TREE_HEIGHT — как у прежних составных деревьев.
+		# Масштаб считаем от AABB меша KvassModels: целевая высота TREE_HEIGHT
+		# (5.9–8.2 м), поэтому фиксированный множитель не нужен.
 		var species: int = plan[next]
 		next += 1
 		var mesh: Mesh = meshes[species]
@@ -3406,21 +3824,12 @@ func _build_vegetation() -> void:
 	# MultiMesh (1 поверхность = 1 draw call), а не копия на каждый пучок.
 	var grass_mesh := KvassModels.make_grass_tuft_mesh()
 	var flower_mesh := KvassModels.make_flower_tuft_mesh()
-	# Кусты и камни — CC0-модели Kenney Nature Kit, сведённые к одной поверхности
-	# (цвет материала запечён в вершины, см. _glb_vertex_color_mesh): 1 MultiMesh
-	# = 1 draw call на тип, как у леса.
-	var bush_mesh := _glb_vertex_color_mesh(BUSH_MODEL)
-	var rock_mesh := _glb_vertex_color_mesh(ROCK_MODEL, true)
-	var stone_mesh := _glb_vertex_color_mesh(STONE_MODEL, true)
-	# Запасной путь: если .glb ещё не импортирован (чистый клон без .godot),
-	# остаются прежние процедурные меши KvassModels — долина без кустов и камней
-	# выглядела бы сломанной.
-	if bush_mesh == null:
-		bush_mesh = KvassModels.make_bush_mesh()
-	if rock_mesh == null:
-		rock_mesh = KvassModels.make_rock_mesh()
-	if stone_mesh == null:
-		stone_mesh = rock_mesh
+	# Кусты и камни — процедурные меши KvassModels (единый стиль с травой,
+	# цветами и деревьями; CC0-модели Kenney из растительности ушли): 1 MultiMesh
+	# = 1 draw call на тип. Валуны у подножия гор — тот же камень, что у ручья.
+	var bush_mesh: Mesh = KvassModels.make_bush_mesh()
+	var rock_mesh: Mesh = KvassModels.make_rock_mesh()
+	var stone_mesh: Mesh = rock_mesh
 	# Ссылки для _instance_transform: масштаб кустов и камней считается от AABB.
 	_bush_mesh = bush_mesh
 	_rock_mesh = rock_mesh
@@ -3649,8 +4058,8 @@ func _scatter_disk(rng: RandomNumberGenerator, count: int, radius: float,
 ## Случайный yaw + масштаб (и лёгкий наклон), основание — на рельефе: трава,
 ## цветы, кусты и валуны стоят на terrain_height, а не на плоскости y = 0.
 ## Если передан mesh, scale_range трактуется как целевая ВЫСОТА инстанса, а
-## множитель считается от AABB модели (у Kenney куст 0.36 м, валун 0.26 м —
-## фиксированный множитель дал бы карликов). Заодно вычитается box.position.y,
+## множитель считается от AABB модели — так куст и валун любой модели получают
+## заданный рост. Заодно вычитается box.position.y,
 ## чтобы пятка модели легла ровно на грунт, и sink — небольшое заглубление,
 ## чтобы валун на склоне не висел на одном ребре.
 func _instance_transform(rng: RandomNumberGenerator, point: Vector2,
