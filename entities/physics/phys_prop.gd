@@ -432,12 +432,13 @@ static func _scrap(root: Node3D) -> void:
 		Vector3.ZERO, Vector3(0.12, 0.0, 0.06))
 
 
-## Ведро-кадка: деревянная стенка (усечённый цилиндр), дно, обруч, поверхность
-## жидкости внутри и простая дужка поперёк кромки.
+## Ведро-кадка: точёный деревянный корпус (плавная пятка, сужение, округлые
+## плечики), железные торы — обод по кромке и срединный обруч, плоская
+## поверхность жидкости, дужка-дуга из 17 точек в ушках-петлях на стенке.
 ##
-## Почему стенка без верхней крышки: у CylinderMesh крышка легла бы ровно в
-## плоскость жидкости и мигала (z-fighting, ср. HeldItemModels._bucket). Стенка
-## двусторонняя, чтобы изнутри кадка не выглядела дырявой.
+## Почему корпус без верхней крышки: плоская крышка легла бы ровно в плоскость
+## жидкости и мигала (z-fighting, ср. HeldItemModels._bucket). Корпус
+## двусторонний, чтобы изнутри кадка не выглядела дырявой.
 ## Низ модели на y = -0.11 — ровно на коллайдере (0.22 высоты).
 static func _bucket(root: Node3D, p_item_id: String) -> void:
 	var fill := WATER_FILL
@@ -447,28 +448,80 @@ static func _bucket(root: Node3D, p_item_id: String) -> void:
 		fill = KVASS_FILL
 	elif p_item_id == "fermented_kvass_okroshka":
 		fill = KVASS_OKROSHKA_FILL
-	var r_bottom := 0.098
-	var r_top := 0.125
-	var height := 0.22
-	var half := height * 0.5
+	var segments := _segments(16)
+	# Фаза поворота: грань стенки смотрит точно в ±X, чтобы ушки-петли легли на неё.
+	var phase := PI * 0.5 - PI / float(segments)
 
-	var wall := _add_cylinder_ex(root, Vector3.ZERO, r_top, r_bottom, height,
-		BUCKET_WOOD, 0.85, 0.0, Vector3.ZERO, false, true, true)
+	# Корпус (высота 0.22, r 0.098 -> 0.125): 8 точек профиля — пятка, сужение,
+	# округлые плечики к борту.
+	var wall_profile := [Vector2(0.1000, -0.1100), Vector2(0.1102, -0.1089),
+		Vector2(0.1154, -0.1041), Vector2(0.1173, -0.0960),
+		Vector2(0.1200, -0.0254), Vector2(0.1223, 0.0508),
+		Vector2(0.1244, 0.0888), Vector2(0.1262, 0.1100)]
+	var wall_at := func(y: float) -> float:
+		for i in wall_profile.size() - 1:
+			var a: Vector2 = wall_profile[i]
+			var b: Vector2 = wall_profile[i + 1]
+			if y <= b.y:
+				return lerpf(a.x, b.x, clampf((y - a.y) / (b.y - a.y), 0.0, 1.0))
+		return (wall_profile[wall_profile.size() - 1] as Vector2).x
+	var wall := _add_lathe(root, wall_profile, segments, BUCKET_WOOD, 0.85, 0.0, true, phase)
 	wall.name = "BucketWall"
 
-	# Обруч: короткий цилиндр чуть шире стенки на своей высоте.
-	var hoop_y := 0.055
-	var hoop_r := lerpf(r_bottom, r_top, (hoop_y + half) / height) + 0.005
-	_add_cylinder_ex(root, Vector3(0.0, hoop_y, 0.0), hoop_r, hoop_r, 0.024,
-		BUCKET_HOOP, 0.45, 0.55)
+	# Дно: закрывает пятку снизу и даёт внутренний пол; край совпадает с низом
+	# стенки, дерево то же — корпус точёный.
+	var bottom := _add_lathe(root, [Vector2(0.0, -0.1100), Vector2(0.1005, -0.1100),
+		Vector2(0.1130, -0.1068), Vector2(0.1170, -0.0956), Vector2(0.0, -0.0948)],
+		segments, BUCKET_WOOD, 0.85, 0.0, false, phase)
+	bottom.name = "BucketFloor"
 
-	# Жидкость: ниже кромки и чуть уже внутренней стенки — совпадающих граней нет.
-	_add_cylinder_ex(root, Vector3(0.0, 0.062, 0.0), 0.112, 0.112,
-		0.012, fill, 0.25)
+	# Жидкость: плоский диск ниже кромки и чуть уже внутренней стенки —
+	# совпадающих граней нет; двусторонний, чтобы читался и с изнанки.
+	var liquid := _add_lathe(root, [Vector2(0.112, 0.0), Vector2(0.0, 0.0)], 12,
+		fill, 0.25, 0.0, true)
+	liquid.position = Vector3(0.0, 0.068, 0.0)
 
-	# Дужка: тонкий брусок поперёк кромки, упирается концами в борта.
-	_add_cylinder_ex(root, Vector3(0.0, 0.116, 0.0), 0.008, 0.008, 0.245,
-		BUCKET_HANDLE, 0.4, 0.5, Vector3(0.0, 0.0, 90.0))
+	# Железо — одна деталь (1 draw call): обод-тор по кромке (обнимает верх
+	# стенки) и срединный обруч-тор ниже уровня жидкости.
+	var iron := SurfaceTool.new()
+	iron.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(iron, _ring_profile(0.1265, 0.0068, 0.1138, 8), segments, phase,
+		Basis.IDENTITY, Vector3.ZERO, true)
+	_lathe_tris(iron, _ring_profile(float(wall_at.call(0.055)) + 0.0016, 0.0052, 0.055, 6),
+		segments, phase, Basis.IDENTITY, Vector3.ZERO, true)
+	var band := _finish_part(root, iron, BUCKET_HOOP, 0.45, 0.55)
+	band.name = "BucketHoop"
+
+	# Дужка — одна деталь (1 draw call): петли-ушки на бобышках у стенки и
+	# дуга-проволока из 17 точек, продетая сквозь петли.
+	var steel := SurfaceTool.new()
+	steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Ушки-петли — на высоте обода: бобышка на стенке, кольцо-петля обнимает
+	# тор-обод снаружи, дужка продета сквозь петлю.
+	var ear_y := 0.108
+	var slope: float = (float(wall_at.call(ear_y)) - float(wall_at.call(ear_y - 0.020))) / 0.020
+	var tilt := atan(slope)
+	var facet: float = float(wall_at.call(ear_y)) * cos(PI / float(segments))
+	for side: float in [-1.0, 1.0]:
+		var ear_basis := Basis(Vector3(0.0, 0.0, 1.0), -side * (PI * 0.5 + tilt))
+		var axis := ear_basis * Vector3.UP
+		var base := Vector3(side * facet, ear_y, 0.0) + axis * 0.0002
+		_lathe_tris(steel, [Vector2(0.0, 0.0), Vector2(0.0128, 0.0),
+			Vector2(0.0132, 0.0060), Vector2(0.0, 0.0072)], 10, 0.0, ear_basis, base)
+		_lathe_tris(steel, _ring_profile(0.0135, 0.0030, 0.0, 6), 10, 0.0, ear_basis,
+			base + axis * 0.0072, true)
+	var pivot_at := Vector2(facet + 0.0074 * cos(tilt), ear_y - 0.0074 * sin(tilt))
+	var apex_y := 0.126
+	var rise := apex_y - pivot_at.y
+	var radius := (pivot_at.x * pivot_at.x + rise * rise) / (2.0 * rise)
+	var half_angle := asin(pivot_at.x / radius)
+	var arc: Array = []
+	for k in 17:
+		var angle := -half_angle + 2.0 * half_angle * float(k) / 16.0
+		arc.append(Vector3(radius * sin(angle), apex_y - radius + radius * cos(angle), 0.0))
+	_tube_tris(steel, arc, 0.0065, 8)
+	var handle := _finish_part(root, steel, BUCKET_HANDLE, 0.4, 0.5)
+	handle.name = "BucketHandle"
 
 
 ## Мешок (семена/зерно/сухари/мука/удобрение): пузатое тело, сужающаяся шея и
@@ -691,6 +744,139 @@ static func _add_segment(root: Node3D, from: Vector3, to: Vector3, radius: float
 	instance.transform = Transform3D(
 		Basis(Quaternion(Vector3.UP, direction.normalized())), (from + to) * 0.5)
 	instance.material_override = _material(color, roughness)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
+	return instance
+
+
+## Сегменты окружностей: на High/Ultra вдвое больше (GraphicsSettings.seg).
+## Автолоад ищем по имени, как в _autoload: phys_prop компилируется до автолоадов.
+static func _segments(base: int) -> int:
+	var graphics := _autoload("GraphicsSettings")
+	if graphics == null:
+		return base
+	return int(graphics.call("seg", base))
+
+
+## Деталь вращения по профилю (радиус, высота): нормали плавные и по кругу, и
+## вдоль профиля — фаски, валики и торы читаются округлыми. Радиус 0 замыкает
+## полюс без вырожденных треугольников; closed замыкает профиль в кольцо (тор);
+## basis/origin ставят деталь (ось Y -> произвольная, например ось петли).
+static func _lathe_tris(tool: SurfaceTool, profile: Array, segments: int, phase: float,
+		basis: Basis = Basis.IDENTITY, origin: Vector3 = Vector3.ZERO,
+		closed: bool = false) -> void:
+	var count := profile.size()
+	var normal_basis := basis.inverse().transposed()
+	var slopes: Array[Vector2] = []
+	for i in count:
+		var prev: Vector2 = profile[(i - 1 + count) % count] if closed else profile[maxi(i - 1, 0)]
+		var next: Vector2 = profile[(i + 1) % count] if closed else profile[mini(i + 1, count - 1)]
+		var tangent := (next - prev).normalized()
+		slopes.append(Vector2(tangent.y, -tangent.x))
+	var edges := count if closed else count - 1
+	for i in edges:
+		var j := (i + 1) % count
+		var p: Vector2 = profile[i]
+		var q: Vector2 = profile[j]
+		for s in segments:
+			var a0 := phase + TAU * float(s) / float(segments)
+			var a1 := phase + TAU * float(s + 1) / float(segments)
+			var d0 := Vector3(sin(a0), 0.0, cos(a0))
+			var d1 := Vector3(sin(a1), 0.0, cos(a1))
+			var v0 := origin + basis * (d0 * p.x + Vector3.UP * p.y)
+			var v1 := origin + basis * (d1 * p.x + Vector3.UP * p.y)
+			var v2 := origin + basis * (d1 * q.x + Vector3.UP * q.y)
+			var v3 := origin + basis * (d0 * q.x + Vector3.UP * q.y)
+			var n0 := (normal_basis * (d0 * slopes[i].x + Vector3.UP * slopes[i].y)).normalized()
+			var n1 := (normal_basis * (d1 * slopes[i].x + Vector3.UP * slopes[i].y)).normalized()
+			var n2 := (normal_basis * (d1 * slopes[j].x + Vector3.UP * slopes[j].y)).normalized()
+			var n3 := (normal_basis * (d0 * slopes[j].x + Vector3.UP * slopes[j].y)).normalized()
+			if p.x > 0.00001:
+				_tri(tool, v0, v1, v2, n0, n1, n2)
+			if q.x > 0.00001:
+				_tri(tool, v0, v2, v3, n0, n2, n3)
+
+
+## Круглый профиль кольца (тор, петля-ушко) радиуса major с трубой tube вокруг
+## центра center_y — замкнутый контур для _lathe_tris(closed = true).
+static func _ring_profile(major: float, tube: float, center_y: float, points: int) -> Array:
+	var profile: Array = []
+	for i in points:
+		var angle := TAU * float(i) / float(points)
+		profile.append(Vector2(major + tube * cos(angle), center_y + tube * sin(angle)))
+	return profile
+
+
+## Труба постоянной толщины по точкам дуги в плоскости XY (дужка ведра):
+## кольца смотрят вдоль касательной, нормали — радиальные (гладкая проволока).
+static func _tube_tris(tool: SurfaceTool, points: Array, radius: float, segments: int) -> void:
+	var rings: Array = []
+	var tangents: Array[Vector3] = []
+	for i in points.size():
+		var prev: Vector3 = points[maxi(i - 1, 0)]
+		var next: Vector3 = points[mini(i + 1, points.size() - 1)]
+		var tangent := (next - prev).normalized()
+		tangents.append(tangent)
+		var basis := Basis(Quaternion(Vector3.UP, tangent))
+		var ring: Array[Vector3] = []
+		for s in segments:
+			var angle := TAU * float(s) / float(segments)
+			ring.append(basis * Vector3(sin(angle), 0.0, cos(angle)))
+		rings.append(ring)
+	for i in points.size() - 1:
+		var p: Vector3 = points[i]
+		var q: Vector3 = points[i + 1]
+		for s in segments:
+			var t := (s + 1) % segments
+			var n0: Vector3 = rings[i][s]
+			var n1: Vector3 = rings[i][t]
+			var n2: Vector3 = rings[i + 1][t]
+			var n3: Vector3 = rings[i + 1][s]
+			_tri(tool, p + n0 * radius, p + n1 * radius, q + n2 * radius, n0, n1, n2)
+			_tri(tool, p + n0 * radius, q + n2 * radius, q + n3 * radius, n0, n2, n3)
+	# Торцы закрыты: конец трубы не светит открытым срезом, если чуть выглянет.
+	for end: int in [0, points.size() - 1]:
+		var center: Vector3 = points[end]
+		var cap_normal: Vector3 = tangents[end] * (-1.0 if end == 0 else 1.0)
+		var cap: Array = rings[end]
+		for s in segments:
+			var a: Vector3 = cap[s]
+			var b: Vector3 = cap[(s + 1) % segments]
+			_tri(tool, center, center + a * radius, center + b * radius,
+				cap_normal, cap_normal, cap_normal)
+
+
+## Треугольник с лицевой гранью по нормали (Godot: лицевая грань — CW),
+## как KvassModels.Builder.tri; вырожденные отбрасываются.
+static func _tri(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
+		na: Vector3, nb: Vector3, nc: Vector3) -> void:
+	var face := (b - a).cross(c - a)
+	if face.length_squared() < 1e-12:
+		return
+	var flip := face.dot(na + nb + nc) > 0.0
+	var order: Array = [a, c, b, na, nc, nb] if flip else [a, b, c, na, nb, nc]
+	for corner in 3:
+		tool.set_normal((order[corner + 3] as Vector3).normalized())
+		tool.add_vertex(order[corner])
+
+
+## Готовая деталь вращения под узлом (профиль и phase — как в _lathe_tris).
+static func _add_lathe(root: Node3D, profile: Array, segments: int, color: Color,
+		roughness: float, metallic: float = 0.0, double_sided: bool = false,
+		phase: float = 0.0) -> MeshInstance3D:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(tool, profile, segments, phase)
+	return _finish_part(root, tool, color, roughness, metallic, double_sided)
+
+
+## Меш-узел из накопленного SurfaceTool: один материал, тени выключены, как у
+## остальных деталей PhysProp.
+static func _finish_part(root: Node3D, tool: SurfaceTool, color: Color, roughness: float,
+		metallic: float = 0.0, double_sided: bool = false) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = tool.commit()
+	instance.material_override = _material(color, roughness, metallic, double_sided)
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(instance)
 	return instance
