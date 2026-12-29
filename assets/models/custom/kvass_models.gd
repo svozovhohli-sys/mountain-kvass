@@ -161,13 +161,14 @@ class Builder extends RefCounted:
 			segments, rot)
 
 	## Низкополигональный эллипсоид.
-	func ball(key: String, center: Vector3, radius: Vector3, segments := 8, rings := 4) -> void:
+	func ball(key: String, center: Vector3, radius: Vector3, segments := 8, rings := 4,
+			reduce_small := true) -> void:
 		# Мелким деталям лишние грани не нужны — их всё равно не видно.
 		var biggest := maxf(radius.x, maxf(radius.y, radius.z))
-		if biggest < 0.04:
+		if reduce_small and biggest < 0.04:
 			segments = mini(segments, 5)
 			rings = mini(rings, 2)
-		elif biggest < 0.08:
+		elif reduce_small and biggest < 0.08:
 			segments = mini(segments, 6)
 			rings = mini(rings, 3)
 		var point := func(s: int, r: int) -> Vector3:
@@ -618,61 +619,137 @@ static func _label_patch(radius: float, y0: float, y1: float, arc_deg: float) ->
 # 8. Дед Степан (~1.75 м)
 # ---------------------------------------------------------------------------
 
+## Фрагмент оболочки-цилиндра (жилетка, накидка) по дуге от центральной оси +Z.
+static func _shell_patch(b: Builder, key: String, y0: float, y1: float,
+		r0: float, r1: float, angle_center: float, half_angle: float,
+		rows: int, cols: int, offset: float) -> void:
+	for row in rows:
+		var t0 := float(row) / float(rows)
+		var t1 := float(row + 1) / float(rows)
+		var ya := lerpf(y0, y1, t0)
+		var yb := lerpf(y0, y1, t1)
+		var ra := lerpf(r0, r1, t0) + offset
+		var rb := lerpf(r0, r1, t1) + offset
+		for col in cols:
+			var u0 := float(col) / float(cols)
+			var u1 := float(col + 1) / float(cols)
+			var a0 := angle_center + lerpf(-half_angle, half_angle, u0)
+			var a1 := angle_center + lerpf(-half_angle, half_angle, u1)
+			var n00 := Vector3(sin(a0), 0.0, cos(a0))
+			var n01 := Vector3(sin(a1), 0.0, cos(a1))
+			var p00 := Vector3(sin(a0) * ra, ya, cos(a0) * ra)
+			var p01 := Vector3(sin(a1) * ra, ya, cos(a1) * ra)
+			var p10 := Vector3(sin(a0) * rb, yb, cos(a0) * rb)
+			var p11 := Vector3(sin(a1) * rb, yb, cos(a1) * rb)
+			b.tri(key, p00, p01, p11, n00, n01, n01)
+			b.tri(key, p00, p11, p10, n00, n01, n00)
+
+
 static func build_stepan_npc() -> Node3D:
 	var b := Builder.new()
 	for side: float in [-1.0, 1.0]:
-		# Широкие деревенские сапоги: подошва, круглый носок, голенище с отворотом.
 		var leg := Vector3(side * 0.125, 0.0, 0.0)
-		b.box("dark", leg + Vector3(0.0, 0.022, 0.055), Vector3(0.22, 0.044, 0.34))
-		b.ball("leather", leg + Vector3(0.0, 0.095, 0.075), Vector3(0.11, 0.08, 0.165), 10, 5)
-		b.lathe("leather", leg, [Vector2(0.108, 0.04), Vector2(0.106, 0.18),
-			Vector2(0.120, 0.38), Vector2(0.120, 0.42)], 10)
-		b.lathe("leather", leg, [Vector2(0.129, 0.39), Vector2(0.131, 0.445)], 10)
+		# Сапоги: округлая подошва, носок, голенище и отворот.
+		b.ball("dark", leg + Vector3(0.0, 0.035, 0.060), Vector3(0.115, 0.040, 0.185), 18, 6)
+		b.ball("leather", leg + Vector3(0.0, 0.098, 0.080), Vector3(0.104, 0.085, 0.168), 18, 9)
+		b.lathe("leather", leg, [
+			Vector2(0.106, 0.045), Vector2(0.108, 0.130), Vector2(0.118, 0.240),
+			Vector2(0.124, 0.360), Vector2(0.126, 0.425),
+		], 20, Vector3.ZERO, true, false)
+		b.lathe("leather", leg, [
+			Vector2(0.126, 0.385), Vector2(0.142, 0.405), Vector2(0.143, 0.445),
+			Vector2(0.128, 0.462),
+		], 20, Vector3.ZERO, false, true)
 		# Плотные брючины с напуском над сапогом.
-		b.lathe("wool", leg, [Vector2(0.112, 0.43), Vector2(0.132, 0.51),
-			Vector2(0.118, 0.66), Vector2(0.122, 0.86)], 10, Vector3.ZERO, false, false)
-		# Рука: плечо, предплечье, кисть.
-		var shoulder := Vector3(side * 0.25, 1.36, 0.0)
-		var elbow := Vector3(side * 0.34, 1.11, 0.0)
-		var wrist := Vector3(side * 0.35, 0.88, 0.07)
-		b.tube("shirt", [shoulder, elbow, wrist], 0.062, 7)
-		b.ball("shirt", shoulder, Vector3(0.085, 0.08, 0.08), 8, 4)
-		b.ball("skin", wrist + Vector3(0.0, -0.055, 0.015), Vector3(0.048, 0.065, 0.048), 7, 4)
-		# Полы жилетки по бокам от рубахи.
-		b.box("vest", Vector3(side * 0.14, 1.20, 0.135), Vector3(0.13, 0.42, 0.05),
-			Vector3(0.0, side * 14.0, side * -4.0))
-	# Таз, рубаха навыпуск, пояс с узлом.
-	b.cyl("wool", Vector3(0.0, 0.86, 0.0), 0.20, 0.19, 0.16, 10)
-	b.lathe("shirt", Vector3.ZERO, [Vector2(0.245, 0.80), Vector2(0.205, 0.99), Vector2(0.235, 1.24),
-		Vector2(0.23, 1.38), Vector2(0.11, 1.46)], 10, Vector3.ZERO, false, true)
-	b.lathe("ochre", Vector3.ZERO, [Vector2(0.215, 0.95), Vector2(0.217, 1.01)], 10,
-		Vector3.ZERO, false, false)
-	for x: float in [0.06, 0.11]:
-		b.box("ochre", Vector3(x, 0.87, 0.23), Vector3(0.03, 0.17, 0.02), Vector3(-6.0, 0.0, (x - 0.085) * 250.0))
-	b.box("vest", Vector3(0.0, 1.21, -0.19), Vector3(0.40, 0.42, 0.09))
-	for y: float in [1.10, 1.20, 1.30]:
-		b.ball("brass", Vector3(0.0, y, 0.23), Vector3(0.014, 0.014, 0.01), 6, 2)
-	# Голова, нос, уши, глаза, брови.
-	b.cyl("skin", Vector3(0.0, 1.47, 0.0), 0.07, 0.07, 0.08, 8)
-	b.ball("skin", Vector3(0.0, 1.58, 0.0), Vector3(0.125, 0.135, 0.12), 10, 6)
-	b.ball("skin", Vector3(0.0, 1.575, 0.128), Vector3(0.032, 0.035, 0.032), 7, 4)
+		b.lathe("wool", leg, [
+			Vector2(0.118, 0.455), Vector2(0.138, 0.505), Vector2(0.133, 0.560),
+			Vector2(0.127, 0.660), Vector2(0.134, 0.780), Vector2(0.140, 0.880),
+		], 20, Vector3.ZERO, false, false)
+
+		# Рукава: округлое плечо, верхняя часть, локоть, предплечье, манжета.
+		var shoulder := Vector3(side * 0.255, 1.355, 0.0)
+		var elbow := Vector3(side * 0.335, 1.110, 0.015)
+		var wrist := Vector3(side * 0.350, 0.875, 0.065)
+		b.ball("shirt", shoulder, Vector3(0.098, 0.095, 0.095), 18, 10)
+		b.tube("shirt", [shoulder, shoulder.lerp(elbow, 0.5) + Vector3(side * 0.012, 0.0, 0.0), elbow], 0.086, 16)
+		b.ball("shirt", elbow, Vector3(0.082, 0.084, 0.082), 16, 9)
+		b.tube("shirt", [elbow, elbow.lerp(wrist, 0.55) + Vector3(side * 0.006, 0.0, 0.012), wrist], 0.073, 16)
+		b.ball("shirt", wrist + Vector3(0.0, 0.025, 0.0), Vector3(0.078, 0.045, 0.078), 16, 6, false)
+		# Кисти и большой палец.
+		b.ball("skin", wrist + Vector3(0.0, -0.060, 0.018), Vector3(0.050, 0.072, 0.052), 16, 9, false)
+		b.ball("skin", wrist + Vector3(-side * 0.040, -0.035, 0.035), Vector3(0.022, 0.036, 0.025), 10, 6, false)
+
+	# Таз, рубаха навыпуск с пузом, пояс-кушак с узлом и кистями.
+	b.ball("wool", Vector3(0.0, 0.865, 0.0), Vector3(0.225, 0.145, 0.170), 20, 10)
+	b.lathe("shirt", Vector3.ZERO, [
+		Vector2(0.252, 0.735), Vector2(0.262, 0.790), Vector2(0.252, 0.880),
+		Vector2(0.235, 0.960), Vector2(0.232, 1.080), Vector2(0.238, 1.200),
+		Vector2(0.236, 1.300), Vector2(0.218, 1.385), Vector2(0.150, 1.445),
+		Vector2(0.100, 1.470),
+	], 24, Vector3.ZERO, false, true)
+	# Планка рубахи и пуговицы.
+	b.box("shirt", Vector3(0.0, 1.120, 0.238), Vector3(0.028, 0.500, 0.014))
+	for y: float in [1.060, 1.160, 1.260, 1.360]:
+		b.ball("brass", Vector3(0.0, y, 0.248), Vector3(0.012, 0.012, 0.008), 12, 6, false)
+	# Кушак.
+	b.lathe("ochre", Vector3.ZERO, [
+		Vector2(0.244, 0.930), Vector2(0.256, 0.955), Vector2(0.254, 0.985),
+		Vector2(0.240, 1.005),
+	], 24, Vector3.ZERO, false, false)
+	b.ball("ochre", Vector3(0.085, 0.955, 0.245), Vector3(0.045, 0.040, 0.030), 14, 8, false)
+	b.tube("ochre", [
+		Vector3(0.080, 0.940, 0.250), Vector3(0.078, 0.870, 0.265), Vector3(0.060, 0.790, 0.262),
+	], 0.022, 12)
+	b.tube("ochre", [
+		Vector3(0.100, 0.940, 0.240), Vector3(0.124, 0.870, 0.252), Vector3(0.136, 0.805, 0.246),
+	], 0.020, 12)
+	# Жилетка: две передние полы и спинка — оболочки по форме рубахи (над кушаком).
 	for side: float in [-1.0, 1.0]:
-		b.ball("skin", Vector3(side * 0.125, 1.58, 0.0), Vector3(0.022, 0.038, 0.028), 6, 3)
-		b.ball("leather", Vector3(side * 0.045, 1.615, 0.113), Vector3(0.012, 0.012, 0.008), 6, 3)
-		b.box("beard", Vector3(side * 0.05, 1.645, 0.11), Vector3(0.06, 0.018, 0.02),
-			Vector3(0.0, side * 15.0, side * -10.0))
-		# Усы.
-		b.ball("beard", Vector3(side * 0.046, 1.537, 0.122), Vector3(0.058, 0.022, 0.028), 7, 3)
-		b.ball("beard", Vector3(side * 0.105, 1.56, -0.02), Vector3(0.035, 0.065, 0.075), 6, 3)
-	# Окладистая борода и затылок.
-	b.ball("beard", Vector3(0.0, 1.47, 0.075), Vector3(0.11, 0.09, 0.07), 9, 4)
-	b.ball("beard", Vector3(0.0, 1.40, 0.11), Vector3(0.07, 0.085, 0.045), 8, 4)
-	b.ball("beard", Vector3(0.0, 1.57, -0.055), Vector3(0.115, 0.10, 0.08), 8, 4)
-	# Фуражка с околышем и козырьком.
-	b.cyl("wool", Vector3(0.0, 1.677, -0.005), 0.122, 0.128, 0.05, 10)
-	b.lathe("felt", Vector3(0.0, 1.70, -0.01), [Vector2(0.128, 0.0), Vector2(0.145, 0.028),
-		Vector2(0.10, 0.052)], 10)
-	b.box("leather", Vector3(0.0, 1.66, 0.14), Vector3(0.17, 0.016, 0.09), Vector3(14.0, 0.0, 0.0))
+		_shell_patch(b, "vest", 1.000, 1.385, 0.238, 0.222, side * 0.56, 0.39, 8, 7, 0.016)
+	_shell_patch(b, "vest", 1.000, 1.385, 0.238, 0.222, PI, 1.05, 8, 10, 0.014)
+	for side: float in [-1.0, 1.0]:
+		b.ball("vest", Vector3(side * 0.130, 1.055, 0.214), Vector3(0.040, 0.030, 0.012), 14, 8, false)
+
+	# Воротник-стойка, шея и голова.
+	b.lathe("shirt", Vector3.ZERO, [
+		Vector2(0.118, 1.440), Vector2(0.128, 1.470), Vector2(0.105, 1.495),
+	], 20, Vector3.ZERO, false, false)
+	b.cyl("skin", Vector3(0.0, 1.465, 0.005), 0.076, 0.072, 0.110, 18)
+	b.ball("skin", Vector3(0.0, 1.590, 0.005), Vector3(0.126, 0.145, 0.122), 24, 14)
+	# Нос, уши, глаза, брови.
+	b.ball("skin", Vector3(0.0, 1.575, 0.128), Vector3(0.034, 0.040, 0.036), 16, 9)
+	for side: float in [-1.0, 1.0]:
+		b.ball("skin", Vector3(side * 0.128, 1.585, 0.005), Vector3(0.022, 0.040, 0.028), 14, 8)
+		b.ball("leather", Vector3(side * 0.048, 1.620, 0.112), Vector3(0.013, 0.014, 0.010), 14, 8, false)
+		b.ball("beard", Vector3(side * 0.050, 1.645, 0.108), Vector3(0.036, 0.013, 0.014), 14, 6, false)
+		# Бакенбарды.
+		b.ball("beard", Vector3(side * 0.108, 1.540, 0.015), Vector3(0.038, 0.085, 0.070), 16, 9)
+
+	# Пышные усы и борода из нескольких прядей.
+	b.ball("beard", Vector3(0.0, 1.552, 0.142), Vector3(0.024, 0.022, 0.022), 12, 7, false)
+	for side: float in [-1.0, 1.0]:
+		b.tube("beard", [
+			Vector3(side * 0.012, 1.555, 0.146), Vector3(side * 0.045, 1.543, 0.145),
+			Vector3(side * 0.082, 1.535, 0.132), Vector3(side * 0.115, 1.550, 0.110),
+		], 0.020, 10)
+	b.ball("beard", Vector3(0.0, 1.575, -0.055), Vector3(0.118, 0.115, 0.090), 22, 12)
+	b.ball("beard", Vector3(0.0, 1.475, 0.078), Vector3(0.118, 0.125, 0.085), 22, 12)
+	b.ball("beard", Vector3(0.0, 1.390, 0.105), Vector3(0.082, 0.110, 0.060), 18, 10)
+	b.ball("beard", Vector3(0.0, 1.325, 0.115), Vector3(0.050, 0.090, 0.040), 14, 8)
+	for side: float in [-1.0, 1.0]:
+		b.ball("beard", Vector3(side * 0.060, 1.355, 0.100), Vector3(0.040, 0.075, 0.035), 14, 8, false)
+
+	# Фуражка: околыш, округлая тулья, козырёк и латунная кокарда.
+	b.lathe("wool", Vector3(0.0, 1.675, -0.003), [
+		Vector2(0.128, 0.0), Vector2(0.133, 0.018), Vector2(0.134, 0.040),
+		Vector2(0.130, 0.055),
+	], 24, Vector3.ZERO, false, false)
+	b.lathe("felt", Vector3(0.0, 1.718, -0.006), [
+		Vector2(0.128, 0.0), Vector2(0.145, 0.018), Vector2(0.152, 0.040),
+		Vector2(0.142, 0.060), Vector2(0.100, 0.076), Vector2(0.0, 0.082),
+	], 24, Vector3.ZERO, false, false)
+	b.ball("leather", Vector3(0.0, 1.681, 0.145), Vector3(0.108, 0.014, 0.085), 20, 6)
+	b.ball("brass", Vector3(0.0, 1.700, 0.134), Vector3(0.020, 0.020, 0.010), 14, 6, false)
 	return _finish(b, "StepanNPC")
 
 
