@@ -315,20 +315,105 @@ func _on_machine_crafted(machine_id: String) -> void:
 		_refresh_upgrade_visual()
 
 
-## Мешалка: мост над котлом, мотор-редуктор, вал и лопасть.
+## Мешалка: кованая рама с хомутами на ручках котла, редуктор с шестернями,
+## мотор-цилиндр и трёхлопастная крыльчатка в сусле.
 func _build_upgrade_visual() -> Node3D:
 	var b := KvassModels.Builder.new()
+	# Тумбы-опоры, стойки с латунными обоймами и хомуты на ручках котла.
 	for side: float in [-1.0, 1.0]:
-		b.box("iron", Vector3(side * 0.56, 0.66, 0.0), Vector3(0.05, 1.32, 0.07))
-		b.box("iron", Vector3(side * 0.56, 0.015, 0.0), Vector3(0.10, 0.03, 0.18))
-	b.box("steel", Vector3(0.0, 1.34, 0.0), Vector3(1.20, 0.06, 0.10))
-	# Редуктор на перекладине и мотор сбоку.
-	b.box("iron", Vector3(0.0, 1.43, 0.0), Vector3(0.17, 0.12, 0.15))
-	b.cyl("brass", Vector3(0.0, 1.505, 0.0), 0.07, 0.07, 0.035, 10)
-	b.cyl("green", Vector3(0.20, 1.44, 0.0), 0.075, 0.075, 0.20, 10, Vector3(0.0, 0.0, 90.0))
-	b.cyl("steel", Vector3(0.315, 1.44, 0.0), 0.05, 0.05, 0.03, 10, Vector3(0.0, 0.0, 90.0))
-	# Вал и лопасти у поверхности сусла.
-	b.cyl("steel", Vector3(0.0, 1.09, 0.0), 0.022, 0.022, 0.50, 8)
-	b.box("steel", Vector3(0.0, 0.88, 0.0), Vector3(0.52, 0.09, 0.02), Vector3(0.0, 30.0, 0.0))
-	b.box("steel", Vector3(0.0, 0.87, 0.0), Vector3(0.30, 0.07, 0.02), Vector3(0.0, 120.0, 0.0))
+		var x := side * 0.575
+		b.lathe("iron", Vector3(x, 0.0, 0.0), [Vector2(0.072, 0.0), Vector2(0.072, 0.016),
+			Vector2(0.058, 0.028), Vector2(0.044, 0.034), Vector2(0.040, 0.050),
+			Vector2(0.030, 0.064)], 16, Vector3.ZERO, true, false)
+		b.cyl("steel", Vector3(x, 0.682, 0.0), 0.028, 0.026, 1.236, 16)
+		for ring_y: float in [0.070, 1.255]:
+			b.lathe("brass", Vector3(x, ring_y, 0.0), [Vector2(0.036, 0.0),
+				Vector2(0.038, 0.008), Vector2(0.038, 0.022), Vector2(0.033, 0.030)],
+				16, Vector3.ZERO, false, false)
+		# Хомут обнимает ручку котла и притянут к стойке пальцем с головками.
+		b.box("iron", Vector3(side * 0.532, 0.82, 0.0), Vector3(0.060, 0.058, 0.100))
+		b.cyl("brass", Vector3(side * 0.532, 0.82, 0.0), 0.012, 0.012, 0.122, 12,
+			Vector3(90.0, 0.0, 0.0))
+		for z: float in [-0.064, 0.064]:
+			b.ball("brass", Vector3(side * 0.532, 0.82, z), Vector3(0.015, 0.015, 0.010),
+				10, 4, false)
+		# Косынка под перекладиной и железная стяжка на её конце.
+		b.box("iron", Vector3(side * 0.50, 1.270, 0.0), Vector3(0.09, 0.09, 0.05),
+			Vector3(0.0, 0.0, 45.0))
+		b.box("iron", Vector3(side * 0.571, 1.326, 0.0), Vector3(0.078, 0.076, 0.106))
+		for z: float in [-0.054, 0.054]:
+			b.ball("brass", Vector3(side * 0.571, 1.326, z), Vector3(0.009, 0.009, 0.009),
+				8, 4, false)
+	# Дубовая перекладина.
+	b.box("oak", Vector3(0.0, 1.328, 0.0), Vector3(1.22, 0.056, 0.09))
+	# Редуктор: чугунный корпус со скруглённым верхом и латунная крышка вала.
+	b.box("iron", Vector3(0.0, 1.430, 0.0), Vector3(0.26, 0.150, 0.15))
+	b.cyl("iron", Vector3(0.0, 1.505, 0.0), 0.050, 0.050, 0.26, 20, Vector3(0.0, 0.0, 90.0))
+	b.lathe("brass", Vector3(0.0, 1.548, 0.0), [Vector2(0.044, 0.0), Vector2(0.044, 0.012),
+		Vector2(0.031, 0.020), Vector2(0.031, 0.032), Vector2(0.022, 0.040)],
+		16, Vector3.ZERO, false, true)
+	b.ball("steel", Vector3(0.0, 1.592, 0.0), Vector3(0.013, 0.010, 0.013), 10, 4, false)
+	# Пара шестерён на передней стенке редуктора (большая и малая в зацеплении).
+	_upgrade_gear(b, "brass", Vector3(0.0, 1.440, 0.086), 0.062, 0.013, 0.020, 15)
+	_upgrade_gear(b, "brass", Vector3(0.102, 1.440, 0.086), 0.028, 0.011, 0.020, 8)
+	b.cyl("iron", Vector3(0.0, 1.440, 0.078), 0.028, 0.028, 0.018, 14, Vector3.ZERO)
+	b.cyl("iron", Vector3(0.102, 1.440, 0.078), 0.017, 0.017, 0.018, 12, Vector3.ZERO)
+	b.ball("steel", Vector3(0.0, 1.440, 0.096), Vector3(0.013, 0.013, 0.008), 10, 4, false)
+	b.ball("steel", Vector3(0.102, 1.440, 0.096), Vector3(0.009, 0.009, 0.006), 8, 4, false)
+	for side: float in [-1.0, 1.0]:
+		b.ball("brass", Vector3(side * 0.112, 1.375, 0.075), Vector3(0.008, 0.008, 0.008),
+			8, 4, false)
+	# Мотор: зелёный корпус с рёбрами, чугунные щиты, муфта и лапа на перекладине.
+	b.cyl("iron", Vector3(0.146, 1.440, 0.0), 0.040, 0.040, 0.032, 14, Vector3(0.0, 0.0, 90.0))
+	b.cyl("iron", Vector3(0.174, 1.440, 0.0), 0.074, 0.074, 0.024, 20, Vector3(0.0, 0.0, 90.0))
+	b.cyl("green", Vector3(0.265, 1.440, 0.0), 0.070, 0.070, 0.160, 20, Vector3(0.0, 0.0, 90.0))
+	for fin_x: float in [0.205, 0.238, 0.271, 0.304]:
+		b.cyl("green", Vector3(fin_x, 1.440, 0.0), 0.077, 0.077, 0.011, 20, Vector3(0.0, 0.0, 90.0))
+	b.cyl("iron", Vector3(0.357, 1.440, 0.0), 0.074, 0.074, 0.024, 20, Vector3(0.0, 0.0, 90.0))
+	b.cyl("steel", Vector3(0.377, 1.440, 0.0), 0.030, 0.026, 0.018, 14, Vector3(0.0, 0.0, 90.0))
+	b.box("iron", Vector3(0.265, 1.365, 0.0), Vector3(0.060, 0.042, 0.100))
+	# Труба/сальник под перекладиной и вал к крыльчатке.
+	b.lathe("brass", Vector3(0.0, 1.240, 0.0), [Vector2(0.056, 0.0), Vector2(0.056, 0.012),
+		Vector2(0.046, 0.020), Vector2(0.040, 0.046), Vector2(0.030, 0.060)],
+		16, Vector3.ZERO, true, false)
+	b.cyl("steel", Vector3(0.0, 1.050, 0.0), 0.020, 0.020, 0.400, 12)
+	# Ступица и трёхлопастная крыльчатка с ободом, погружённая в сусло.
+	b.lathe("steel", Vector3(0.0, 0.810, 0.0), [Vector2(0.030, 0.0), Vector2(0.042, 0.012),
+		Vector2(0.042, 0.074), Vector2(0.030, 0.088)], 16, Vector3.ZERO, true, true)
+	for i in 3:
+		var angle := 120.0 * float(i)
+		var a := deg_to_rad(angle)
+		b.box("steel", Vector3(sin(a) * 0.135, 0.860, cos(a) * 0.135),
+			Vector3(0.210, 0.100, 0.016), Vector3(0.0, angle - 90.0, 0.0))
+	var ring_r := 0.215
+	b.lathe("steel", Vector3(0.0, 0.860, 0.0), [Vector2(ring_r - 0.008, -0.006),
+		Vector2(ring_r + 0.006, -0.004), Vector2(ring_r + 0.008, 0.0),
+		Vector2(ring_r + 0.006, 0.004), Vector2(ring_r - 0.008, 0.006)],
+		24, Vector3.ZERO, false, false)
 	return KvassModels._finish(b, "UpgradeVisual")
+
+
+## Зубчатое колесо в плоскости XY (ось Z): teeth зубьев, root_r — радиус впадин,
+## tooth_h — высота зуба, thick — толщина. Нормали боковых граней — плоские.
+func _upgrade_gear(b: KvassModels.Builder, key: String, center: Vector3, root_r: float,
+		tooth_h: float, thick: float, teeth: int) -> void:
+	var ring: Array[Vector3] = []
+	var step := TAU / float(teeth)
+	var offsets: Array[float] = [-0.30, -0.17, 0.17, 0.30]
+	for i in teeth:
+		var a := step * float(i)
+		for k in 4:
+			var rad := root_r + (tooth_h if k == 1 or k == 2 else 0.0)
+			var ang := a + offsets[k] * step
+			ring.append(Vector3(cos(ang) * rad, sin(ang) * rad, 0.0))
+	var front := Vector3(0.0, 0.0, thick * 0.5)
+	var back := Vector3(0.0, 0.0, -thick * 0.5)
+	var n := ring.size()
+	for i in n:
+		var p: Vector3 = ring[i]
+		var q: Vector3 = ring[(i + 1) % n]
+		var edge := (q - p).normalized()
+		var side_n := Vector3(edge.y, -edge.x, 0.0)
+		b.quad(key, center + p + back, center + q + back, center + q + front, center + p + front, side_n)
+		b.tri(key, center + front, center + p + front, center + q + front, Vector3.BACK, Vector3.BACK, Vector3.BACK)
+		b.tri(key, center + back, center + p + back, center + q + back, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD)

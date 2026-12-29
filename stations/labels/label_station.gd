@@ -106,95 +106,58 @@ func ready_bottle_count(_player: Node = null) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Визуал штампа (UpgradeVisual): ручной пресс с металлическим основанием
+# Визуал штампа (UpgradeVisual): ручной винтовой пресс-штамп
 # ---------------------------------------------------------------------------
 
 func _build_upgrade_visual() -> void:
-	_upgrade_visual = Node3D.new()
-	_upgrade_visual.name = "UpgradeVisual"
+	var b := KvassModels.Builder.new()
+	# Дубовая подставка (низ на y = -0.005: доска стола 0.845, коврик 0.85).
+	b.box("oak", Vector3(0.0, 0.005, -0.005), Vector3(0.200, 0.020, 0.200))
+	b.box("iron", Vector3(0.0, 0.022, -0.005), Vector3(0.172, 0.014, 0.176))
+	for sx: float in [-1.0, 1.0]:
+		b.cyl("brass", Vector3(sx * 0.068, 0.031, 0.072), 0.009, 0.009, 0.010, 10)
+		b.cyl("brass", Vector3(sx * 0.068, 0.031, -0.075), 0.009, 0.009, 0.010, 10)
+	# Стопка чистых этикеток под штампом.
+	for i in 5:
+		b.box("paper", Vector3(0.0, 0.0308 + 0.0036 * float(i), -0.018),
+			Vector3(0.100, 0.0034, 0.070), Vector3(0.0, 3.0 * float(i % 3) - 3.0, 0.0))
+	# Латунный лоток с красной штемпельной подушкой на переднем крае.
+	b.box("brass", Vector3(0.0, 0.032, 0.058), Vector3(0.112, 0.006, 0.050))
+	for sz: float in [-1.0, 1.0]:
+		b.box("brass", Vector3(0.0, 0.042, 0.058 + sz * 0.022), Vector3(0.112, 0.014, 0.006))
+	for sx: float in [-1.0, 1.0]:
+		b.box("brass", Vector3(sx * 0.053, 0.042, 0.058), Vector3(0.006, 0.014, 0.038))
+	b.box("red", Vector3(0.0, 0.039, 0.058), Vector3(0.098, 0.008, 0.036))
+	# Задние стойки станины и траверса.
+	for sx: float in [-1.0, 1.0]:
+		b.lathe("iron", Vector3(sx * 0.052, 0.029, -0.078), [Vector2(0.020, 0.0),
+			Vector2(0.020, 0.008), Vector2(0.013, 0.014), Vector2(0.011, 0.060),
+			Vector2(0.011, 0.125), Vector2(0.016, 0.136), Vector2(0.016, 0.150),
+			Vector2(0.012, 0.154)], 12, Vector3.ZERO, true, true)
+	b.box("iron", Vector3(0.0, 0.190, -0.045), Vector3(0.150, 0.026, 0.090))
+	# Латунная гайка, винт с резьбой и вороток с точёными рукоятями.
+	b.lathe("brass", Vector3(0.0, 0.203, -0.020), [Vector2(0.028, 0.0), Vector2(0.028, 0.010),
+		Vector2(0.020, 0.016), Vector2(0.020, 0.024)], 14, Vector3.ZERO, false, true)
+	var thread: Array = []
+	for i in 10:
+		thread.append(Vector2(0.0095, 0.010 * float(i)))
+		thread.append(Vector2(0.0135, 0.010 * float(i) + 0.005))
+	thread.append(Vector2(0.0135, 0.097))
+	b.lathe("brass", Vector3(0.0, 0.080, -0.020), thread, 12, Vector3.ZERO, false, false)
+	b.cyl("steel", Vector3(0.0, 0.218, -0.020), 0.011, 0.011, 0.030, 12)
+	b.cyl("steel", Vector3(0.0, 0.232, -0.020), 0.008, 0.008, 0.160, 10, Vector3(0.0, 0.0, 90.0))
+	b.cyl("brass", Vector3(0.0, 0.228, -0.020), 0.020, 0.020, 0.022, 14)
+	for sx: float in [-1.0, 1.0]:
+		b.lathe("pine", Vector3(sx * 0.038, 0.232, -0.020), [Vector2(0.015, 0.0),
+			Vector2(0.019, 0.008), Vector2(0.021, 0.022), Vector2(0.019, 0.036),
+			Vector2(0.015, 0.044)], 14, Vector3(0.0, 0.0, -sx * 90.0), true, true)
+	# Штемпельная головка: стальная колодка и красная подушка штампа.
+	b.box("iron", Vector3(0.0, 0.074, -0.020), Vector3(0.104, 0.016, 0.072))
+	b.box("red", Vector3(0.0, 0.060, -0.020), Vector3(0.086, 0.010, 0.056))
+	_upgrade_visual = KvassModels._finish(b, "UpgradeVisual")
 	_upgrade_visual.position = UPGRADE_POS
 	_upgrade_visual.visible = _has_stamp()
 	add_child(_upgrade_visual)
-
-	var steel := _upgrade_material(Color(0.55, 0.57, 0.6), 0.85, 0.35)
-	var dark := _upgrade_material(Color(0.22, 0.22, 0.24), 0.9, 0.5)
-	var birch := _upgrade_material(Color(0.78, 0.62, 0.42), 0.8, 0.0)
-	var paper := _upgrade_material(Color(0.96, 0.95, 0.9), 0.95, 0.0)
-	var ink := _upgrade_material(Color(0.7, 0.12, 0.1), 0.95, 0.0)
-
-	# Металлическое основание.
-	_upgrade_box(_upgrade_visual, Vector3(0.14, 0.012, 0.14), Vector3(0.0, 0.006, 0.0), steel)
-	# Стопка чистых этикеток под штампом.
-	for i in 4:
-		_upgrade_box(_upgrade_visual, Vector3(0.10, 0.004, 0.08),
-			Vector3(0.0, 0.014 + 0.004 * float(i), -0.01), paper)
-	# Подушечка с краской на передней кромке основания.
-	_upgrade_box(_upgrade_visual, Vector3(0.06, 0.008, 0.03), Vector3(0.0, 0.016, 0.05), ink)
-	# Две стойки и поперечина рамы.
-	for x: float in [-0.05, 0.05]:
-		_upgrade_cylinder(_upgrade_visual, 0.007, 0.104, Vector3(x, 0.064, -0.05), steel)
-	_upgrade_box(_upgrade_visual, Vector3(0.12, 0.012, 0.02), Vector3(0.0, 0.116, -0.05), dark)
-	# Штемпельная головка и шток.
-	_upgrade_cylinder(_upgrade_visual, 0.008, 0.074, Vector3(0.0, 0.079, -0.01), steel)
-	_upgrade_box(_upgrade_visual, Vector3(0.09, 0.012, 0.07), Vector3(0.0, 0.036, -0.01), dark)
-	# Рычаг с деревянной ручкой.
-	_upgrade_beam(_upgrade_visual, Vector3(0.0, 0.116, -0.05), Vector3(0.0, 0.165, 0.06), 0.008, steel)
-	var handle := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.014
-	sphere.height = 0.028
-	handle.mesh = sphere
-	handle.material_override = birch
-	handle.position = Vector3(0.0, 0.165, 0.06)
-	_upgrade_visual.add_child(handle)
-
-
-func _upgrade_material(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = roughness
-	mat.metallic = metallic
-	return mat
-
-
-func _upgrade_box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = at
-	parent.add_child(mi)
-
-
-func _upgrade_cylinder(parent: Node3D, radius: float, height: float, at: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = at
-	parent.add_child(mi)
-
-
-## Тонкая балка от from до to (цилиндр, ориентированный по отрезку).
-func _upgrade_beam(parent: Node3D, from: Vector3, to: Vector3, radius: float, mat: Material) -> void:
-	var delta := to - from
-	var up := delta.normalized()
-	var ref := Vector3.RIGHT if absf(up.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
-	var x_axis := ref.cross(up).normalized()
-	var z_axis := x_axis.cross(up).normalized()
-	var mi := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = delta.length()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.transform = Transform3D(Basis(x_axis, up, z_axis), (from + to) * 0.5)
-	parent.add_child(mi)
 
 
 func _on_machine_crafted(_machine_id: String) -> void:
