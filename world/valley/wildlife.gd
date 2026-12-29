@@ -7,7 +7,7 @@ extends Node3D
 ## мешает ходить и не перехватывает луч [E].
 ##
 ## Бюджет draw calls (HD 8670M): по MultiMesh на кур, зайцев и крылья плюс кот
-## из двух мешей — всего 5. Тени не отбрасываются.
+## из трёх мешей (тело, голова, хвост) — всего 6. Тени не отбрасываются.
 
 const SEED := 70417
 
@@ -68,6 +68,7 @@ var _rabbit_mm: MultiMesh
 var _wing_mm: MultiMesh
 var _cat_head: MeshInstance3D
 var _cat_tail: MeshInstance3D
+var _sphere_cache := {}
 
 
 func _ready() -> void:
@@ -103,16 +104,71 @@ func _build_chickens(material: Material) -> void:
 	var red := Color(0.82, 0.14, 0.12)
 	var dark := Color(0.10, 0.08, 0.07)
 	var tool := _begin()
-	_blob(tool, Vector3(0.0, 0.22, 0.0), Vector3(0.11, 0.11, 0.15), white)
-	_blob(tool, Vector3(0.0, 0.31, -0.14), Vector3(0.05, 0.09, 0.06), white.darkened(0.15))
-	_blob(tool, Vector3(0.0, 0.36, 0.12), Vector3(0.062, 0.07, 0.065), white)
-	_blob(tool, Vector3(0.0, 0.44, 0.12), Vector3(0.015, 0.035, 0.045), red)
-	_blob(tool, Vector3(0.0, 0.355, 0.195), Vector3(0.022, 0.018, 0.038), orange)
+	# Корпус: яйцевидное тело и округлая грудь.
+	_blob(tool, Vector3(0.0, 0.235, -0.015), Vector3(0.115, 0.118, 0.16), white, Basis.IDENTITY, 18, 9)
+	_blob(tool, Vector3(0.0, 0.25, 0.065), Vector3(0.095, 0.105, 0.10), white, Basis.IDENTITY, 16, 8)
+	# Шея и голова.
+	_blob(tool, Vector3(0.0, 0.322, 0.085), Vector3(0.055, 0.085, 0.058), white, Basis(Vector3.RIGHT, 0.18), 16, 8)
+	var head := Vector3(0.0, 0.392, 0.118)
+	_blob(tool, head, Vector3(0.06, 0.06, 0.062), white, Basis.IDENTITY, 18, 9)
+	# Гребень: пять долей от затылка ко лбу, вросших в череп.
+	for lobe: Array in [
+		[Vector3(0.0, 0.044, -0.043), Vector3(0.010, 0.024, 0.018)],
+		[Vector3(0.0, 0.060, -0.018), Vector3(0.013, 0.032, 0.020)],
+		[Vector3(0.0, 0.065, 0.007), Vector3(0.014, 0.034, 0.021)],
+		[Vector3(0.0, 0.058, 0.031), Vector3(0.012, 0.030, 0.019)],
+		[Vector3(0.0, 0.040, 0.051), Vector3(0.010, 0.022, 0.016)],
+	]:
+		var comb_at: Vector3 = lobe[0]
+		var comb_r: Vector3 = lobe[1]
+		_blob(tool, head + comb_at, comb_r, red, Basis.IDENTITY, 10, 5)
+	# Клюв (конус, приплюснутый сверху) и серёжки под ним.
+	_cone(tool, head + Vector3(0.0, -0.012, 0.052), 0.055, 0.024, 0.003, orange,
+		Basis(Vector3.RIGHT, PI * 0.5) * Basis.from_scale(Vector3(1.0, 1.0, 0.72)), 10)
 	for side in [-1.0, 1.0]:
-		_blob(tool, Vector3(0.048 * side, 0.375, 0.15), Vector3(0.014, 0.014, 0.014), dark)
-		_blob(tool, Vector3(0.10 * side, 0.23, -0.01), Vector3(0.03, 0.07, 0.11), white.darkened(0.08))
-		_blob(tool, Vector3(0.045 * side, 0.07, 0.0), Vector3(0.013, 0.08, 0.013), orange)
-		_blob(tool, Vector3(0.045 * side, 0.008, 0.03), Vector3(0.028, 0.009, 0.05), orange)
+		_blob(tool, Vector3(0.014 * side, 0.330, 0.156), Vector3(0.011, 0.030, 0.013), red, Basis.IDENTITY, 10, 5)
+	for side in [-1.0, 1.0]:
+		_blob(tool, head + Vector3(0.044 * side, 0.014, 0.030), Vector3(0.0125, 0.0125, 0.0125), dark, Basis.IDENTITY, 10, 5)
+	# Крылья вдоль боков с маховыми перьями у заднего края.
+	for side in [-1.0, 1.0]:
+		_blob(tool, Vector3(0.098 * side, 0.255, -0.01), Vector3(0.030, 0.072, 0.118), white.darkened(0.08),
+			Basis.from_euler(Vector3(-0.32, 0.0, -side * 0.10)), 14, 7)
+		for feather: Array in [
+			[Vector3(0.092, 0.19, -0.115), Vector3(0.018, 0.055, 0.024), -2.35, 0.14],
+			[Vector3(0.099, 0.21, -0.085), Vector3(0.018, 0.050, 0.026), -2.15, 0.11],
+			[Vector3(0.104, 0.23, -0.055), Vector3(0.018, 0.045, 0.028), -1.95, 0.09],
+		]:
+			var f_at: Vector3 = feather[0]
+			var f_r: Vector3 = feather[1]
+			f_at.x *= side
+			_blob(tool, f_at, f_r, white.darkened(float(feather[3])),
+				Basis.from_euler(Vector3(float(feather[2]), 0.0, -side * 0.08)), 10, 5)
+	# Хвост-веер: пять перьев из крестца вверх и назад.
+	var tail_base := Vector3(0.0, 0.295, -0.13)
+	for feather: Array in [
+		[0.0, -0.55, 0.0, 0.088, 0.026, 0.032, 0.06],
+		[0.028, -0.62, 0.30, 0.082, 0.024, 0.030, 0.10],
+		[0.052, -0.72, 0.55, 0.072, 0.022, 0.028, 0.14],
+	]:
+		var sides: Array = [-1.0, 1.0] if float(feather[0]) > 0.0 else [0.0]
+		for side: float in sides:
+			var t_basis := Basis.from_euler(Vector3(float(feather[1]), 0.0, -side * float(feather[2])))
+			var t_base := tail_base + Vector3(float(feather[0]) * side, 0.0, 0.0)
+			var half: float = feather[3]
+			var t_at := t_base + t_basis * Vector3(0.0, half * 0.85, 0.0)
+			_blob(tool, t_at, Vector3(float(feather[4]), half, float(feather[5])),
+				white.darkened(float(feather[6])), t_basis, 12, 6)
+	# Лапы: перо на бедре, цевка, три пальца вперёд и один назад.
+	for side in [-1.0, 1.0]:
+		var x: float = 0.047 * float(side)
+		_blob(tool, Vector3(x, 0.148, 0.0), Vector3(0.038, 0.05, 0.05), white, Basis.IDENTITY, 12, 6)
+		_blob(tool, Vector3(x, 0.085, 0.005), Vector3(0.011, 0.072, 0.011), orange, Basis.IDENTITY, 10, 5)
+		_blob(tool, Vector3(x, 0.032, 0.004), Vector3(0.013, 0.013, 0.014), orange, Basis.IDENTITY, 10, 5)
+		_blob(tool, Vector3(x, 0.012, 0.045), Vector3(0.012, 0.012, 0.045), orange, Basis.IDENTITY, 10, 5)
+		for splay in [-1.0, 1.0]:
+			_blob(tool, Vector3(x + 0.018 * splay, 0.011, 0.036), Vector3(0.010, 0.011, 0.038), orange,
+				Basis(Vector3.UP, 0.5 * splay), 8, 4)
+		_blob(tool, Vector3(x, 0.012, -0.012), Vector3(0.009, 0.011, 0.024), orange, Basis.IDENTITY, 8, 4)
 	_chicken_mm = _multimesh("Chickens", _commit(tool, material), CHICKEN_COUNT)
 
 	for i in CHICKEN_COUNT:
@@ -180,15 +236,44 @@ func _update_chickens(delta: float, awake: bool) -> void:
 
 func _build_rabbits(material: Material) -> void:
 	var fur := Color(0.60, 0.50, 0.40)
+	var cream := Color(0.93, 0.89, 0.82)
+	var dark := Color(0.08, 0.06, 0.05)
+	var inner := Color(0.86, 0.68, 0.60)
 	var tool := _begin()
-	_blob(tool, Vector3(0.0, 0.17, -0.03), Vector3(0.11, 0.12, 0.18), fur)
-	_blob(tool, Vector3(0.0, 0.29, 0.15), Vector3(0.08, 0.08, 0.09), fur)
-	_blob(tool, Vector3(0.0, 0.21, -0.21), Vector3(0.055, 0.055, 0.055), Color(0.97, 0.95, 0.90))
+	# Округлое тело, грудь и кремовое пятно на ней.
+	_blob(tool, Vector3(0.0, 0.165, -0.035), Vector3(0.112, 0.135, 0.185), fur, Basis.IDENTITY, 18, 9)
+	_blob(tool, Vector3(0.0, 0.185, 0.075), Vector3(0.092, 0.105, 0.09), fur.lightened(0.05), Basis.IDENTITY, 16, 8)
+	_blob(tool, Vector3(0.0, 0.175, 0.118), Vector3(0.058, 0.078, 0.058), cream, Basis.IDENTITY, 14, 7)
+	# Голова, щёки, глаза, нос.
+	var head := Vector3(0.0, 0.30, 0.155)
+	_blob(tool, head, Vector3(0.083, 0.08, 0.088), fur, Basis.IDENTITY, 18, 9)
 	for side in [-1.0, 1.0]:
-		_blob(tool, Vector3(0.038 * side, 0.43, 0.11), Vector3(0.022, 0.11, 0.035), fur.lightened(0.1))
-		_blob(tool, Vector3(0.062 * side, 0.31, 0.20), Vector3(0.016, 0.016, 0.016), Color(0.08, 0.06, 0.05))
-		_blob(tool, Vector3(0.075 * side, 0.04, -0.06), Vector3(0.035, 0.04, 0.11), fur.darkened(0.1))
-		_blob(tool, Vector3(0.05 * side, 0.05, 0.12), Vector3(0.025, 0.06, 0.035), fur.darkened(0.1))
+		_blob(tool, Vector3(0.04 * side, 0.282, 0.20), Vector3(0.048, 0.04, 0.045), fur.lightened(0.07), Basis.IDENTITY, 12, 6)
+		_blob(tool, Vector3(0.061 * side, 0.322, 0.207), Vector3(0.016, 0.018, 0.014), dark, Basis.IDENTITY, 12, 6)
+		# Уши: длинные, чуть разведены и завалены назад, внутри розовая впадинка.
+		var ear := Basis.from_euler(Vector3(-0.20, 0.0, -side * 0.14))
+		var ear_at := Vector3(0.036 * side, 0.365, 0.135) + ear * Vector3(0.0, 0.092, 0.0)
+		_blob(tool, ear_at, Vector3(0.027, 0.098, 0.045), fur.lightened(0.1), ear, 14, 7)
+		_blob(tool, ear_at + ear * Vector3(0.0, 0.012, 0.030), Vector3(0.016, 0.072, 0.026), inner, ear, 12, 6)
+		# Задние лапы: округлое бедро и длинная ступня на земле.
+		_blob(tool, Vector3(0.078 * side, 0.115, -0.075), Vector3(0.052, 0.10, 0.115), fur.darkened(0.06), Basis.IDENTITY, 14, 7)
+		_blob(tool, Vector3(0.078 * side, 0.032, 0.0), Vector3(0.04, 0.032, 0.10), fur.darkened(0.10), Basis.IDENTITY, 14, 7)
+		# Передние лапки, опираются в землю.
+		_blob(tool, Vector3(0.048 * side, 0.085, 0.128), Vector3(0.028, 0.085, 0.034), fur.darkened(0.08),
+			Basis(Vector3.RIGHT, -0.12), 12, 6)
+	_blob(tool, Vector3(0.0, 0.298, 0.247), Vector3(0.013, 0.011, 0.010), fur.darkened(0.35), Basis.IDENTITY, 10, 5)
+	# Хвост-помпон: пушистый комок из нескольких шариков.
+	for puff: Array in [
+		[Vector3(0.0, 0.21, -0.228), 0.060],
+		[Vector3(0.028, 0.24, -0.224), 0.038],
+		[Vector3(-0.030, 0.236, -0.226), 0.038],
+		[Vector3(0.006, 0.168, -0.248), 0.036],
+		[Vector3(0.030, 0.187, -0.246), 0.034],
+		[Vector3(-0.028, 0.19, -0.246), 0.034],
+	]:
+		var puff_at: Vector3 = puff[0]
+		var puff_r: float = puff[1]
+		_blob(tool, puff_at, Vector3(puff_r, puff_r, puff_r), cream, Basis.IDENTITY, 12, 6)
 	_rabbit_mm = _multimesh("Rabbits", _commit(tool, material), RABBIT_HOMES.size())
 
 	for i in RABBIT_HOMES.size():
@@ -290,31 +375,75 @@ func _update_insects(awake: bool) -> void:
 
 func _build_cat(material: Material) -> void:
 	var fur := Color(0.86, 0.52, 0.22)
+	var cream := Color(0.97, 0.90, 0.78)
+	var stripe := fur.darkened(0.32)
+	var dark := Color(0.10, 0.08, 0.06)
 	var cat := Node3D.new()
 	cat.name = "Cat"
 	cat.position = CAT_POSITION
 	add_child(cat)
 
 	var tool := _begin()
-	_blob(tool, Vector3(0.0, 0.13, -0.02), Vector3(0.11, 0.13, 0.15), fur)
-	_blob(tool, Vector3(0.0, 0.17, 0.08), Vector3(0.07, 0.11, 0.07), Color(0.97, 0.90, 0.78))
+	# Корпус сидящего кота: зад, грудь, нагрудник и три полоски на спине.
+	_blob(tool, Vector3(0.0, 0.15, -0.045), Vector3(0.105, 0.15, 0.13), fur, Basis.IDENTITY, 20, 10)
+	_blob(tool, Vector3(0.0, 0.20, 0.045), Vector3(0.078, 0.108, 0.078), fur, Basis.IDENTITY, 18, 9)
+	_blob(tool, Vector3(0.0, 0.175, 0.088), Vector3(0.055, 0.092, 0.042), cream, Basis.IDENTITY, 14, 7)
+	# Полоски-кольца по телу: чуть крупнее корпуса в разрезе, тонкие по оси Z.
+	for band: Array in [
+		[Vector3(0.0, 0.15, -0.115), Vector3(0.0925, 0.132, 0.017)],
+		[Vector3(0.0, 0.15, -0.05), Vector3(0.1097, 0.1567, 0.018)],
+		[Vector3(0.0, 0.15, 0.02), Vector3(0.0905, 0.129, 0.016)],
+	]:
+		var band_at: Vector3 = band[0]
+		var band_r: Vector3 = band[1]
+		_blob(tool, band_at, band_r, stripe, Basis.IDENTITY, 18, 9)
+	# Бёдра, передние лапы с пальцами и задние ступни.
 	for side in [-1.0, 1.0]:
-		_blob(tool, Vector3(0.05 * side, 0.03, 0.14), Vector3(0.032, 0.03, 0.05), fur)
+		var x: float = 0.044 * float(side)
+		_blob(tool, Vector3(0.076 * side, 0.075, -0.025), Vector3(0.048, 0.072, 0.08), fur, Basis.IDENTITY, 14, 7)
+		_blob(tool, Vector3(x, 0.10, 0.083), Vector3(0.029, 0.095, 0.032), fur, Basis.IDENTITY, 12, 6)
+		_blob(tool, Vector3(x + 0.003 * side, 0.028, 0.098), Vector3(0.036, 0.028, 0.052), fur.lightened(0.05), Basis.IDENTITY, 12, 6)
+		for toe in [-1.0, 1.0]:
+			_blob(tool, Vector3(x + 0.003 * side + 0.013 * toe, 0.014, 0.138), Vector3(0.011, 0.012, 0.014), cream, Basis.IDENTITY, 8, 4)
+		_blob(tool, Vector3(0.080 * side, 0.028, 0.022), Vector3(0.035, 0.028, 0.058), fur.lightened(0.03), Basis.IDENTITY, 12, 6)
 	_part(cat, _commit(tool, material))
 
 	tool = _begin()
-	_blob(tool, Vector3.ZERO, Vector3(0.09, 0.08, 0.08), fur)
+	# Голова: череп, щёки, кремовая мордочка, нос, глаза с зрачками, полоски на лбу.
+	_blob(tool, Vector3.ZERO, Vector3(0.10, 0.09, 0.09), fur, Basis.IDENTITY, 20, 10)
 	for side in [-1.0, 1.0]:
-		_blob(tool, Vector3(0.05 * side, 0.08, 0.0), Vector3(0.028, 0.045, 0.02), fur.darkened(0.2))
-		_blob(tool, Vector3(0.033 * side, 0.015, 0.074), Vector3(0.015, 0.018, 0.01), Color(0.35, 0.60, 0.20))
-	_blob(tool, Vector3(0.0, -0.018, 0.08), Vector3(0.012, 0.01, 0.01), Color(0.80, 0.40, 0.40))
+		_blob(tool, Vector3(0.055 * side, -0.028, 0.022), Vector3(0.048, 0.044, 0.05), fur, Basis.IDENTITY, 14, 7)
+		_blob(tool, Vector3(0.023 * side, -0.030, 0.078), Vector3(0.03, 0.025, 0.028), cream, Basis.IDENTITY, 12, 6)
+		_blob(tool, Vector3(0.041 * side, 0.014, 0.078), Vector3(0.020, 0.018, 0.014), Color(0.35, 0.60, 0.20), Basis.IDENTITY, 12, 6)
+		_blob(tool, Vector3(0.041 * side, 0.014, 0.088), Vector3(0.006, 0.015, 0.006), dark, Basis.IDENTITY, 10, 5)
+		_blob(tool, Vector3(0.026 * side, 0.066, 0.015), Vector3(0.010, 0.022, 0.030), stripe,
+			Basis.from_euler(Vector3(0.0, 0.0, -side * 0.22)), 10, 5)
+		# Уши: конус, приплюснутый спереди-сзади, внутри меньший конус.
+		var ear := Basis(Vector3.BACK, -side * 0.30) * Basis.from_scale(Vector3(1.0, 1.0, 0.62))
+		var ear_base := Vector3(0.06 * side, 0.038, -0.005)
+		_cone(tool, ear_base, 0.085, 0.038, 0.006, fur, ear, 12)
+		_cone(tool, ear_base + Vector3(0.0, 0.008, 0.014), 0.060, 0.022, 0.004, Color(0.95, 0.78, 0.70), ear, 10)
+		# Усы: три тонких луча от подушечки щеки в стороны.
+		for k in 3:
+			var whisker_end := Vector3(0.115 * side, -0.012 - 0.020 * k, 0.070 - 0.008 * k)
+			_tube(tool, [Vector3(0.045 * side, -0.028, 0.086), whisker_end], [0.0022, 0.0009], [cream, cream], 5, false, true)
+	_blob(tool, Vector3(0.0, -0.052, 0.062), Vector3(0.026, 0.018, 0.026), cream, Basis.IDENTITY, 10, 5)
+	_blob(tool, Vector3(0.0, -0.012, 0.105), Vector3(0.015, 0.011, 0.012), Color(0.80, 0.40, 0.40), Basis.IDENTITY, 10, 5)
+	_blob(tool, Vector3(0.0, 0.068, 0.015), Vector3(0.011, 0.024, 0.032), stripe, Basis.IDENTITY, 10, 5)
 	_cat_head = _part(cat, _commit(tool, material))
-	_cat_head.position = Vector3(0.0, 0.32, 0.09)
+	_cat_head.position = Vector3(0.0, 0.325, 0.085)
 
+	# Хвост-труба: изогнут вверх, с тёмными кольцами и тёмным кончиком.
 	tool = _begin()
-	_blob(tool, Vector3(0.0, 0.0, -0.13), Vector3(0.032, 0.032, 0.15), fur.darkened(0.15))
+	_tube(tool,
+		[Vector3(0.0, 0.025, 0.04), Vector3(0.0, 0.0, -0.02), Vector3(0.0, 0.0, -0.08),
+		Vector3(0.0, 0.02, -0.135), Vector3(0.0, 0.06, -0.175), Vector3(0.0, 0.11, -0.20),
+		Vector3(0.0, 0.16, -0.205), Vector3(0.0, 0.205, -0.19), Vector3(0.0, 0.24, -0.165),
+		Vector3(0.0, 0.255, -0.145), Vector3(0.0, 0.259, -0.132)],
+		[0.034, 0.033, 0.031, 0.029, 0.028, 0.027, 0.026, 0.024, 0.021, 0.016, 0.006],
+		[fur, stripe, fur, fur, stripe, fur, stripe, fur, stripe, fur.darkened(0.30), fur.darkened(0.45)], 14)
 	_cat_tail = _part(cat, _commit(tool, material))
-	_cat_tail.position = Vector3(0.0, 0.05, -0.14)
+	_cat_tail.position = Vector3(0.0, 0.055, -0.155)
 
 
 ## Хвост лениво ходит из стороны в сторону, голова следит за подошедшим игроком.
@@ -356,20 +485,103 @@ func _begin() -> SurfaceTool:
 	return tool
 
 
-## Низкополигональный эллипсоид одного цвета — кирпичик всех зверей.
-func _blob(tool: SurfaceTool, center: Vector3, radius: Vector3, color: Color) -> void:
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 7
-	sphere.rings = 3
-	var arrays := sphere.get_mesh_arrays()
+## Гладкий эллипсоид одного цвета: базовый кирпич всех зверей.
+## basis задаёт наклон/скручивание, radial/rings — плотность сетки.
+func _blob(tool: SurfaceTool, center: Vector3, radius: Vector3, color: Color,
+		basis: Basis = Basis.IDENTITY, radial: int = 14, rings: int = 7) -> void:
+	var arrays := _sphere_arrays(radial, rings)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	for index: int in arrays[Mesh.ARRAY_INDEX]:
 		tool.set_color(color)
-		tool.set_normal((normals[index] / radius).normalized())
-		tool.add_vertex(center + vertices[index] * radius)
+		tool.set_normal((basis * (normals[index] / radius).normalized()).normalized())
+		tool.add_vertex(center + basis * (vertices[index] * radius))
+
+
+func _sphere_arrays(radial: int, rings: int) -> Array:
+	var key := radial * 100 + rings
+	if not _sphere_cache.has(key):
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.0
+		sphere.height = 2.0
+		sphere.radial_segments = radial
+		sphere.rings = rings
+		_sphere_cache[key] = sphere.get_mesh_arrays()
+	return _sphere_cache[key]
+
+
+## Усечённый конус/остриё: base — центр нижнего торца, ось — +Y basis.
+func _cone(tool: SurfaceTool, base: Vector3, height: float, bot_r: float, top_r: float,
+		color: Color, basis: Basis = Basis.IDENTITY, radial: int = 10) -> void:
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = top_r
+	cylinder.bottom_radius = bot_r
+	cylinder.height = height
+	cylinder.radial_segments = radial
+	cylinder.rings = 1
+	var arrays := cylinder.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var normal_basis := basis.inverse().transposed()
+	var lift := Vector3(0.0, height * 0.5, 0.0)
+	for index: int in arrays[Mesh.ARRAY_INDEX]:
+		tool.set_color(color)
+		tool.set_normal((normal_basis * normals[index]).normalized())
+		tool.add_vertex(base + basis * (vertices[index] + lift))
+
+
+## Труба по точкам пути: радиусы и цвета задаются по кольцам, торцы закрыты.
+func _tube(tool: SurfaceTool, points: Array, radii: Array, colors: Array, sides: int,
+		start_cap: bool = true, end_cap: bool = true) -> void:
+	var count := points.size()
+	var tangents: Array[Vector3] = []
+	for i in count:
+		var t: Vector3 = points[mini(i + 1, count - 1)] - points[maxi(i - 1, 0)]
+		tangents.append(t.normalized())
+	var up: Vector3 = Vector3.UP if absf(tangents[0].dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+	var frame: Vector3 = (up - tangents[0] * up.dot(tangents[0])).normalized()
+	var rings: Array = []
+	for i in count:
+		if i > 0:
+			var axis := tangents[i - 1].cross(tangents[i])
+			if axis.length() > 1e-6:
+				frame = frame.rotated(axis.normalized(), tangents[i - 1].angle_to(tangents[i]))
+			frame = (frame - tangents[i] * frame.dot(tangents[i])).normalized()
+		var side: Vector3 = tangents[i].cross(frame)
+		var radius: float = radii[i]
+		var ring: Array = []
+		for s in sides + 1:
+			var ang := TAU * float(s % sides) / float(sides)
+			var dir: Vector3 = frame * cos(ang) + side * sin(ang)
+			var at: Vector3 = points[i] + dir * radius
+			ring.append([at, dir, colors[i]])
+		rings.append(ring)
+	for i in count - 1:
+		for s in sides:
+			var p00: Array = rings[i][s]
+			var p01: Array = rings[i][s + 1]
+			var p10: Array = rings[i + 1][s]
+			var p11: Array = rings[i + 1][s + 1]
+			_tri(tool, p00, p11, p10)
+			_tri(tool, p00, p01, p11)
+	if start_cap:
+		var c: Vector3 = points[0]
+		var n: Vector3 = -tangents[0]
+		for s in sides:
+			_tri(tool, [c, n, colors[0]], [rings[0][s + 1][0], n, colors[0]], [rings[0][s][0], n, colors[0]])
+	if end_cap:
+		var c: Vector3 = points[count - 1]
+		var n: Vector3 = tangents[count - 1]
+		for s in sides:
+			_tri(tool, [c, n, colors[count - 1]], [rings[count - 1][s][0], n, colors[count - 1]],
+				[rings[count - 1][s + 1][0], n, colors[count - 1]])
+
+
+func _tri(tool: SurfaceTool, a: Array, b: Array, c: Array) -> void:
+	for v: Array in [a, b, c]:
+		tool.set_color(v[2])
+		tool.set_normal(v[1])
+		tool.add_vertex(v[0])
 
 
 func _commit(tool: SurfaceTool, material: Material) -> ArrayMesh:
