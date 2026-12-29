@@ -3,9 +3,9 @@ extends InteractableBase
 ## Дед Степан — единственный NPC вертикального среза. Стоит у своей мастерской.
 ##
 ## Скрытое обучение вместо туториал-оверлея: первый разговор выдаёт стартовый
-## набор и коротко объясняет, где грядки, ручей и станки. После первой
-## проданной бутылки (ShopUi ставит quest_flags["first_sale_done"]) Степан
-## платит 1 000 ₽ и отдаёт чертёж штампа этикеток.
+## набор и коротко объясняет, где грядки, ручей и станки. Первую партию из
+## 6 бутылок классики Степан покупает сам по цене лавки (флаг first_sale_done),
+## а следующим разговором платит 1 000 ₽ и отдаёт чертёж штампа этикеток.
 ##
 ## Силуэт — процедурная модель KvassModels.build_stepan_npc(): ~1.75 м,
 ## слита по материалам (несколько draw calls), в лоу-поли стиле долины.
@@ -34,6 +34,11 @@ const STARTER_FAN_SPREAD_DEG := 52.0
 const STARTER_GROUND_LIFT := 0.25
 const REWARD_MONEY := 1000
 const REWARD_BLUEPRINT := "label_stamp"
+## Первая партия, которую Степан покупает по цене лавки.
+const FIRST_BATCH_SIZE := 6
+const FIRST_BATCH_ITEM := "bottle_kvass_classic"
+## Цена и формула — из ShopUi, чтобы Степан платил столько же, сколько лавка.
+const ShopUiScript := preload("res://ui/shop_ui.gd")
 ## Секунд на плавный разворот к игроку при разговоре: он не должен говорить
 ## спиной, даже если игрок подошёл со стороны сруба.
 const TURN_DURATION := 0.35
@@ -48,7 +53,8 @@ const CityIntroScript := preload("res://world/city/city_intro.gd")
 const FLAG_INTRO := "stepan_intro_done"
 const FLAG_REWARD := "stepan_reward_paid"
 const FLAG_FIRST_SALE := "first_sale_done"
-## Степан отправил игрока искать страницу тетради (после 10 000 ₽, до находки).
+## Степан отправил игрока искать страницу тетради (после первой партии и станка
+## или 10 000 ₽, до находки).
 const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
 
 ## Завязка: долг в миллион — старый кредит прежнего хозяина хутора, долина —
@@ -63,6 +69,7 @@ const INTRO_LINES: Array[String] = [
 const REMINDER_LINES: Array[String] = [
 	"Рожь растёт не по щучьему веленью. Посади, полей, дай ей день-другой.",
 	"Печь, котёл, бочка — всё под моим навесом. Приноси что выросло.",
+	"Нужна первая партия — шесть бутылок классики. Принеси, куплю по той же цене, что в лавке.",
 	"И не забудь: лом и брёвна в сарае, чертежи там же. Верстак сам себя не соберёт.",
 ]
 
@@ -71,21 +78,15 @@ const REWARD_LINES: Array[String] = [
 	"Держи тысячу — уговор дороже денег. И чертёж моего штампа: будешь свой рисунок на всю партию отпечатывать.",
 	"Штамп собери на верстаке в сарае. Материалы там же, под ногами.",
 	"Дальше — автоматизация, брат: улучшения для станков, чтобы руки беречь.",
-	"А долг гаси частями. Деньги неси мне — нажми [R] рядом со мной, я передам кредиторам. Лавка тоже принимает.",
+	"А долг гаси частями. Деньги неси мне — нажми [R] рядом со мной, я передам кредиторам.",
 ]
 
-## Подсказки после награды: только ближайшие дела — доска заказов, тара и
-## этикетки. Дальние затеи (дары за мостом, котёл, транспорт) игрок узнаёт сам.
+## Подсказки после награды: только ближайшие дела — станки, тара и этикетки.
+## Дальние затеи (дары за мостом, котёл, транспорт) игрок узнаёт сам.
 const NUDGE_LINES: Array[String] = [
-	"Смотри дальше. Доска заказов в лавке: сдашь заказ — +50% к цене. Это самый быстрый способ поднять выручку.",
+	"Смотри дальше: чем больше станков в хозяйстве, тем быстрее идёт варка и розлив — с них и выручка.",
 	"Бутылки разливай у мастерской, а этикетки печатай на столе этикеток под навесом: этикетка — для красоты и порядка.",
 	"Загляни к соседям, когда управишься: у каждого в долине своё хозяйство и свой разговор.",
-]
-
-## Один раз после награды: доска заказов в лавке и бонус +50% за сданный заказ.
-const CONTRACTS_LINES: Array[String] = [
-	"Кстати. В лавке висит доска заказов: ярмарка, столовая, дачники — каждый хочет свою бутылку.",
-	"Сдашь заказ — получишь надбавку, +50% к цене. Заказы обновляются каждый день, так что заглядывай.",
 ]
 
 const FIRST_MACHINE_LINES: Array[String] = [
@@ -103,7 +104,7 @@ const AUTOMATE_LINES: Array[String] = [
 const PAY_DEBT_LINES: Array[String] = [
 	"Долг — дело долгое, но ты уже не тот, что приехал с пустыми руками.",
 	"Неси деньги мне: [R] — внести платёж. Можно частями: тысяча, десять тысяч — кредиторы считают.",
-	"И лавка у дороги принимает. Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
+	"Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
 ]
 
 ## Реплики на шаге pay_debt по фактически выплаченному (пороги Story.DEBT_STAGES):
@@ -316,10 +317,9 @@ func interact(player: Node) -> void:
 			and WorldState.debt_paid() >= Story.ACT1_PAYMENT:
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = true
 		lines = PAGE_SEARCH_LINES.duplicate()
-	elif bool(WorldState.quest_flags.get(FLAG_REWARD, false)) \
-			and not bool(WorldState.quest_flags.get(Story.FLAG_CONTRACTS_LESSON, false)):
-		WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
-		lines = CONTRACTS_LINES.duplicate()
+	elif not bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)):
+		var sold := _try_sell_first_batch()
+		lines = sold if not sold.is_empty() else REMINDER_LINES.duplicate()
 	elif bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)) \
 			and not bool(WorldState.quest_flags.get(FLAG_SAWMILL_GREETED, false)):
@@ -332,8 +332,6 @@ func interact(player: Node) -> void:
 	elif WorldState.debt <= 0:
 		# HUD уже показывает финал; если игрок успел подойти — говорим по-человечески.
 		lines = (FREEPLAY_LINES if WorldState.is_freeplay() else DEBT_CLEARED_LINES).duplicate()
-	elif not bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)):
-		lines = REMINDER_LINES.duplicate()
 	else:
 		lines = _goal_lines()
 
@@ -496,6 +494,34 @@ func _ground_height(x: float, z: float) -> float:
 			return float(builder.call("terrain_height", x, z))
 		node = node.get_parent()
 	return 0.0
+
+
+## Первая партия: 6 бутылок классики рядом со Степаном (руки/тачка/пикап/земля)
+## уходят ему по цене лавки — 6 × ShopUi.price_for(batch_quality). Пустой массив —
+## партии не хватило, разговор идёт по REMINDER_LINES.
+func _try_sell_first_batch() -> Array:
+	var tree := get_tree()
+	if ItemAccess.count_near(tree, global_position, FIRST_BATCH_ITEM, FIRST_BATCH_SIZE) < FIRST_BATCH_SIZE:
+		return []
+	if ItemAccess.consume_near(tree, global_position, FIRST_BATCH_ITEM, FIRST_BATCH_SIZE) < FIRST_BATCH_SIZE:
+		return []
+	var price := ShopUiScript.price_for(WorldState.batch_quality)
+	var total := price * FIRST_BATCH_SIZE
+	# Флаг до add_money: money_changed сразу проверит финал Акта I.
+	WorldState.quest_flags[FLAG_FIRST_SALE] = true
+	WorldState.apply_intent({"action": "add_money", "amount": total})
+	Story.set_step(Story.STEP_STEPAN_REWARD)
+	EventBus.notification.emit("Первая партия продана Степану!")
+	return _first_batch_lines(price, total)
+
+
+## Ремарка к сумме за первую партию: сумма уже начислена.
+func _first_batch_lines(price: int, total: int) -> Array:
+	return [
+		"Шесть бутылок классики — партия что надо. Беру по %d ₽ за штуку, вот твои %s ₽." % [
+			price, _format_money(total)],
+		"Деньги считаны. Заходи — будет ещё уговор за первую продажу.",
+	]
 
 
 func _grant_reward() -> void:

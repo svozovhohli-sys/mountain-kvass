@@ -88,13 +88,14 @@ func _test_scene() -> void:
 	var expected_nodes := [
 		"Plot01", "Plot02", "Plot03", "Plot04", "Plot05", "Plot06",
 		"Stream", "OvenStation", "BoilerStation", "BarrelStation",
-		"BottlingStation", "LabelStation", "Stepan", "Shop", "Workbench",
+		"BottlingStation", "LabelStation", "Stepan", "Workbench",
 		"BlueprintPickup", "BlueprintBreadCutter", "BlueprintAutoBottler",
 		"ResourceBirch", "ResourcePine", "ResourceScrap",
 		"ResourceCloth", "ResourceRope",
 	]
 	for node_name in expected_nodes:
 		_check(_node("Stations/%s" % node_name) != null, "узел Stations/%s" % node_name)
+	_check(_node("Stations/Shop") == null, "лавки у дороги в долине больше нет")
 
 	for index in range(1, 7):
 		var plot := _node("Stations/Plot%02d" % index)
@@ -115,7 +116,6 @@ func _test_scene() -> void:
 		["BarrelStation", "stepan_barrel_01"],
 		["BottlingStation", "stepan_bottling_01"],
 		["LabelStation", "stepan_labels_01"],
-		["Shop", "shop_shop_01"],
 		["Workbench", "shed_workbench_01"],
 	]:
 		var node := _node("Stations/%s" % entry[0])
@@ -352,21 +352,44 @@ func _test_cycle() -> void:
 		_check(material != null and material.cull_mode == BaseMaterial3D.CULL_DISABLED,
 			"у 3D-этикетки cull_mode = CULL_DISABLED")
 
-	# --- Лавка: продажа первой бутылки ------------------------------------
-	var shop := _node("Stations/Shop")
-	shop.call("interact", _player)
+	# --- Партия классики: остальные 5 бутылок и продажа Степану -----------
+	_check(_stow_hands_to_cart(), "первая бутылка убрана в кузов")
+
+	# Меньше 6 бутылок Степан не берёт: напоминание, деньги и флаг не меняются.
+	_stand_at(stepan.global_position)
+	var money_before_refusal := int(_world.money)
+	stepan.call("interact", _player)
 	await process_frame
-	var shop_ui := _layer_node("ShopUi")
-	_check(shop_ui != null, "лавка открывает UI")
-	if shop_ui != null:
-		shop_ui.call("sell_bottle")
-		await process_frame
-		_check_eq(int(_world.money), price_before, "первая продажа дала %d ₽" % price_before)
-		_check_eq(_world_total("bottle_kvass_classic"), yard_bottle,
-			"бутылка продана и ушла из мира (на дворе остаётся только декоративная)")
-		_check(bool(_world.quest_flags.get("first_sale_done", false)), "флаг first_sale_done")
-		shop_ui.call("cancel")
-		await process_frame
+	_check(not bool(_world.quest_flags.get("first_sale_done", false)),
+		"одной бутылки Степану мало — флаг first_sale_done не ставится")
+	_check_eq(int(_world.money), money_before_refusal, "за неполную партию Степан денег не даёт")
+	_check_eq(_cart_count("bottle_kvass_classic"), 1, "бутылка остаётся в кузове")
+	await _close_dialog("StepanDialog")
+
+	for _index in range(5):
+		_check(_take_prop("empty_bottle"), "пустая бутылка взята в руки")
+		_check(_stow_hands_to_cart(), "пустая бутылка убрана в кузов")
+		_park_cart_at(bottling)
+		_stand_at(bottling.global_position)
+		_check(bool(bottling.call("bottle", "ok")), "розлив классики -> бутылка кваса")
+		_check(_stow_hands_to_cart(), "бутылка классики убрана в кузов")
+	_check_eq(_cart_count("bottle_kvass_classic"), 6, "в кузове партия из 6 бутылок классики")
+
+	# Степан покупает первую партию по цене лавки: 6 × price_for(batch_quality).
+	_stand_at(stepan.global_position)
+	var money_before_batch := int(_world.money)
+	stepan.call("interact", _player)
+	await process_frame
+	_check(_layer_node("StepanDialog") != null, "Степан открывает диалог о первой партии")
+	_check_eq(int(_world.money), money_before_batch + 6 * price_before,
+		"Степан заплатил за 6 бутылок по цене лавки (%d ₽)" % (6 * price_before))
+	_check_eq(_cart_count("bottle_kvass_classic"), 0, "партия из 6 бутылок ушла Степану")
+	_check_eq(_world_total("bottle_kvass_classic"), yard_bottle,
+		"на дворе остаётся только декоративная бутылка")
+	_check(bool(_world.quest_flags.get("first_sale_done", false)), "флаг first_sale_done")
+	_check_eq(String(_world.quest_step), "stepan_reward",
+		"после первой партии веха — награда Степана")
+	await _close_dialog("StepanDialog")
 
 	# --- Окрошечный сорт: своя партия от варки до продажи ------------------
 	_check_eq(String(_world.batch_quality.get("sort", "")), "classic_rye",
@@ -391,26 +414,18 @@ func _test_cycle() -> void:
 		pitch_loops += 1
 	_check(bool(boiler.call("is_ready_for_pitching")), "вторая партия остыла до 22–28 °C")
 
-	# Под вторую партию нужно место: две классики выгружаем на землю (они
-	# остаются физическими предметами, а не исчезают из учёта).
-	_check(_unload_from_cart("fermented_kvass", 2),
-		"две классики выгружены на землю — место под окрошечную партию")
-	_check_eq(_cart_count("fermented_kvass"), 3, "в кузове осталось 3 классики")
-
 	_check(_take_prop("yeast"), "вторая закваска взята в руки")
 	_check(_stow_hands_to_cart(), "вторая закваска убрана в кузов")
 	_park_cart_at(barrel)
 	_check(bool(barrel.call("ferment", "optimal")), "окрошечное брожение")
 	_check_eq(_cart_count("fermented_kvass_okroshka"), 6, "окрошечного кваса 6 в кузове")
-	_check_eq(_world_total("fermented_kvass"), 5, "остаток классики не тронут")
+	_check_eq(_world_total("fermented_kvass"), 0, "вся классика ушла Степану")
 	_check_eq(_world_total("yeast"), 1, "одна закваска осталась в мире")
 	_check_eq(String(_world.batch_quality.get("sort", "")), "classic_rye",
 		"выбор сорта сброшен на классический после партии")
 	_check_eq(String(_world.batch_quality.get("bottle_sort", "")), "okroshka",
 		"розлив помнит сорт последней партии")
 
-	_check(_unload_from_cart("fermented_kvass", 1),
-		"ещё одна классика на землю — место под пустую тару")
 	_check(_take_prop("empty_bottle"), "пустая бутылка под окрошечный розлив")
 	_check(_stow_hands_to_cart(), "тара убрана в кузов")
 	_park_cart_at(bottling)
@@ -419,19 +434,21 @@ func _test_cycle() -> void:
 	_check_eq(_hand(), "bottle_kvass_okroshka", "окрошечная в руках")
 	_check_eq(_cart_count("fermented_kvass_okroshka"), 5, "осталось 5 окрошечного кваса")
 
-	shop.call("interact", _player)
+	# Лавки в долине больше нет: продажу окрошечного проверяем через ShopUi напрямую.
+	var okroshka_ui = load("res://ui/shop_ui.gd").new()
+	okroshka_ui.name = "ShopUi"
+	okroshka_ui.shop_point = _player.global_position
+	_valley.get_node("MinigameLayer").add_child(okroshka_ui)
 	await process_frame
-	shop_ui = _layer_node("ShopUi")
-	if shop_ui != null:
-		var okroshka_money := int(_world.money)
-		_check_eq(int(shop_ui.call("okroshka_price")), 190,
-			"окрошечный стоит 190 ₽ (150 из FlavorData + medium 15 + optimal 25)")
-		shop_ui.call("sell_okroshka")
-		await process_frame
-		_check_eq(int(_world.money), okroshka_money + 190, "лавка приняла окрошечный за 190 ₽")
-		_check_eq(_world_total("bottle_kvass_okroshka"), 0, "бутылка окрошечного продана")
-		shop_ui.call("cancel")
-		await process_frame
+	var okroshka_money := int(_world.money)
+	_check_eq(int(okroshka_ui.call("okroshka_price")), 190,
+		"окрошечный стоит 190 ₽ (150 из FlavorData + medium 15 + optimal 25)")
+	okroshka_ui.call("sell_okroshka")
+	await process_frame
+	_check_eq(int(_world.money), okroshka_money + 190, "лавка приняла окрошечный за 190 ₽")
+	_check_eq(_world_total("bottle_kvass_okroshka"), 0, "бутылка окрошечного продана")
+	okroshka_ui.queue_free()
+	await process_frame
 
 	# --- Награда Степана: 1 000 ₽ + чертёж штампа -------------------------
 	var money_before := int(_world.money)
@@ -663,50 +680,56 @@ func _test_cycle() -> void:
 	_check_eq(_truck_count("bottle_kvass_classic"), 3,
 		"штамп не тратит бутылки из кузова")
 
-	# --- Лавка: уксус и долг -----------------------------------------------
+	# --- ShopUi напрямую (без узла лавки): уксус, долг и секции -----------
 	_check(_stock_truck("vinegar_kvass", 1), "уксусный квас доставлен в пикап")
-	_park_truck_at(shop)
-	shop.call("interact", _player)
+	var valley_ui = load("res://ui/shop_ui.gd").new()
+	valley_ui.name = "ShopUi"
+	valley_ui.shop_point = (_truck() as Node3D).global_position
+	_valley.get_node("MinigameLayer").add_child(valley_ui)
 	await process_frame
-	shop_ui = _layer_node("ShopUi")
-	if shop_ui != null:
-		var money := int(_world.money)
-		shop_ui.call("sell_vinegar")
-		_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽ из кузова")
+	valley_ui.call("open", {})
+	await process_frame
+	var money := int(_world.money)
+	valley_ui.call("sell_vinegar")
+	_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽ из кузова")
 
-		var debt := int(_world.debt)
-		shop_ui.call("pay_debt", 100)
-		_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
+	var debt := int(_world.debt)
+	valley_ui.call("pay_debt", 100)
+	_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
 
-		var section_texts: Array = []
-		for node in shop_ui.find_children("*", "Label", true, false):
-			section_texts.append(String((node as Label).text))
-		_check(section_texts.has("Продажа кваса") and section_texts.has("Скупка лесных даров")
-			and not section_texts.has("Товары"),
-			"лавка долины: секции как раньше, без магазина товаров")
+	var section_texts: Array = []
+	for node in valley_ui.find_children("*", "Label", true, false):
+		section_texts.append(String((node as Label).text))
+	_check(section_texts.has("Продажа кваса") and section_texts.has("Скупка лесных даров")
+		and not section_texts.has("Товары"),
+		"ShopUi долины: секции как раньше, без магазина товаров")
 
-		shop_ui.call("cancel")
-		await process_frame
+	valley_ui.call("cancel")
+	valley_ui.queue_free()
+	await process_frame
 
-		# Городской магазин товаров: параметризованный ShopUi, покупка у shop_point.
-		var supply_ui = load("res://ui/shop_ui.gd").new()
-		supply_ui.name = "SupplyShopUi"
-		supply_ui.mode = "city_supply"
-		supply_ui.shop_point = shop.global_position
-		_valley.get_node("MinigameLayer").add_child(supply_ui)
-		await process_frame
-		var supply_money := int(_world.money)
-		var bottles_before := ItemAccessScript.count_near(
-			self, shop.global_position, "empty_bottle")
-		supply_ui.call("buy_item", "empty_bottle", 15)
-		_check_eq(int(_world.money), supply_money - 15,
-			"city_supply списывает 15 ₽ за товар")
-		_check_eq(
-			ItemAccessScript.count_near(self, shop.global_position, "empty_bottle"),
-			bottles_before + 1,
-			"city_supply выдаёт предмет у shop_point")
-		supply_ui.queue_free()
-		await process_frame
+	var city_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
+	var city_point: Vector3 = city_consts.get("CITY_SALES_POINT", Vector3(150.0, 0.0, 59.0))
+
+	# Городской магазин товаров: параметризованный ShopUi, покупка у shop_point.
+	var supply_ui = load("res://ui/shop_ui.gd").new()
+	supply_ui.name = "SupplyShopUi"
+	supply_ui.mode = "city_supply"
+	supply_ui.shop_point = city_point
+	_valley.get_node("MinigameLayer").add_child(supply_ui)
+	await process_frame
+	var supply_money := int(_world.money)
+	var bottles_before := ItemAccessScript.count_near(
+		self, city_point, "empty_bottle")
+	supply_ui.call("buy_item", "empty_bottle", 15)
+	_check_eq(int(_world.money), supply_money - 15,
+		"city_supply списывает 15 ₽ за товар")
+	_check_eq(
+		ItemAccessScript.count_near(self, city_point, "empty_bottle"),
+		bottles_before + 1,
+		"city_supply выдаёт предмет у shop_point")
+	supply_ui.queue_free()
+	await process_frame
 
 	# --- Городские точки: лавка (city_sales) и магазин (city_supply) ------
 	# (а) city_sales: продажа кваса есть, обычных заказов нет вовсе.
@@ -714,7 +737,7 @@ func _test_cycle() -> void:
 	sales_ui.name = "SalesShopUi"
 	sales_ui.mode = "city_sales"
 	sales_ui.title = "Лавка города"
-	sales_ui.shop_point = shop.global_position
+	sales_ui.shop_point = city_point
 	_valley.get_node("MinigameLayer").add_child(sales_ui)
 	await process_frame
 	sales_ui.call("open", {})
@@ -755,7 +778,6 @@ func _test_cycle() -> void:
 	var city := _valley.get_node_or_null("City")
 	_check(city != null, "зона города создана вместе с долиной")
 	if city != null:
-		var city_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
 		var sales_shop := city.get_node_or_null("CitySalesShop")
 		var supply_shop := city.get_node_or_null("CitySupplyShop")
 		_check(sales_shop != null and supply_shop != null,
@@ -883,8 +905,7 @@ func _has_open_minigame() -> bool:
 
 
 func _price() -> int:
-	var shop := _node("Stations/Shop")
-	return int(shop.call("price_for_current_batch")) if shop != null else 0
+	return int(load("res://ui/shop_ui.gd").price_for(_world.batch_quality))
 
 
 # --- Физическое состояние мира --------------------------------------------

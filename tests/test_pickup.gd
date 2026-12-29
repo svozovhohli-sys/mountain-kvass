@@ -209,12 +209,14 @@ func _test_wholesale() -> void:
 
 func _test_shop_counter() -> void:
 	# Асинхронная: ждёт кадры физики (пикап двигаем к прилавку).
-	print("\n[[R] у прилавка лавки]")
-	var shop := _valley.get_node_or_null("Stations/Shop") as Node3D
-	_check(shop != null, "лавка на месте")
+	# Лавки в долине больше нет: [R] у прилавка проверяем на городской лавке.
+	print("\n[[R] у прилавка городской лавки]")
+	var shop := _valley.get_node_or_null("City/CitySalesShop") as Node3D
+	_check(shop != null, "городская лавка на месте")
 	if shop == null:
 		return
-	# Пикап двигаем к лавке для проверок; в конце возвращаем на стоянку.
+	var shop_point: Vector3 = shop.get("shop_point")
+	# Пикап двигаем к прилавку для проверок; в конце возвращаем на стоянку.
 	var parked_transform := (_truck as Node3D).global_transform
 
 	_check(String(shop.call("get_alt_prompt", _player)).is_empty(),
@@ -224,19 +226,19 @@ func _test_shop_counter() -> void:
 	_truck.call("load_all_from_player", _player)
 
 	# Пикап далеко от прилавка (больше 8.0 м): продажи нет, деньги не меняются.
-	_truck.global_position = shop.global_position + Vector3(0.0, 0.02, 20.0)
+	_truck.global_position = shop_point + Vector3(0.0, 0.02, 20.0)
 	_truck.rotation = Vector3.ZERO
 	await _frames(3)
 	var far_prompt := String(shop.call("get_alt_prompt", _player))
-	_check(far_prompt.to_lower().contains("подгоните пикап к лавке"),
-		"далёкий пикап: у прилавка просят подогнать машину: '%s'" % far_prompt)
+	_check(far_prompt.is_empty(),
+		"далёкий пикап: городская лавка не зовёт [R]: '%s'" % far_prompt)
 	var money_before := int(_world.money)
 	shop.call("alt_interact", _player)
 	_check_eq(int(_world.money), money_before, "продажа у далёкой машины не приносит денег")
 	_check_eq(int(_truck.call("cargo_total")), 3, "при далёком пикапе груз остаётся в кузове")
 
 	# Пикап у прилавка: груз принимается.
-	_truck.global_position = shop.global_position + Vector3(0.0, 0.02, 3.0)
+	_truck.global_position = shop_point + Vector3(0.0, 0.02, 3.0)
 	await _frames(3)
 	var prompt := String(shop.call("get_alt_prompt", _player))
 	_check(prompt.contains("[R]") and prompt.contains("пикап"),

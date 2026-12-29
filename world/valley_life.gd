@@ -32,7 +32,6 @@ const DEFAULT_DAY_TIME := 0.30
 
 # --- Координаты по умолчанию (локальные для долины) ---
 const DEFAULT_PORCH_LIGHT := Vector3(0.0, 2.7, 5.5)
-const DEFAULT_SHOP_LIGHT := Vector3(7.0, 3.2, 57.5)
 const DEFAULT_FIREFLY_ZONE := Vector3(0.0, 0.9, -18.5)
 ## Грядки: тот же вечерний «планктон» светится и над огородом.
 const DEFAULT_GARDEN_FIREFLIES := Vector3(-9.6, 0.9, 0.0)
@@ -90,9 +89,6 @@ const PORCH_LIGHT_RANGE := 15.0
 ## Множитель ширины сумеречного перехода для крыльца: фонарь зажигается плавнее
 ## и чуть раньше, чем светлячки и остальные лампы.
 const PORCH_DUSK_LEAD := 2.0
-## Лавка в конце тропинки: ночью тёплый ориентир, видимый издалека.
-const SHOP_NIGHT_ENERGY := 2.4
-const SHOP_LIGHT_RANGE := 14.0
 ## Фонарь в сарае-мастерской (под лампой из ValleyBuilder._build_shed). Горит и
 ## днём вполсилы: под навесом тень, а верстак и полки должны читаться.
 const SHED_LIGHT_POSITION := Vector3(11.0, 2.1, -12.0)
@@ -118,7 +114,6 @@ const SMOKE_REFRESH_INTERVAL := 1.0
 const SMOKE_NIGHT_EPSILON := 0.005
 
 @export var porch_light_position: Vector3 = DEFAULT_PORCH_LIGHT
-@export var shop_light_position: Vector3 = DEFAULT_SHOP_LIGHT
 @export var firefly_zone_position: Vector3 = DEFAULT_FIREFLY_ZONE
 @export var garden_firefly_position: Vector3 = DEFAULT_GARDEN_FIREFLIES
 @export var house_light_position: Vector3 = DEFAULT_HOUSE_LIGHT
@@ -131,7 +126,6 @@ var _stream_fireflies: CPUParticles3D
 var _garden_fireflies: CPUParticles3D
 var _firefly_material: StandardMaterial3D
 var _porch_light: OmniLight3D
-var _shop_light: OmniLight3D
 var _shed_light: OmniLight3D
 var _house_light: OmniLight3D
 
@@ -218,15 +212,12 @@ func set_day_time(t: float) -> void:
 
 ## Позиции в координатах долины (локальные для этого узла). Можно звать до и
 ## после _ready: готовые узлы переезжают на новые места без пересборки.
-func setup(porch_position: Vector3, shop_position: Vector3, firefly_position: Vector3) -> void:
+func setup(porch_position: Vector3, firefly_position: Vector3) -> void:
 	porch_light_position = porch_position
-	shop_light_position = shop_position
 	firefly_zone_position = firefly_position
 
 	if _porch_light != null:
 		_porch_light.position = porch_light_position
-	if _shop_light != null:
-		_shop_light.position = shop_light_position
 	if _stream_fireflies != null:
 		_stream_fireflies.position = firefly_zone_position
 
@@ -543,8 +534,6 @@ func _firefly_ramp() -> Gradient:
 func _build_lights() -> void:
 	_porch_light = _make_lamp("PorchLight", porch_light_position)
 	_porch_light.omni_range = PORCH_LIGHT_RANGE
-	_shop_light = _make_lamp("ShopLight", shop_light_position)
-	_shop_light.omni_range = SHOP_LIGHT_RANGE
 	_shed_light = _make_lamp("ShedLight", SHED_LIGHT_POSITION)
 	_shed_light.omni_range = SHED_LIGHT_RANGE
 	_house_light = _make_lamp("HouseLight", house_light_position, HOUSE_LIGHT_COLOR)
@@ -560,7 +549,7 @@ func _make_lamp(node_name: String, at: Vector3, lamp_color: Color = LAMP_COLOR) 
 	light.omni_range = LAMP_RANGE
 	light.light_specular = 0.15
 	# Тени от точечных источников на HD 8670M и ночью на GTX 1050 Ti не окупаются:
-	# свет тёплый и мягкий, его задача — подкрасить крыльцо, двор и лавку, а не
+	# свет тёплый и мягкий, его задача — подкрасить крыльцо и двор, а не
 	# рисовать тени. Широкий omni_range даёт «заливку» без теневых проходов.
 	light.shadow_enabled = false
 	light.visible = false
@@ -635,10 +624,6 @@ func _apply_visual_state() -> void:
 		var porch := _porch_energy * PORCH_NIGHT_ENERGY
 		_porch_light.light_energy = porch
 		_porch_light.visible = porch > LAMP_VISIBLE_ENERGY
-	if _shop_light != null:
-		var shop := _lamp_energy * SHOP_NIGHT_ENERGY
-		_shop_light.light_energy = shop
-		_shop_light.visible = shop > LAMP_VISIBLE_ENERGY
 	if _shed_light != null:
 		_shed_light.light_energy = lerpf(SHED_DAY_ENERGY, SHED_NIGHT_ENERGY, _lamp_energy)
 		_shed_light.visible = true

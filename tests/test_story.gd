@@ -101,13 +101,19 @@ func _test_act1() -> void:
 		"платёж 10 000 ₽ отправляет игрока за страницей")
 
 	_world.reset_new_game()
+	# Один заказ без первой продажи Акт I больше не открывает.
 	_world.quest_flags["contracts_completed"] = 1
 	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
 	_story.refresh()
+	_check(not bool(_world.quest_flags.get("stepan_sent_for_page", false)),
+		"заказ и станок без первой продажи не шлют за страницей")
+	# Первая партия Степану + собранный станок — отправляют за страницей.
+	_world.quest_flags["first_sale_done"] = true
+	_world.apply_intent({"action": "craft_machine", "machine_id": "handcart"})
 	_check(not bool(_world.quest_flags.get("notebook_found", false)),
-		"заказ и станок не подменяют поиск страницы")
+		"первая партия и станок не подменяют поиск страницы")
 	_check(bool(_world.quest_flags.get("stepan_sent_for_page", false)),
-		"заказ и станок тоже отправляют за страницей")
+		"первая партия и станок отправляют за страницей")
 
 	# Страница тетради лежит в мире: только её подбор ставит notebook_found.
 	var page: Node = load("res://world/landmarks/notebook_page.gd").new()
@@ -119,6 +125,7 @@ func _test_act1() -> void:
 
 	var stepan: Node = load("res://entities/npc/stepan_npc.gd").new()
 	_world.quest_flags["stepan_intro_done"] = true
+	_world.quest_flags["stepan_reward_paid"] = true
 	root.add_child(stepan)
 	stepan.call("interact", null)
 	_check(bool(_world.quest_flags.get("act1_done", false)), "разговор со Степаном завершает Акт I")

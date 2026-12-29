@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://world/valley/valley.gd" id="1_valley"]
 [ext_resource type="Environment" path="res://world/lighting/env_low.tres" id="2_env_low"]
@@ -16,7 +16,6 @@
 [ext_resource type="Script" path="res://stations/bottling/bottling_station.gd" id="14_bottling"]
 [ext_resource type="Script" path="res://stations/labels/label_station.gd" id="15_labels"]
 [ext_resource type="Script" path="res://entities/npc/stepan_npc.gd" id="16_stepan"]
-[ext_resource type="Script" path="res://world/landmarks/shop_interactable.gd" id="17_shop"]
 [ext_resource type="Script" path="res://stations/base/workbench_station.gd" id="18_workbench"]
 [ext_resource type="Script" path="res://stations/base/blueprint_pickup.gd" id="19_blueprint"]
 [ext_resource type="Script" path="res://stations/base/resource_pickup.gd" id="20_resource"]
@@ -143,14 +142,6 @@ collider_offset_y = 0.6
 [node name="Stepan" type="StaticBody3D" parent="Stations"]
 transform = Transform3D(-0.173648, 0, -0.984808, 0, 1, 0, 0.984808, 0, -0.173648, 19.4, 0, 14.4)
 script = ExtResource("16_stepan")
-
-[node name="Shop" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 55, 0, 54.5)
-script = ExtResource("17_shop")
-station_id = "shop_shop_01"
-station_name = "Торговать"
-collider_size = Vector3(2.9, 2.2, 1.9)
-collider_offset_y = 1.1
 
 [node name="Workbench" type="StaticBody3D" parent="Stations"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.4, 0, -13.9)

@@ -19,7 +19,7 @@ extends Node
 const STEP_INTRO := "talk_stepan_intro"
 const STEP_GROW_RYE := "grow_rye"
 ## Первая продажа: между собранной рожью и наградой Степана есть ещё варка
-## и лавка — иначе маркер вёл бы к Степану, который до продажи не платит.
+## и партия из 6 бутылок классики для Степана — до неё он награду не платит.
 const STEP_FIRST_SALE := "first_sale"
 const STEP_STEPAN_REWARD := "stepan_reward"
 const STEP_FIRST_MACHINE := "first_machine"
@@ -51,7 +51,8 @@ const FLAG_CITY_INTRO_DONE := "city_intro_done"
 ## Степан выложил канистру после кат-сцены города; пикап заправлен ею (проезд до города).
 const FLAG_CANISTER_GIVEN := "canister_given"
 const FLAG_PICKUP_FUELED := "pickup_fueled"
-## Порог платежа, после которого тетрадь деда становится доступна (или первый заказ + первый станок).
+## Порог платежа, после которого тетрадь деда становится доступна
+## (или первая партия Степану + первый станок).
 const ACT1_PAYMENT := 10_000
 
 ## Учебные флаги поверх вех (не меняют цепочку вех, только разовые уроки у жителей):
@@ -218,7 +219,7 @@ func get_quest_text(step_id: String) -> String:
 		STEP_GROW_RYE:
 			return "посадить рожь на грядке и полить её [E] из колодца или ручья; пока рожь зреет — набрать воды, заготовить дрова или осмотреть двор; когда созреет — собрать"
 		STEP_FIRST_SALE:
-			return "сварить квас из первой ржи: выпечка сухарей → варка → охлаждение → брожение → розлив в бутылку; этикетка — у верстака; продай бутылку в лавке у дороги (торг [E])"
+			return "сварить квас из первой ржи: выпечка сухарей → варка → охлаждение → брожение → розлив в бутылку; этикетка — у верстака; продай первую партию из 6 бутылок классики Степану [E]"
 		STEP_STEPAN_REWARD:
 			return "вернуться к Деду Степану за наградой [E]; платёж по долгу — [R]"
 		STEP_FIRST_MACHINE:
@@ -227,7 +228,7 @@ func get_quest_text(step_id: String) -> String:
 			return "собрать улучшения для хозяйства и станков — варка и розлив пойдут сами"
 		STEP_PAY_DEBT:
 			var info := get_debt_stage_info()
-			return "Этап %d: выплатить %s ₽ (осталось %s ₽; платёж у Степана [R] или в лавке)" % [
+			return "Этап %d: выплатить %s ₽ (осталось %s ₽; платёж у Степана [R])" % [
 				int(info["stage"]),
 				_format_money(int(info["target"])),
 				_format_money(int(info["remaining"])),
@@ -390,18 +391,18 @@ func _school_conditions_met() -> bool:
 	return true
 
 
-## Однократно отправляет игрока за страницей тетради: выплачено >= 10 000 ₽
-## ИЛИ сдан первый заказ и собран первый станок. Сам notebook_found здесь НЕ
-## ставится: страницу игрок находит в мире (world/landmarks/notebook_page.gd),
-## и уже подбор ставит флаг.
+## Однократно отправляет игрока за страницей тетради: первая партия продана
+## Степану (first_sale_done) И собран хотя бы один станок, ИЛИ выплачено
+## >= 10 000 ₽. Сам notebook_found здесь НЕ ставится: страницу игрок находит
+## в мире (world/landmarks/notebook_page.gd), и уже подбор ставит флаг.
 func check_act1_finale() -> void:
 	if bool(WorldState.quest_flags.get(FLAG_NOTEBOOK_FOUND, false)):
 		return
 	if bool(WorldState.quest_flags.get(FLAG_STEPAN_SENT_FOR_PAGE, false)):
 		return
-	var first_order := int(WorldState.quest_flags.get(FLAG_CONTRACTS_DONE, 0)) >= 1
+	var first_batch := bool(WorldState.quest_flags.get("first_sale_done", false))
 	var first_machine := not WorldState.machines_built.is_empty()
-	if WorldState.debt_paid() < ACT1_PAYMENT and not (first_order and first_machine):
+	if WorldState.debt_paid() < ACT1_PAYMENT and not (first_batch and first_machine):
 		return
 	# Дед идёт звать к 3D-странице тетради: флаг держит цель поиска в сейве,
 	# а notebook_found выставит сама страница, когда игрок её подберёт.
@@ -525,6 +526,7 @@ func _on_day_changed(day: int, _time_of_day: float) -> void:
 
 func _on_machine_crafted(machine_id: String) -> void:
 	refresh_school_unlock()
+	check_act1_finale()
 	var step := String(WorldState.quest_step)
 	if step == STEP_FIRST_MACHINE:
 		if AUTOMATION_MACHINES.has(machine_id):

@@ -365,7 +365,7 @@ func _process(delta: float) -> void:
 
 ## ValleyLife — самостоятельный узел: если его нет в сцене, создаём и добавляем
 ## сами, поэтому valley.tscn остаётся без лишней зависимости. Позиции фонарей
-## (крыльцо, лавка) и зоны светлячков у него по умолчанию совпадают с долиной.
+## (крыльцо, сарай, дом) и зоны светлячков у него по умолчанию совпадают с долиной.
 func _ensure_valley_life() -> void:
 	_valley_life = get_node_or_null("ValleyLife") as ValleyLife
 	if _valley_life != null:

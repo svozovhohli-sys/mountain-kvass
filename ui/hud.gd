@@ -322,7 +322,7 @@ func _quest_text(step_id: String) -> String:
 		"grow_rye":
 			return "посадить рожь и полить её из колодца или ручья"
 		"first_sale":
-			return "сварить квас из первой ржи и продать бутылку в лавке у дороги"
+			return "сварить квас из первой ржи и продать Степану первую партию из 6 бутылок классики"
 		"stepan_reward":
 			return "вернуться к Деду Степану за наградой"
 		"first_machine":
@@ -330,7 +330,7 @@ func _quest_text(step_id: String) -> String:
 		"automate":
 			return "собрать улучшения для хозяйства и станков — варка и розлив пойдут сами"
 		"pay_debt":
-			return "погасить долг: осталось %s ₽ — платежи у Степана [R] или в лавке" % _format_money(WorldState.debt)
+			return "погасить долг: осталось %s ₽ — платежи у Степана [R]" % _format_money(WorldState.debt)
 		"ending_choice":
 			return "долг закрыт — решить, кем ты стал"
 		"freeplay":

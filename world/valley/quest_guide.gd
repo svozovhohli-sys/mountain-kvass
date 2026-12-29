@@ -44,17 +44,13 @@ const MARKER_SPIN_SPEED := 1.1
 ## сарая, иначе снаружи его не видно.
 const STEPAN_POSITION := Vector3(19.4, 0.0, 14.4)
 const STEPAN_HEIGHT := 2.3
-## Печь-котёл-бочка под навесом Степана: сюда ведёт веха «сварить и продать».
+## Печь-котёл-бочка под навесом Степана.
 const BREW_POSITION := Vector3(18.5, 0.0, 18.5)
 const BREW_HEIGHT := 2.0
 const PLOT_POSITION := Vector3(-7.0, 0.0, -2.4)
 const PLOT_HEIGHT := 1.6
 const WORKBENCH_POSITION := Vector3(10.4, 0.0, -13.9)
 const WORKBENCH_HEIGHT := 3.8
-## Лавка у дороги: точка совпадает с узлом Stations/Shop в valley.tscn
-## (transform ... 55, 0, 54.5). Маркер ведёт к прилавку, а не в пустое поле.
-const SHOP_POSITION := Vector3(55.0, 0.0, 54.5)
-const SHOP_HEIGHT := 2.6
 ## Жители из ValleyBuilder (BABA_NINA_POSITION / MASTER_IGNAT_POSITION).
 const NINA_POSITION := Vector3(-5.5, 0.0, 18.0)
 const NINA_HEIGHT := 2.0
@@ -247,7 +243,8 @@ func _resolve_target() -> Dictionary:
 	if step == Story.STEP_GROW_RYE:
 		return {"position": PLOT_POSITION, "height": PLOT_HEIGHT}
 	if step == Story.STEP_FIRST_SALE:
-		return {"position": SHOP_POSITION, "height": SHOP_HEIGHT}
+		# Первую партию из 6 бутылок классики покупает Степан.
+		return _stepan_target()
 	if step == Story.STEP_FIRST_MACHINE or step == Story.STEP_AUTOMATE:
 		# После награды: уроки Нины и Игната, затем верстак.
 		if not _flag(Story.FLAG_NINA_QUEST_DONE):

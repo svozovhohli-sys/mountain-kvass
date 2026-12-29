@@ -25,7 +25,6 @@ const PICKUP_COLOR := Color(0.55, 0.78, 1.0)
 const HOUSE_COLOR := Color(0.95, 0.55, 0.45)
 const SHED_COLOR := Color(0.75, 0.6, 0.4)
 const GARDEN_COLOR := Color(0.5, 0.8, 0.45)
-const SHOP_COLOR := Color(1.0, 0.82, 0.35)
 const BRIDGE_COLOR := Color(0.7, 0.7, 0.75)
 const MARKET_COLOR := Color(0.9, 0.5, 0.9)
 const FORAGE_COLOR := Color(0.4, 0.9, 0.6)
@@ -38,7 +37,6 @@ const POINTS := [
 	{"name": "Дом Степана", "pos": Vector3(24.0, 0.0, 12.0), "color": HOUSE_COLOR, "shape": "square"},
 	{"name": "Сарай", "pos": Vector3(11.0, 0.0, -12.0), "color": SHED_COLOR, "shape": "square"},
 	{"name": "Огород", "pos": Vector3(-7.0, 0.0, -2.4), "color": GARDEN_COLOR, "shape": "square"},
-	{"name": "Лавка", "pos": Vector3(55.0, 0.0, 54.5), "color": SHOP_COLOR, "shape": "diamond"},
 	{"name": "Мост", "pos": Vector3(0.0, 0.0, -20.0), "color": BRIDGE_COLOR, "shape": "bar"},
 	{"name": "Рынок", "pos": Vector3(-50.0, 0.0, -36.0), "color": MARKET_COLOR, "shape": "diamond"},
 ]
@@ -167,7 +165,7 @@ func _legend_text() -> String:
 		"[M] / Esc — закрыть карту",
 		"Стрелка жёлтая — вы (по взгляду)",
 		"Квадрат: дом, сарай, огород, пикап (синий)",
-		"Ромб: лавка, рынок   Полоска: мост",
+		"Ромб: рынок   Полоска: мост",
 		"Точки зелёные: лесные дары",
 	]
 	return "\n".join(lines)
