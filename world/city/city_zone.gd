@@ -18,6 +18,9 @@ const GROUND_MAX_Z := 99.0
 ## 11 м/с проходит это за 30 с (плюс ~2 с на разгон и торможение).
 const CITY_SALES_POINT := Vector3(150.0, 0.0, ROAD_Z)
 const CITY_SUPPLY_POINT := Vector3(480.0, 0.0, ROAD_Z)
+## Павильон стоит у обочины: центр за краем полосы (z 56..62) на её ширину.
+const STALL_SIZE := Vector3(4.0, 3.0, 3.0)
+const PAVILION_Z := ROAD_Z + ROAD_WIDTH + STALL_SIZE.z * 0.5
 
 
 func _ready() -> void:
@@ -28,6 +31,7 @@ func _ready() -> void:
 
 ## Две точки города: лавка города (продажа кваса) и магазин товаров
 ## (расходники). Между ними ~30 с на пикапе (см. CITY_SALES_POINT).
+## shortcut: город — два павильона у обочины, без домов и жителей; upgrade: полноценный город, когда появятся дома и NPC
 func _build_shops() -> void:
 	_add_shop(
 		make_shop("CitySalesShop", "shop_city_sales", "city_sales",
@@ -54,14 +58,15 @@ static func make_shop(node_name: String, station_id: String, mode: String,
 	shop.title = title
 	shop.mode = mode
 	shop.shop_point = point
-	shop.position = point
+	# Точка сдачи остаётся на дороге, а сам павильон — у обочины.
+	shop.position = Vector3(point.x, point.y, PAVILION_Z)
 	return shop
 
 
 ## Минимальный вид точки: коробка-павильон и вывеска над ней.
 func _add_shop(shop: Node3D, title: String, color: Color) -> void:
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(4.0, 3.0, 3.0)
+	mesh.size = STALL_SIZE
 	mesh.material = _mat(color)
 	var stall := MeshInstance3D.new()
 	stall.name = "Stall"

@@ -46,6 +46,9 @@ func get_alt_prompt(_player: Node) -> String:
 	if prompt.is_empty():
 		return ""
 	if not _truck_in_range(truck):
+		# Городские лавки не зовут [R], пока пикап с грузом не в радиусе приёма.
+		if mode.begins_with("city_"):
+			return ""
 		return "[R] Принять груз: подгоните пикап к лавке"
 	return prompt
 
@@ -65,11 +68,12 @@ func _truck() -> Node:
 	return get_tree().get_first_node_in_group(PickupTruckScript.TRUCK_GROUP)
 
 
-## Пикап у прилавка: плоская дистанция (высота не важна) не больше SHOP_RANGE.
+## Пикап у прилавка: плоская дистанция до точки сдачи shop_point не больше SHOP_RANGE.
+## У городской лавки узел стоит у обочины, а груз принимается на дороге.
 func _truck_in_range(truck: Node) -> bool:
 	var node := truck as Node3D
 	if node == null:
 		return false
 	var here := Vector2(node.global_position.x, node.global_position.z)
-	var shop := Vector2(global_position.x, global_position.z)
+	var shop := Vector2(shop_point.x, shop_point.z)
 	return here.distance_to(shop) <= SHOP_RANGE

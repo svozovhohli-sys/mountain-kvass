@@ -769,6 +769,23 @@ func _test_cycle() -> void:
 				"магазин товаров: свой station_id")
 			_check_eq(supply_shop.get("shop_point"), city_consts.get("CITY_SUPPLY_POINT"),
 				"магазин товаров: shop_point = CITY_SUPPLY_POINT")
+		# Павильоны у обочины: коробка Stall не пересекает полосу дороги z 56..62.
+		var road_z := float(city_consts.get("ROAD_Z", 59.0))
+		var road_half := float(city_consts.get("ROAD_WIDTH", 6.0)) * 0.5
+		var road_lo := road_z - road_half
+		var road_hi := road_z + road_half
+		for shop_node in [sales_shop, supply_shop]:
+			if shop_node == null:
+				continue
+			var stall := shop_node.get_node_or_null("Stall") as MeshInstance3D
+			var box := stall.mesh as BoxMesh if stall != null else null
+			_check(box != null, "%s: у павильона есть коробка Stall" % shop_node.name)
+			if box != null:
+				var box_min := stall.global_position.z - box.size.z * 0.5
+				var box_max := stall.global_position.z + box.size.z * 0.5
+				_check(box_max < road_lo or box_min > road_hi,
+					"%s: павильон вне полосы дороги z %.1f..%.1f (коробка z %.1f..%.1f)" % [
+						shop_node.name, road_lo, road_hi, box_min, box_max])
 
 	# --- Сухарорезка: ровная нарезка даёт лишний сухарь -------------------
 	_park_cart_at(oven)
