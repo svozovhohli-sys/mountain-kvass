@@ -34,6 +34,7 @@ func _init() -> void:
 	await _test_debt_and_endings()
 	_test_act1()
 	_test_city_gate()
+	_test_city_road_corridor()
 	_test_acts_2_to_5()
 	await _test_act1_intro()
 	await _test_valley_flow()
@@ -167,6 +168,18 @@ func _test_city_gate() -> void:
 	loaded_shape.free()
 	shape.free()
 	_world.reset_new_game()
+
+
+## Дорога к городу: рельеф в коридоре за восточным порталом срезан до полотна
+## (0.008), иначе холм прятал дорогу и пикап ехал бы по его старой высоте.
+func _test_city_road_corridor() -> void:
+	print("\n[Дорога к городу]")
+	var builder: Node = load("res://world/valley/valley_builder.gd").new()
+	for x in [75.0, 90.0, 105.0, 118.0]:
+		var h := float(builder.call("terrain_height", x, 59.0))
+		_check(absf(h - 0.008) <= 0.05,
+			"коридор дороги x=%.0f: h=%.3f ≈ 0.008" % [x, h])
+	builder.free()
 
 
 ## Акт I: письмо 10 000 ₽ приходит один раз; первый [E] у Нины даёт вводную.
