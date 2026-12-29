@@ -3,6 +3,8 @@ extends Node3D
 ## пределами сетки ландшафта долины (она кончается на x = ±120).
 ## Минимум вида: без домов и декора — это волна визуала.
 
+const ShopInteractableScript := preload("res://world/landmarks/shop_interactable.gd")
+
 const START_X := 120.0
 const END_X := 520.0
 ## Дорога долины уже лежит на x −85..85, поэтому городская продолжает её с 85.
@@ -21,6 +23,60 @@ const CITY_SUPPLY_POINT := Vector3(480.0, 0.0, ROAD_Z)
 func _ready() -> void:
 	_build_ground()
 	_build_road()
+	_build_shops()
+
+
+## Две точки города: лавка города (продажа кваса) и магазин товаров
+## (расходники). Между ними ~30 с на пикапе (см. CITY_SALES_POINT).
+func _build_shops() -> void:
+	_add_shop(
+		make_shop("CitySalesShop", "shop_city_sales", "city_sales",
+			"Лавка города", CITY_SALES_POINT),
+		"Лавка города",
+		Color(0.5, 0.36, 0.22)
+	)
+	_add_shop(
+		make_shop("CitySupplyShop", "shop_city_supply", "city_supply",
+			"Магазин товаров", CITY_SUPPLY_POINT),
+		"Магазин товаров",
+		Color(0.36, 0.42, 0.5)
+	)
+
+
+## Интерактив точки города: свой station_id (не как у лавки долины), режим
+## окна ShopUi, заголовок и точка прилавка. Статическая — тест зовёт без сцены.
+static func make_shop(node_name: String, station_id: String, mode: String,
+		title: String, point: Vector3) -> Node3D:
+	var shop := ShopInteractableScript.new()
+	shop.name = node_name
+	shop.station_id = station_id
+	shop.station_name = title
+	shop.title = title
+	shop.mode = mode
+	shop.shop_point = point
+	shop.position = point
+	return shop
+
+
+## Минимальный вид точки: коробка-павильон и вывеска над ней.
+func _add_shop(shop: Node3D, title: String, color: Color) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(4.0, 3.0, 3.0)
+	mesh.material = _mat(color)
+	var stall := MeshInstance3D.new()
+	stall.name = "Stall"
+	stall.mesh = mesh
+	stall.position = Vector3(0.0, 1.5, 0.0)
+	shop.add_child(stall)
+
+	var sign_label := Label3D.new()
+	sign_label.name = "Sign"
+	sign_label.text = title
+	sign_label.position = Vector3(0.0, 3.6, 0.0)
+	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign_label.pixel_size = 0.01
+	shop.add_child(sign_label)
+	add_child(shop)
 
 
 func _build_ground() -> void:

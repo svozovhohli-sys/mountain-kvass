@@ -703,6 +703,73 @@ func _test_cycle() -> void:
 		supply_ui.queue_free()
 		await process_frame
 
+	# --- Городские точки: лавка (city_sales) и магазин (city_supply) ------
+	# (а) city_sales: продажа кваса есть, обычных заказов нет вовсе.
+	var sales_ui = load("res://ui/shop_ui.gd").new()
+	sales_ui.name = "SalesShopUi"
+	sales_ui.mode = "city_sales"
+	sales_ui.title = "Лавка города"
+	sales_ui.shop_point = shop.global_position
+	_valley.get_node("MinigameLayer").add_child(sales_ui)
+	await process_frame
+	sales_ui.call("open", {})
+	await process_frame
+	var sales_texts: Array = []
+	for node in sales_ui.find_children("*", "Label", true, false):
+		sales_texts.append(String((node as Label).text))
+	_check(sales_texts.has("Продажа кваса"), "city_sales: продажа кваса на месте")
+	var order_texts := 0
+	for text in sales_texts:
+		if String(text).begins_with("Заказы"):
+			order_texts += 1
+	_check_eq(order_texts, 0, "city_sales: секции обычных заказов нет")
+	_check(sales_ui.get("_orders_box") == null and sales_ui.get("_contracts_flow") == null,
+		"city_sales: секция заказов не построена (не спрятана флагом)")
+	sales_ui.call("cancel")
+	sales_ui.queue_free()
+	await process_frame
+
+	# (б) city_supply: сетка SUPPLY_GOODS на месте.
+	var grid_ui = load("res://ui/shop_ui.gd").new()
+	grid_ui.name = "GridShopUi"
+	grid_ui.mode = "city_supply"
+	_valley.get_node("MinigameLayer").add_child(grid_ui)
+	await process_frame
+	grid_ui.call("open", {})
+	await process_frame
+	var supply_grid = grid_ui.get("_supply_grid")
+	var catalog: Dictionary = load("res://data/shop_catalog.gd").get_script_constant_map()
+	var supply_count := int((catalog["SUPPLY_GOODS"] as Array).size())
+	_check(supply_grid != null and supply_grid.get_child_count() == supply_count,
+		"city_supply: сетка SUPPLY_GOODS (%d карточек)" % supply_count)
+	grid_ui.call("cancel")
+	grid_ui.queue_free()
+	await process_frame
+
+	# (в) Зона города создаёт две точки с нужными mode, station_id и shop_point.
+	var city := _valley.get_node_or_null("City")
+	_check(city != null, "зона города создана вместе с долиной")
+	if city != null:
+		var city_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
+		var sales_shop := city.get_node_or_null("CitySalesShop")
+		var supply_shop := city.get_node_or_null("CitySupplyShop")
+		_check(sales_shop != null and supply_shop != null,
+			"в городе две точки: CitySalesShop и CitySupplyShop")
+		if sales_shop != null:
+			_check_eq(String(sales_shop.get("mode")), "city_sales",
+				"лавка города: mode city_sales")
+			_check_eq(String(sales_shop.get("station_id")), "shop_city_sales",
+				"лавка города: свой station_id")
+			_check_eq(sales_shop.get("shop_point"), city_consts.get("CITY_SALES_POINT"),
+				"лавка города: shop_point = CITY_SALES_POINT")
+		if supply_shop != null:
+			_check_eq(String(supply_shop.get("mode")), "city_supply",
+				"магазин товаров: mode city_supply")
+			_check_eq(String(supply_shop.get("station_id")), "shop_city_supply",
+				"магазин товаров: свой station_id")
+			_check_eq(supply_shop.get("shop_point"), city_consts.get("CITY_SUPPLY_POINT"),
+				"магазин товаров: shop_point = CITY_SUPPLY_POINT")
+
 	# --- Сухарорезка: ровная нарезка даёт лишний сухарь -------------------
 	_park_cart_at(oven)
 	_check(_stock_cart("rye_grain", 2), "2 меры зерна в кузове у печи")

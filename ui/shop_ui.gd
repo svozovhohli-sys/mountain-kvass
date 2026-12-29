@@ -161,7 +161,8 @@ var _supply_grid: GridContainer = null
 ## Настройки окна: задаются до добавления в дерево (город/долина).
 var shop_point: Vector3 = SHOP_POINT
 var title := "Лавка у дороги"
-## "valley" — лавка долины; "city_sales" — продажа кваса и заказы;
+## "valley" — лавка долины (продажа кваса и обычные заказы); "city_sales" —
+## только продажа кваса (экспортные заказы добавит волна лесопилки);
 ## "city_supply" — закупка расходников за наличные.
 var mode := "valley"
 var _haggle: MinigameBase = null
@@ -711,6 +712,9 @@ func _build_ui() -> void:
 		_sell_flow = _make_flow()
 		content.add_child(_sell_flow)
 
+	if mode == "valley":
+		# Обычные заказы — только в лавке долины: в городе их нет (экспортные
+		# заказы сдаются в лавке города, их добавит волна лесопилки).
 		_orders_box = _make_section_box(content)
 		_orders_title = _add_section(
 			_orders_box,
@@ -721,7 +725,6 @@ func _build_ui() -> void:
 		_contracts_flow = _make_flow()
 		_orders_box.add_child(_contracts_flow)
 
-	if mode == "valley":
 		_forest_box = _make_section_box(content)
 		_add_section(
 			_forest_box,
@@ -806,9 +809,9 @@ func _add_section(parent: Node, text: String, hint: String = "") -> Label:
 	return label
 
 
-## Заказы открываются после первой продажи (в городе — сразу).
+## Обычные заказы открываются после первой продажи (секция есть только в долине).
 func _orders_open() -> bool:
-	return mode == "city_sales" or bool(WorldState.quest_flags.get("first_sale_done", false))
+	return bool(WorldState.quest_flags.get("first_sale_done", false))
 
 
 ## Скупка лесных даров — после знакомства с Ниной (урок сбора у неё же).
