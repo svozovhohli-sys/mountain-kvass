@@ -487,8 +487,12 @@ func _begin() -> SurfaceTool:
 
 ## Гладкий эллипсоид одного цвета: базовый кирпич всех зверей.
 ## basis задаёт наклон/скручивание, radial/rings — плотность сетки.
+## Сетка ужата: зверь в 0.3–0.6 м с 2–3 м не показывает лишних колец, а без
+## них куры, зайцы и кот дешевеют почти втрое (glTF-стиль мягких нормалей цел).
 func _blob(tool: SurfaceTool, center: Vector3, radius: Vector3, color: Color,
 		basis: Basis = Basis.IDENTITY, radial: int = 14, rings: int = 7) -> void:
+	radial = maxi(6, int(round(float(radial) * 0.6)))
+	rings = maxi(3, int(round(float(rings) * 0.6)))
 	var arrays := _sphere_arrays(radial, rings)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -513,6 +517,7 @@ func _sphere_arrays(radial: int, rings: int) -> Array:
 ## Усечённый конус/остриё: base — центр нижнего торца, ось — +Y basis.
 func _cone(tool: SurfaceTool, base: Vector3, height: float, bot_r: float, top_r: float,
 		color: Color, basis: Basis = Basis.IDENTITY, radial: int = 10) -> void:
+	radial = maxi(5, int(round(float(radial) * 0.7)))
 	var cylinder := CylinderMesh.new()
 	cylinder.top_radius = top_r
 	cylinder.bottom_radius = bot_r
