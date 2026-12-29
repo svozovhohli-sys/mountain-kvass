@@ -18,46 +18,97 @@ static func build_baba_nina() -> Node3D:
 	var kerchief := Color(0.80, 0.42, 0.24)
 	var boot := Color(0.24, 0.16, 0.11)
 
-	for side in [-1.0, 1.0]:
-		_box(st, Vector3(side * 0.11, 0.06, 0.08), Vector3(0.13, 0.12, 0.25), boot)
+	# Сапоги: округлые носочки, подошва и голенище.
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.055, 0.075),
+			Vector3(0.062, 0.060, 0.135), 18, 10, boot)
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.135, 0.030),
+			Vector3(0.054, 0.095, 0.060), 16, 10, boot)
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.012, 0.075),
+			Vector3(0.068, 0.016, 0.145), 16, 8, boot.darkened(0.25))
 
-	_prism(st, Vector3(0, 0.08, 0), Vector3(0, 0.92, 0), Vector2(0.33, 0.29), Vector2(0.19, 0.15), 10, skirt)
-	# Фартук повторяет наклон юбки.
-	_hexa(st, [
-		Vector3(-0.17, 0.27, 0.28), Vector3(0.17, 0.27, 0.28), Vector3(0.17, 0.27, 0.30), Vector3(-0.17, 0.27, 0.30),
-		Vector3(-0.12, 0.93, 0.15), Vector3(0.12, 0.93, 0.15), Vector3(0.12, 0.93, 0.17), Vector3(-0.12, 0.93, 0.17),
-	], apron)
-	# Лиф кверху сужается (0.19 -> 0.17), чтобы плечи и грудь гарантированно
-	# уходили внутрь платка.
-	_prism(st, Vector3(0, 0.90, 0), Vector3(0, 1.30, 0), Vector2(0.19, 0.15), Vector2(0.17, 0.13), 8, blouse)
-	# Платок на плечах. Раньше это был один узкий конус (0.30 -> 0.09 на высоте
-	# 1.10..1.37): выше уровня груди его радиус падал до 0.144 против 0.21
-	# у лифа, и конус резал блузу на груди и плечах. Теперь платок облегает лиф
-	# снаружи (зазор 2-3 см по всему сечению) и выше верха лифа собирается
-	# в воротник вокруг шеи — поверхности нигде не пересекаются.
-	_prism(st, Vector3(0, 1.10, 0.005), Vector3(0, 1.31, 0.005), Vector2(0.215, 0.17), Vector2(0.19, 0.155), 8, shawl, true, false)
-	# Воротник: опорные кольца на стыке совпадают вершина к вершине, а торцов на
-	# стыке нет — копланарных дисков не появилось. Верхний торец (0.092/0.09)
-	# шире головы на этой высоте, поэтому шея и затылок закрыты, а подбородок
-	# выходит из воротника.
-	_prism(st, Vector3(0, 1.31, 0.005), Vector3(0, 1.35, 0.005), Vector2(0.19, 0.155), Vector2(0.092, 0.09), 8, shawl, false, true)
+	# Юбка: гладкое тело вращения, 32 сегмента, с оборкой внизу.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.335, 0.060), Vector2(0.352, 0.085), Vector2(0.330, 0.150),
+		Vector2(0.300, 0.300), Vector2(0.262, 0.500), Vector2(0.222, 0.700),
+		Vector2(0.198, 0.860), Vector2(0.186, 0.928),
+	], 32, skirt, 0.88, false, true)
 
-	for side in [-1.0, 1.0]:
-		_prism(st, Vector3(side * 0.23, 1.24, 0), Vector3(side * 0.29, 0.82, 0.07), Vector2(0.075, 0.075), Vector2(0.052, 0.052), 6, blouse)
-		_box(st, Vector3(side * 0.295, 0.78, 0.075), Vector3(0.07, 0.09, 0.07), SKIN)
+	# Лиф: гладкий, чуть сужается к плечам.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.190, 0.895), Vector2(0.198, 0.960), Vector2(0.196, 1.080),
+		Vector2(0.184, 1.200), Vector2(0.168, 1.300),
+	], 24, blouse, 0.82, false, true)
 
-	_ellipsoid(st, Vector3(0, 1.45, 0.005), Vector3(0.12, 0.135, 0.12), 8, 4, SKIN)
-	_ellipsoid(st, Vector3(0, 1.48, -0.035), Vector3(0.145, 0.14, 0.13), 8, 4, kerchief)
-	# Узел платка под подбородком: сидит на воротнике и выступает вперёд на
-	# ~2 см, но не задевает голову (низ головы на этой высоте ~0.06 по Z).
-	_box(st, Vector3(0, 1.30, 0.155), Vector3(0.10, 0.06, 0.06), kerchief)
-	# Хвост платка за спиной: свисает с затылка снаружи плечевой части, поэтому
-	# воротник и спинку не протыкает.
-	_box(st, Vector3(0, 1.34, -0.20), Vector3(0.14, 0.26, 0.035), kerchief, Basis(Vector3.RIGHT, 0.3))
-	for side in [-1.0, 1.0]:
-		_box(st, Vector3(side * 0.04, 1.47, 0.115), Vector3(0.022, 0.016, 0.014), EYE)
-	_box(st, Vector3(0, 1.43, 0.125), Vector3(0.028, 0.045, 0.035), SKIN.darkened(0.08))
+	# Фартук: изогнутая панель по юбке, карман и пояс-валик с бантом.
+	_apron_panel(st, 0.20, 0.895, 0.322, 0.284, 0.194, 0.171,
+		0.56, 10, 14, apron, 0.018)
+	_ellipsoid_smooth(st, Vector3(0.015, 0.585, 0.240),
+		Vector3(0.064, 0.072, 0.020), 14, 8, apron.darkened(0.06))
+	_torus_smooth(st, Vector3(0.0, 0.925, 0.0), 0.198, 0.174, 0.030, 28, 10, apron)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.075, 0.905, -0.188),
+			Vector3(0.070, 0.045, 0.026), 12, 8, apron, Basis(Vector3.UP, side * 0.35))
+	_ellipsoid_smooth(st, Vector3(0.0, 0.925, -0.180),
+		Vector3(0.032, 0.034, 0.030), 12, 8, apron.darkened(0.05))
 
+	# Платок-шаль на плечах: гладкая накидка, воротник-валик и бахрома.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.226, 1.035), Vector2(0.240, 1.110), Vector2(0.238, 1.200),
+		Vector2(0.216, 1.270), Vector2(0.155, 1.318), Vector2(0.118, 1.340),
+		Vector2(0.108, 1.358),
+	], 28, shawl, 0.82, false, false)
+	_torus_smooth(st, Vector3(0.0, 1.338, 0.004), 0.120, 0.104, 0.030, 24, 10, shawl)
+	for i in 14:
+		var a := TAU * float(i) / 14.0
+		_ellipsoid_smooth(st, Vector3(sin(a) * 0.228, 1.045, cos(a) * 0.228 * 0.82),
+			Vector3(0.017, 0.032, 0.017), 8, 6, shawl.darkened(0.08))
+
+	# Рукава-трубы с изгибом в локте, плечевые шарики, кисти с пальцем и манжеты.
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.222, 1.225, 0.005),
+			Vector3(0.075, 0.074, 0.070), 14, 9, blouse)
+		_tube_smooth(st, [
+			Vector3(side * 0.215, 1.235, 0.0),
+			Vector3(side * 0.255, 1.150, 0.012),
+			Vector3(side * 0.280, 1.020, 0.035),
+			Vector3(side * 0.292, 0.920, 0.055),
+			Vector3(side * 0.300, 0.850, 0.068),
+		], [0.078, 0.074, 0.066, 0.058, 0.052], 14, blouse)
+		_ellipsoid_smooth(st, Vector3(side * 0.305, 0.790, 0.074),
+			Vector3(0.052, 0.070, 0.048), 14, 9, SKIN)
+		_ellipsoid_smooth(st, Vector3(side * 0.262, 0.805, 0.085),
+			Vector3(0.024, 0.036, 0.024), 10, 7, SKIN)
+		_ellipsoid_smooth(st, Vector3(side * 0.300, 0.858, 0.068),
+			Vector3(0.056, 0.020, 0.052), 12, 6, blouse.darkened(0.10))
+
+	# Шея и голова со спокойным лицом.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.335, 0.008), Vector3(0.058, 0.075, 0.058), 16, 10, SKIN.darkened(0.05))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.452, 0.005), Vector3(0.124, 0.142, 0.124), 22, 14, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.435, 0.118), Vector3(0.021, 0.031, 0.026), 12, 8, SKIN.darkened(0.06))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.048, 1.474, 0.115),
+			Vector3(0.015, 0.012, 0.009), 12, 8, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.049, 1.501, 0.110),
+			Vector3(0.024, 0.006, 0.007), 10, 6, kerchief.darkened(0.55), Basis(Vector3.FORWARD, side * 0.12))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.396, 0.119),
+		Vector3(0.023, 0.006, 0.008), 10, 6, SKIN.darkened(0.32))
+
+	# Платок на голове: гладкий колпак, узел под подбородком и два хвоста сзади.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.492, -0.030),
+		Vector3(0.145, 0.143, 0.132), 22, 14, kerchief)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.302, 0.156),
+		Vector3(0.047, 0.040, 0.040), 14, 9, kerchief)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.040, 1.300, 0.150),
+			Vector3(0.040, 0.028, 0.024), 12, 8, kerchief.darkened(0.05),
+			Basis(Vector3.FORWARD, side * 0.25))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.230, -0.175),
+		Vector3(0.095, 0.150, 0.040), 14, 9, kerchief.darkened(0.05),
+		Basis(Vector3.RIGHT, 0.12))
+	_ellipsoid_smooth(st, Vector3(0.060, 1.170, -0.170),
+		Vector3(0.050, 0.100, 0.030), 12, 8, kerchief.darkened(0.08),
+		Basis(Vector3.RIGHT, 0.18))
 	return _finish(st, "BabaNina")
 
 
@@ -244,3 +295,192 @@ static func _ellipsoid(st: SurfaceTool, center: Vector3, radii: Vector3, segment
 				_tri(st, a, b, c, center, color)
 			if r < rings - 1:
 				_tri(st, a, c, d, center, color)
+
+
+# --- Гладкие поверхности (нормали по вершинам) ---------------------------------
+
+static func _smooth_tri(st: SurfaceTool, a: Vector3, na: Vector3, b: Vector3, nb: Vector3,
+		c: Vector3, nc: Vector3, color: Color) -> void:
+	var face := (b - a).cross(c - a)
+	if face.length_squared() < 1e-12:
+		return
+	if face.dot(na + nb + nc) > 0.0:
+		var tb := b
+		b = c
+		c = tb
+		var tn := nb
+		nb = nc
+		nc = tn
+	for v: Array in [[a, na], [b, nb], [c, nc]]:
+		st.set_color(color)
+		st.set_normal(v[1] as Vector3)
+		st.add_vertex(v[0] as Vector3)
+
+
+static func _lathe_smooth(st: SurfaceTool, origin: Vector3, profile: Array, segments: int,
+		color: Color, z_scale := 1.0, cap_bottom := false, cap_top := false) -> void:
+	for i in profile.size() - 1:
+		var p: Vector2 = profile[i]
+		var q: Vector2 = profile[i + 1]
+		var slope := Vector2(q.y - p.y, p.x - q.x).normalized()
+		for s in segments:
+			var a0 := TAU * float(s) / float(segments)
+			var a1 := TAU * float(s + 1) / float(segments)
+			var p0 := origin + Vector3(sin(a0) * p.x, p.y, cos(a0) * p.x * z_scale)
+			var p1 := origin + Vector3(sin(a1) * p.x, p.y, cos(a1) * p.x * z_scale)
+			var q0 := origin + Vector3(sin(a0) * q.x, q.y, cos(a0) * q.x * z_scale)
+			var q1 := origin + Vector3(sin(a1) * q.x, q.y, cos(a1) * q.x * z_scale)
+			var n_p0 := Vector3(sin(a0) * slope.x, slope.y, cos(a0) * slope.x / z_scale).normalized()
+			var n_p1 := Vector3(sin(a1) * slope.x, slope.y, cos(a1) * slope.x / z_scale).normalized()
+			var n_q0 := n_p0
+			var n_q1 := n_p1
+			_smooth_tri(st, p0, n_p0, p1, n_p1, q1, n_q1, color)
+			_smooth_tri(st, p0, n_p0, q1, n_q1, q0, n_q0, color)
+	if cap_bottom:
+		_lathe_cap(st, origin, profile[0], segments, color, z_scale, 1.0)
+	if cap_top:
+		_lathe_cap(st, origin, profile[profile.size() - 1], segments, color, z_scale, -1.0)
+
+
+static func _lathe_cap(st: SurfaceTool, origin: Vector3, edge: Vector2, segments: int,
+		color: Color, z_scale: float, inside_sign: float) -> void:
+	var mid := origin + Vector3(0.0, edge.y, 0.0)
+	var inside := mid + Vector3(0.0, 0.05 * inside_sign, 0.0)
+	for s in segments:
+		var a0 := TAU * float(s) / float(segments)
+		var a1 := TAU * float(s + 1) / float(segments)
+		var p0 := origin + Vector3(sin(a0) * edge.x, edge.y, cos(a0) * edge.x * z_scale)
+		var p1 := origin + Vector3(sin(a1) * edge.x, edge.y, cos(a1) * edge.x * z_scale)
+		_tri(st, mid, p0, p1, inside, color)
+
+
+static func _ellipsoid_smooth(st: SurfaceTool, center: Vector3, radii: Vector3,
+		segments: int, rings: int, color: Color, basis: Basis = Basis.IDENTITY) -> void:
+	for r in rings:
+		var lat0 := -PI * 0.5 + PI * float(r) / float(rings)
+		var lat1 := -PI * 0.5 + PI * float(r + 1) / float(rings)
+		for s in segments:
+			var lon0 := TAU * float(s) / float(segments)
+			var lon1 := TAU * float(s + 1) / float(segments)
+			var d00 := Vector3(cos(lat0) * cos(lon0), sin(lat0), cos(lat0) * sin(lon0))
+			var d01 := Vector3(cos(lat0) * cos(lon1), sin(lat0), cos(lat0) * sin(lon1))
+			var d10 := Vector3(cos(lat1) * cos(lon0), sin(lat1), cos(lat1) * sin(lon0))
+			var d11 := Vector3(cos(lat1) * cos(lon1), sin(lat1), cos(lat1) * sin(lon1))
+			var p00 := center + basis * (d00 * radii)
+			var p01 := center + basis * (d01 * radii)
+			var p10 := center + basis * (d10 * radii)
+			var p11 := center + basis * (d11 * radii)
+			var n00 := (basis * (d00 / radii)).normalized()
+			var n01 := (basis * (d01 / radii)).normalized()
+			var n10 := (basis * (d10 / radii)).normalized()
+			var n11 := (basis * (d11 / radii)).normalized()
+			if r > 0:
+				_smooth_tri(st, p00, n00, p01, n01, p11, n11, color)
+			if r < rings - 1:
+				_smooth_tri(st, p00, n00, p11, n11, p10, n10, color)
+
+
+static func _tube_smooth(st: SurfaceTool, points: Array, radii: Array, segments: int,
+		color: Color) -> void:
+	var ring_points: Array = []
+	var ring_normals: Array = []
+	for i in points.size():
+		var p: Vector3 = points[i]
+		var prev: Vector3 = points[maxi(i - 1, 0)]
+		var next: Vector3 = points[mini(i + 1, points.size() - 1)]
+		var tangent := (next - prev).normalized()
+		var basis := Basis(Quaternion(Vector3.UP, tangent))
+		var rp: Array[Vector3] = []
+		var rn: Array[Vector3] = []
+		for s in segments:
+			var a := TAU * float(s) / float(segments)
+			var radial := (basis * Vector3(cos(a), 0.0, sin(a))).normalized()
+			rp.append(p + radial * float(radii[i]))
+			rn.append(radial)
+		ring_points.append(rp)
+		ring_normals.append(rn)
+	for i in points.size() - 1:
+		var rp0: Array = ring_points[i]
+		var rn0: Array = ring_normals[i]
+		var rp1: Array = ring_points[i + 1]
+		var rn1: Array = ring_normals[i + 1]
+		for s in segments:
+			var t := (s + 1) % segments
+			_smooth_tri(st,
+				rp0[s] as Vector3, rn0[s] as Vector3,
+				rp0[t] as Vector3, rn0[t] as Vector3,
+				rp1[t] as Vector3, rn1[t] as Vector3, color)
+			_smooth_tri(st,
+				rp0[s] as Vector3, rn0[s] as Vector3,
+				rp1[t] as Vector3, rn1[t] as Vector3,
+				rp1[s] as Vector3, rn1[s] as Vector3, color)
+
+
+static func _torus_smooth(st: SurfaceTool, center: Vector3, rx: float, rz: float,
+		tube: float, major_seg: int, minor_seg: int, color: Color) -> void:
+	var ring_points: Array = []
+	var ring_normals: Array = []
+	for i in major_seg:
+		var a := TAU * float(i) / float(major_seg)
+		var dir := Vector3(sin(a) / rx, 0.0, cos(a) / rz).normalized()
+		var c := center + Vector3(sin(a) * rx, 0.0, cos(a) * rz)
+		var rp: Array[Vector3] = []
+		var rn: Array[Vector3] = []
+		for j in minor_seg:
+			var b := TAU * float(j) / float(minor_seg)
+			var normal := (dir * cos(b) + Vector3.UP * sin(b)).normalized()
+			rp.append(c + normal * tube)
+			rn.append(normal)
+		ring_points.append(rp)
+		ring_normals.append(rn)
+	for i in major_seg:
+		var i_next := (i + 1) % major_seg
+		var rp0: Array = ring_points[i]
+		var rn0: Array = ring_normals[i]
+		var rp1: Array = ring_points[i_next]
+		var rn1: Array = ring_normals[i_next]
+		for j in minor_seg:
+			var jt := (j + 1) % minor_seg
+			_smooth_tri(st,
+				rp0[j] as Vector3, rn0[j] as Vector3,
+				rp0[jt] as Vector3, rn0[jt] as Vector3,
+				rp1[jt] as Vector3, rn1[jt] as Vector3, color)
+			_smooth_tri(st,
+				rp0[j] as Vector3, rn0[j] as Vector3,
+				rp1[jt] as Vector3, rn1[jt] as Vector3,
+				rp1[j] as Vector3, rn1[j] as Vector3, color)
+
+
+static func _apron_panel(st: SurfaceTool, y0: float, y1: float,
+		rx0: float, rz0: float, rx1: float, rz1: float,
+		half_angle: float, rows: int, cols: int, color: Color, offset: float) -> void:
+	var grid_p: Array = []
+	var grid_n: Array = []
+	for r in rows + 1:
+		var t := float(r) / float(rows)
+		var y := lerpf(y0, y1, t)
+		var rx := lerpf(rx0, rx1, t) + offset
+		var rz := lerpf(rz0, rz1, t) + offset
+		var row_p: Array[Vector3] = []
+		var row_n: Array[Vector3] = []
+		for c in cols + 1:
+			var u := float(c) / float(cols)
+			var ang := lerpf(-half_angle, half_angle, u)
+			row_p.append(Vector3(sin(ang) * rx, y, cos(ang) * rz))
+			row_n.append(Vector3(sin(ang) / rx, 0.0, cos(ang) / rz).normalized())
+		grid_p.append(row_p)
+		grid_n.append(row_n)
+	for r in rows:
+		var rp0: Array = grid_p[r]
+		var rn0: Array = grid_n[r]
+		var rp1: Array = grid_p[r + 1]
+		var rn1: Array = grid_n[r + 1]
+		for c in cols:
+			_smooth_tri(st,
+				rp0[c] as Vector3, rn0[c] as Vector3,
+				rp0[c + 1] as Vector3, rn0[c + 1] as Vector3,
+				rp1[c + 1] as Vector3, rn1[c + 1] as Vector3, color)
+			_smooth_tri(st,
+				rp0[c] as Vector3, rn0[c] as Vector3,
+				rp1[c + 1] as Vector3, rn1[c + 1] as Vector3,
+				rp1[c] as Vector3, rn1[c] as Vector3, color)
