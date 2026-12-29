@@ -292,7 +292,7 @@ func _test_cycle() -> void:
 	_check(_take_prop("yeast"), "закваска взята в руки")
 	_check(_stow_hands_to_cart(), "закваска убрана в кузов к бочке")
 	_check_eq(_cart_count("yeast"), 1, "дрожжи ждут у бочки в кузове")
-	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 6 fermented_kvass (ящик)")
+	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 6 fermented_kvass (партия)")
 	_check_eq(_cart_count("fermented_kvass"), 6, "кваса 6 в кузове")
 	_check_eq(_cart_count("yeast"), 0, "дрожжи израсходованы из кузова")
 	_check_eq(_world_total("yeast"), 1, "вторая закваска осталась в мире")
@@ -646,7 +646,7 @@ func _test_cycle() -> void:
 	_check_eq(_truck_count("bottle_kvass_classic"), 3,
 		"штамп не тратит бутылки из кузова")
 
-	# --- Лавка: уксус, покупка, долг --------------------------------------
+	# --- Лавка: уксус и долг -----------------------------------------------
 	_check(_stock_truck("vinegar_kvass", 1), "уксусный квас доставлен в пикап")
 	_park_truck_at(shop)
 	shop.call("interact", _player)
@@ -657,20 +657,10 @@ func _test_cycle() -> void:
 		shop_ui.call("sell_vinegar")
 		_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽ из кузова")
 
-		_stand_at(shop.global_position)
-		var bottles_before := _world_total("empty_bottle")
-		money = int(_world.money)
-		shop_ui.call("buy_item", "empty_bottle", 15)
-		_check_eq(int(_world.money), money - 15, "пустая бутылка стоит 15 ₽")
-		_check_eq(_hand(), "empty_bottle", "купленная бутылка — физически в руках")
-		_check_eq(_world_total("empty_bottle"), bottles_before + 1, "бутылка появилась в мире")
-
 		var debt := int(_world.debt)
 		shop_ui.call("pay_debt", 100)
 		_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
 
-		if _hand() == "empty_bottle":
-			_carry.call("drop_carry")
 		shop_ui.call("cancel")
 		await process_frame
 

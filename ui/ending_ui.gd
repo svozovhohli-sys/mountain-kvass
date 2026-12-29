@@ -111,7 +111,6 @@ func _show_epilogue(data: Dictionary) -> void:
 	_add_button(String(data.get("continue_label", "Жить дальше (свободная игра)")), continue_freeplay)
 	_add_button("Начать новую историю", restart_story)
 	_add_hint("«Начать новую историю» сбросит хозяйство и вернёт День 1.")
-	_add_secondary("← Назад к выбору", _show_choice)
 
 
 ## Записать концовку и вернуться в долину, ничего не сбрасывая.
@@ -208,16 +207,6 @@ func _add_button(text: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(0, 42)
-	button.pressed.connect(action)
-	_content.add_child(button)
-
-
-func _add_secondary(text: String, action: Callable) -> void:
-	var button := Button.new()
-	button.text = text
-	button.flat = true
-	button.custom_minimum_size = Vector2(0, 32)
-	button.add_theme_color_override("font_color", Color(0.78, 0.82, 0.9))
 	button.pressed.connect(action)
 	_content.add_child(button)
 

@@ -54,9 +54,6 @@ var _throw_charge := 0.0
 ## На каком расстоянии от центра машины [F] сажает за руль.
 const VEHICLE_ENTER_RANGE := 3.8
 const VEHICLE_GROUP := "pickup_truck"
-## id ручного ящика (data/items/kvass_crate.tres): в руках он блокирует посадку,
-## но ставится/грузится отдельными действиями, а не «сбросом ноши».
-const CARRY_CRATE_ID := "kvass_crate"
 ## Собранная деревянная тачка (data/machines/handcart.tres): пока она есть в
 ## WorldState.machines_built, тяжёлую ношу везёт она — штрафа скорости нет.
 const HANDCART_MACHINE_ID := "handcart"
@@ -90,7 +87,7 @@ const FOV_LERP := 5.0
 ## Наклон: амплитуда по осям и жёсткий потолок итогового rotation.z — ±2°.
 ## Камера не должна «заваливаться»: это деликатный вес тела, а не крен.
 ## Половину потолка занимает игрок (стрейф + поворот мыши), половину — ноша
-## (CarryComponent), поэтому даже с ящиком сумма не выходит за ±0.035 рад.
+## (CarryComponent), поэтому даже с тяжёлой ношей сумма не выходит за ±0.035 рад.
 const ROLL_LIMIT_RAD := 0.035
 const PLAYER_ROLL_LIMIT_RAD := ROLL_LIMIT_RAD * 0.5
 const STRAFE_ROLL_DEG := 0.9
@@ -190,7 +187,7 @@ func _target_speed() -> float:
 
 
 ## Есть ли у игрока собранная деревянная тачка. Пока она есть, тяжёлые предметы
-## (включая ящик с бутылками) не замедляют ходьбу и не запрещают бег.
+## (ведра, мешки) не замедляют ходьбу и не запрещают бег.
 func has_handcart() -> bool:
 	return WorldState.machines_built.has(HANDCART_MACHINE_ID)
 
@@ -326,13 +323,10 @@ func _try_enter_vehicle() -> bool:
 	return bool(target.call("try_enter", self))
 
 
-## Короткая подсказка вместо посадки: ящик сначала ставят или грузят в кузов,
-## любой другой предмет — просто убирают из рук. Предмет при этом не ломается.
+## Короткая подсказка вместо посадки: любой предмет сначала убирают из рук
+## (сброс [F]). Предмет при этом не ломается.
 func _notify_hands_block_vehicle() -> void:
-	if String(carry.carried_item_id) == CARRY_CRATE_ID:
-		EventBus.notification.emit("Сначала поставьте ящик [F] или загрузите [E]")
-	else:
-		EventBus.notification.emit("Сначала уберите предмет [F]")
+	EventBus.notification.emit("Сначала уберите предмет [F]")
 
 
 ## Кого сажать: сначала цель под прицелом, иначе ближайшая машина в радиусе.

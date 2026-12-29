@@ -17,8 +17,8 @@ extends InteractableBase
 ## нет вовсе: не видно, коллайдеры выключены, подсказок нет (_sync_availability).
 ##
 ## Грузятся только «товарные» предметы: бутылки кваса/уксуса и лесные дары
-## (теги bottle / sale / forage). Плюс ящик кваса — физическое тело в руках.
-## Вместимость кузова — MAX_ITEMS; на борту Label3D-счётчик «КУЗОВ n/24».
+## (теги bottle / sale / forage). Вместимость кузова — MAX_ITEMS; на борту
+## Label3D-счётчик «КУЗОВ n/24».
 ##
 ## Оптовая доставка: если в кузове ≥ WHOLESALE_MIN_BOTTLES бутылок кваса, лавка
 ## платит +WHOLESALE_BONUS ко всей сумме рейса. Рейс занимает TRIP_MINUTES
@@ -56,10 +56,6 @@ const MARKET_RANGE := 6.0
 const REMOTE_MARKET_GROUP := "remote_market"
 ## Накопленная выручка рынка: в quest_flags, значит, сохраняется вместе с флагами.
 const MARKET_REVENUE_FLAG := "market_revenue"
-
-## id для ручного ящика (тяжёлый контейнер из CarryCrate). Из рук его не берём:
-## объект мира вернулся бы на землю и получил бы «двойника» в кузове.
-const CRATE_ID := "kvass_crate"
 
 const BODY := Color(0.33, 0.43, 0.51)
 const BODY_LIGHT := Color(0.43, 0.53, 0.60)
@@ -317,11 +313,7 @@ func can_enter(player: Node) -> bool:
 	if not has_keys():
 		EventBus.notification.emit(UNLOCK_HINT)
 		return false
-	# В руках любой предмет мешает сесть: ящик теряется при посадке, остальное
-	# тоже некуда деть за рулём.
-	if _crate_in_hands(player) != null:
-		EventBus.notification.emit("Сначала поставьте ящик [F] или загрузите [E]")
-		return false
+	# В руках любой предмет мешает сесть: его некуда деть за рулём.
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
 		EventBus.notification.emit("Сначала уберите предмет [F]")
@@ -692,10 +684,6 @@ func load_from_player(player: Node) -> bool:
 		EventBus.notification.emit("Кузов полон (%d/%d)" % [items.size(), MAX_ITEMS])
 		return false
 
-	var crate := _crate_in_hands(player)
-	if crate != null:
-		return _load_crate(crate) > 0
-
 	var carry := _carry_of(player)
 	if carry != null and bool(carry.call("is_carrying")):
 		var held := String(carry.get("carried_item_id"))
@@ -731,10 +719,6 @@ func load_from_player(player: Node) -> bool:
 func load_all_from_player(player: Node) -> int:
 	var moved := 0
 
-	var crate := _crate_in_hands(player)
-	if crate != null:
-		return _load_crate(crate)
-
 	var carry := _carry_of(player)
 	var target_id := ""
 	if carry != null and bool(carry.call("is_carrying")):
@@ -768,46 +752,9 @@ func load_all_from_player(player: Node) -> int:
 	return moved
 
 
-## Любой предмет из рук можно положить в кузов (кроме самого ящика — его
-## обрабатывает _load_crate).
+## Любой предмет из рук можно положить в кузов.
 func _is_hand_loadable(item_id: String) -> bool:
-	return not item_id.is_empty() and Ids.is_valid_id(item_id) and item_id != CRATE_ID
-
-
-## Ящик с квасом, который игрок держит в руках (или null).
-func _crate_in_hands(player: Node) -> CarryCrate:
-	var carry := _carry_of(player)
-	if carry == null or not bool(carry.call("is_carrying")):
-		return null
-	if String(carry.get("carried_item_id")) != CRATE_ID:
-		return null
-	for node in get_tree().get_nodes_in_group(CarryCrate.CRATE_GROUP):
-		var crate := node as CarryCrate
-		if crate != null and crate.carried and crate.get("_carrier") == player:
-			return crate
-	return null
-
-
-## Переносит содержимое ящика в кузов, пока влезает. Ящик остаётся в руках.
-## Возвращает число перенесённых единиц.
-func _load_crate(crate: CarryCrate) -> int:
-	if crate.items.is_empty():
-		EventBus.notification.emit("Ящик пуст")
-		return 0
-	var moved := 0
-	while not is_full() and not crate.items.is_empty():
-		var item_id := crate.take_item()
-		items.append(item_id)
-		moved += 1
-	_refresh_cargo()
-	if moved > 0:
-		_sound_call("play_cargo", [CARGO_SOUND_POS])
-		EventBus.notification.emit("Из ящика в кузов: ×%d (всего %d/%d)" % [
-			moved, items.size(), MAX_ITEMS,
-		])
-	if not crate.items.is_empty():
-		EventBus.notification.emit("Кузов полон — в ящике осталось %d" % crate.items.size())
-	return moved
+	return not item_id.is_empty() and Ids.is_valid_id(item_id)
 
 
 ## Выгрузить кузов физически рядом с машиной: руки игрока → ближайшая тачка →
@@ -1021,15 +968,13 @@ func get_prompt(player: Node) -> String:
 		held = String(carry.get("carried_item_id"))
 	var can_load := false
 	if not held.is_empty():
-		can_load = is_loadable(held) and held != CRATE_ID
+		can_load = is_loadable(held)
 	if not can_load:
 		can_load = not _pick_inventory_item().is_empty()
 	var load := "[E] Погрузить груз (%s)" % count if can_load else "[E] Груз (%s)" % count
 	# С ношей в руках «[F] Сесть» — обманка: can_enter всё равно откажет. Вместо неё
 	# коротко говорим, что сделать с предметом (те же слова, что и в уведомлении).
 	if not held.is_empty():
-		if held == CRATE_ID:
-			return "%s · Сначала поставьте ящик [F] или загрузите [E]" % load
 		return "%s · Сначала уберите предмет [F]" % load
 	var seat := "[F] Сесть" if has_keys() else UNLOCK_HINT
 	return "%s · %s" % [load, seat]
@@ -1106,12 +1051,10 @@ func _release_packing() -> void:
 # ---------------------------------------------------------------------------
 
 ## Что вообще можно положить в кузов: бутылки (тег bottle), товар на продажу
-## (sale), лесные дары (forage) и ящик кваса — физическое тело из рук.
+## (sale) и лесные дары (forage).
 func is_loadable(item_id: String) -> bool:
 	if item_id.is_empty() or not Ids.is_valid_id(item_id):
 		return false
-	if item_id == CRATE_ID:
-		return true
 	var item: ItemData = Registry.get_item(item_id)
 	if item == null:
 		return false
@@ -1128,8 +1071,6 @@ func _load_priority(item_id: String) -> int:
 		return 35
 	if item_id == "empty_bottle":
 		return 20
-	if item_id == CRATE_ID:
-		return 10
 	return 1
 
 

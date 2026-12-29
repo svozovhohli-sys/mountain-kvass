@@ -11,23 +11,22 @@ const TMP_SUFFIX := ".tmp"
 ## Миграции: version -> Callable(data: Dictionary) -> Dictionary (обязан поднять version).
 const MIGRATIONS: Dictionary = {}
 
-## Физический мир (пропы, руки, кузова) живёт в сцене, а не в WorldState,
+## Физический мир сцены (пропы, руки, кузова) живёт в сцене, а не в WorldState,
 ## поэтому SaveManager добавляет его отдельной секцией поверх чистого сейва
 ## состояния: {"props": [...], "handcart": {...}, "truck": {...},
-## "crates": [...], "carried": {...}}. Старые сейвы секции не имеют — тогда
+## "carried": {...}}. Старые сейвы секции не имеют — тогда
 ## текущее содержимое мира не трогаем (обратная совместимость).
 const PHYS_WORLD_KEY := "phys_world"
 
 ## Группы, по которым ищем физическое содержимое мира.
 const PROP_GROUP := "phys_prop"
-const CRATE_GROUP := "carry_crate"
+## Группа вырезанного переносного ящика: такие пропы из старого сейва пропускаем.
+const LEGACY_CRATE_GROUP := "carry" + "_crate"
 const HANDCART_GROUP := "handcart"
 const TRUCK_GROUP := "pickup_truck"
 const PLAYER_GROUP := "player"
 ## Группы, которые узел ставит сам в _ready() — в сейв их не пишем.
 const AUTO_GROUPS: Array[String] = ["phys_prop", "interactable"]
-## Слой мира: коллайдеры пропов, ящика и террейна (см. PhysProp.PHYS_LAYER).
-const PHYS_LAYER := 1
 
 ## Физический предмет мира. Скрипт грузим лениво, а не через preload: autoload
 ## SaveManager компилируется раньше class_name-кэша (headless --script), а сам
@@ -63,7 +62,7 @@ func save_slot(slot: int = 1) -> bool:
 	data["version"] = CURRENT_VERSION
 	data["saved_at"] = Time.get_datetime_string_from_system(true)
 	data["slot"] = slot
-	# Физический мир сцены: пропы, содержимое тачки/пикапа/ящика и предмет в
+	# Физический мир сцены: пропы, содержимое тачки/пикапа и предмет в
 	# руках. Секцию не пишем, если сцены игры сейчас нет вовсе (headless-тесты
 	# состояния), — тогда загрузка старый мир не тронет.
 	var phys_world := _capture_phys_world()
@@ -171,9 +170,6 @@ func _capture_phys_world() -> Dictionary:
 	for node in tree.get_nodes_in_group(PROP_GROUP):
 		if not (node is Node3D) or node.is_queued_for_deletion():
 			continue
-		# Ящик — отдельное тело со своим содержимым (секция "crates").
-		if node.is_in_group(CRATE_GROUP):
-			continue
 		var raw_id: Variant = node.get("item_id")
 		if not (raw_id is String) or String(raw_id).is_empty():
 			continue
@@ -185,16 +181,7 @@ func _capture_phys_world() -> Dictionary:
 			"groups": _saved_groups(node),
 		})
 
-	var crates: Array = []
-	for node in tree.get_nodes_in_group(CRATE_GROUP):
-		if not (node is Node3D) or node.is_queued_for_deletion():
-			continue
-		crates.append({
-			"items": _string_array(node.get("items")),
-			"pos": _vec3_to_array((node as Node3D).global_position),
-		})
-
-	var section := {"props": props, "crates": crates}
+	var section := {"props": props}
 
 	var cart := tree.get_first_node_in_group(HANDCART_GROUP)
 	if cart is Node3D:
@@ -212,25 +199,21 @@ func _capture_phys_world() -> Dictionary:
 			"rot": _vec3_to_array((truck as Node3D).global_rotation),
 		}
 
-	# Предмет в руках. Переносной ящик (world_object) сюда не попадает: он уже
-	# сохранён в "crates" своим телом, а в руках — лишь его item_id.
+	# Предмет в руках.
 	var carry := _find_carry(tree)
 	if carry != null and bool(carry.call("is_carrying")):
 		var held := String(carry.get("carried_item_id"))
-		var meta: Variant = carry.get("carried_meta")
-		var is_world_object := meta is Dictionary \
-				and bool((meta as Dictionary).get("world_object", false))
-		if not held.is_empty() and not is_world_object:
+		if not held.is_empty() and Registry.get_item(held) != null:
 			section["carried"] = {"item_id": held}
 
-	if props.is_empty() and crates.is_empty() and not section.has("handcart") \
+	if props.is_empty() and not section.has("handcart") \
 			and not section.has("truck") and not section.has("carried"):
 		return {}
 	return section
 
 
 ## Применить снимок к текущему миру: старые пропы убираем, сохранённые спавним,
-## кузова/ящик/руки приводим к сейву.
+## кузова/руки приводим к сейву.
 func _apply_phys_world(section: Dictionary) -> void:
 	var tree := get_tree()
 	if tree == null:
@@ -246,9 +229,7 @@ func _apply_phys_world(section: Dictionary) -> void:
 	if section.get("truck") is Dictionary:
 		_apply_container(tree.get_first_node_in_group(TRUCK_GROUP), section["truck"])
 
-	_apply_crates(tree, section.get("crates", []))
-
-	# Руки: предмет из сейва (или пусто). Переносной ящик уже возвращён в "crates".
+	# Руки: предмет из сейва (или пусто).
 	var carry := _find_carry(tree)
 	if carry != null:
 		var held := ""
@@ -257,10 +238,10 @@ func _apply_phys_world(section: Dictionary) -> void:
 		_set_carried(carry, held)
 
 
-## Убрать старые PhysProp мира. Ящик (CarryCrate) не трогаем — он живёт в "crates".
+## Убрать старые PhysProp мира.
 func _clear_phys_props(tree: SceneTree) -> void:
 	for node in tree.get_nodes_in_group(PROP_GROUP):
-		if node.is_queued_for_deletion() or node.is_in_group(CRATE_GROUP):
+		if node.is_queued_for_deletion():
 			continue
 		node.queue_free()
 
@@ -282,7 +263,11 @@ func _spawn_saved_props(tree: SceneTree, entries: Array) -> void:
 		if not (entry is Dictionary):
 			continue
 		var item_id := String((entry as Dictionary).get("item_id", ""))
-		if item_id.is_empty():
+		if item_id.is_empty() or Registry.get_item(item_id) == null:
+			# Вырезанный предмет из старого сейва (например, kvass_crate) — пропускаем.
+			continue
+		var groups: Variant = entry.get("groups", [])
+		if groups is Array and (groups as Array).has(LEGACY_CRATE_GROUP):
 			continue
 		var prop := prop_script.new() as Node3D
 		if prop == null:
@@ -293,11 +278,10 @@ func _spawn_saved_props(tree: SceneTree, entries: Array) -> void:
 		parent.add_child(prop)
 		prop.global_position = _array_to_vec3(entry.get("pos", null), prop.global_position)
 		prop.global_rotation = _array_to_vec3(entry.get("rot", null), prop.global_rotation)
-		var groups: Variant = entry.get("groups", [])
 		if groups is Array:
 			for group in groups:
 				var group_name := String(group)
-				if not group_name.is_empty():
+				if not group_name.is_empty() and group_name != LEGACY_CRATE_GROUP:
 					prop.add_to_group(group_name)
 
 
@@ -316,47 +300,16 @@ func _apply_container(node: Node, data: Dictionary) -> void:
 		node.call("_refresh_cargo")
 
 
-## Восстановить содержимое и место переносных ящиков. Ящик, который держали в
-## руках, снова ставится на землю: в сейве он хранится своим телом, не в руках.
-func _apply_crates(tree: SceneTree, raw: Variant) -> void:
-	if not (raw is Array):
-		return
-	var nodes: Array = []
-	for node in tree.get_nodes_in_group(CRATE_GROUP):
-		if node is Node3D and not node.is_queued_for_deletion():
-			nodes.append(node)
-	var entries: Array = raw
-	for index in mini(nodes.size(), entries.size()):
-		if not (entries[index] is Dictionary):
-			continue
-		_apply_crate(nodes[index], entries[index])
-
-
-func _apply_crate(crate: Node, data: Dictionary) -> void:
-	_assign_items(crate, data.get("items", []))
-	if bool(crate.get("carried")):
-		crate.set("carried", false)
-		crate.set("_carrier", null)
-		if crate is VisualInstance3D:
-			(crate as VisualInstance3D).visible = true
-		if crate is CollisionObject3D:
-			(crate as CollisionObject3D).collision_layer = PHYS_LAYER
-			(crate as CollisionObject3D).collision_mask = PHYS_LAYER
-		if crate is RigidBody3D:
-			(crate as RigidBody3D).freeze = false
-	if crate is Node3D and data.has("pos"):
-		var body := crate as Node3D
-		body.global_position = _array_to_vec3(data["pos"], body.global_position)
-	if crate.has_method("_refresh_contents"):
-		crate.call("_refresh_contents")
-
-
 ## Привести руки к сейву: текущий предмет убираем без побочных эффектов (не
-## выбрасываем в мир), затем берём сохранённый.
+## выбрасываем в мир), затем берём сохранённый. id, которого больше нет в
+## Registry (вырезанный предмет из старого сейва), просто не берём — иначе в
+## руках остался бы «фантом».
 func _set_carried(carry: Node, item_id: String) -> void:
 	if carry.has_method("consume_carried"):
 		carry.call("consume_carried")
 	if item_id.is_empty():
+		return
+	if Registry.get_item(item_id) == null:
 		return
 	if carry.has_method("pick_up"):
 		carry.call("pick_up", item_id)

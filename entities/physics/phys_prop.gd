@@ -2,7 +2,7 @@ class_name PhysProp
 extends RigidBody3D
 ## Физический предмет мира: бутылка кваса или крафт-материал.
 ##
-## Зачем RigidBody3D: ящик и бутылки должны реально лежать на земле и падать в
+## Зачем RigidBody3D: бутылки и материалы должны реально лежать на земле и падать в
 ## него, а не висеть мешами. Их единицы (стартовые пропы + то, что игрок
 ## оставил), поэтому даже на HD 8670M это не «слайд-шоу» (ср. DEVLOG #001:
 ## проблема была в десятках тел, а не в физике как таковой).
@@ -50,6 +50,8 @@ const BUCKET_HOOP := Color(0.30, 0.28, 0.25)
 const BUCKET_HANDLE := Color(0.44, 0.42, 0.38)
 const WATER_FILL := Color(0.34, 0.52, 0.64)
 const WORT_FILL := Color(0.76, 0.53, 0.21)
+const KVASS_FILL := Color(0.46, 0.21, 0.04)
+const KVASS_OKROSHKA_FILL := Color(0.62, 0.36, 0.08)
 
 const SACK_SEEDS := Color(0.56, 0.58, 0.34)
 const SACK_SEEDS_TIE := Color(0.36, 0.38, 0.20)
@@ -251,7 +253,7 @@ func _carry_of(player: Node) -> Node:
 
 
 # ---------------------------------------------------------------------------
-# Модели по item_id (статические: их же использует CarryCrate для содержимого)
+# Модели по item_id (статические)
 # ---------------------------------------------------------------------------
 
 ## label_id — этикетка бутылки; пусто — активная из WorldState.
@@ -259,8 +261,9 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 	var root := Node3D.new()
 	if BOTTLE_IDS.has(p_item_id):
 		_bottle(root, p_item_id, label_id)
-	elif p_item_id == "water_bucket" or p_item_id == "wort_bucket":
-		_bucket(root, p_item_id == "wort_bucket")
+	elif p_item_id == "water_bucket" or p_item_id == "wort_bucket" \
+			or p_item_id == "fermented_kvass" or p_item_id == "fermented_kvass_okroshka":
+		_bucket(root, p_item_id)
 	elif SACK_IDS.has(p_item_id):
 		_sack(root, p_item_id)
 	elif p_item_id == "yeast":
@@ -298,7 +301,7 @@ static func build_shape(p_item_id: String) -> Shape3D:
 	match p_item_id:
 		"rope":
 			box.size = Vector3(0.26, 0.16, 0.26)
-		"water_bucket", "wort_bucket":
+		"water_bucket", "wort_bucket", "fermented_kvass", "fermented_kvass_okroshka":
 			box.size = Vector3(0.27, 0.24, 0.27)
 		"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer":
 			box.size = Vector3(0.24, 0.27, 0.22)
@@ -358,7 +361,7 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 		var empty_glass := _glass_material(EMPTY_GLASS)
 		for part: MeshInstance3D in [body, shoulder, neck]:
 			part.material_override = empty_glass
-	# Масштабируем детали, а не root: CarryCrate задаёт root.scale сам.
+	# Масштабируем детали, а не root: root.scale может задавать внешний узел.
 	for child in root.get_children():
 		var part := child as Node3D
 		part.position *= BOTTLE_SCALE
@@ -436,8 +439,14 @@ static func _scrap(root: Node3D) -> void:
 ## плоскость жидкости и мигала (z-fighting, ср. HeldItemModels._bucket). Стенка
 ## двусторонняя, чтобы изнутри кадка не выглядела дырявой.
 ## Низ модели на y = -0.11 — ровно на коллайдере (0.22 высоты).
-static func _bucket(root: Node3D, is_wort: bool) -> void:
-	var fill := WORT_FILL if is_wort else WATER_FILL
+static func _bucket(root: Node3D, p_item_id: String) -> void:
+	var fill := WATER_FILL
+	if p_item_id == "wort_bucket":
+		fill = WORT_FILL
+	elif p_item_id == "fermented_kvass":
+		fill = KVASS_FILL
+	elif p_item_id == "fermented_kvass_okroshka":
+		fill = KVASS_OKROSHKA_FILL
 	var r_bottom := 0.098
 	var r_top := 0.125
 	var height := 0.22

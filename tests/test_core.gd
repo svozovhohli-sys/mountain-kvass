@@ -10,8 +10,9 @@ extends SceneTree
 
 const EXPECTED_COUNTS := {
 	# +2 предмета (bottle_kvass_berry/herbal) и +2 рецепта настоев (Фаза 2.3).
-	# +1 предмет fertilizer (удобрение с маркетплейса, Снимок 27).
-	"items": 26,
+	# +1 предмет fertilizer (стартовый запас удобрения, Снимок 27).
+	# −1 предмет kvass_crate (переносной ящик вырезан из игры).
+	"items": 25,
 	"recipes": 7,
 	"blueprints": 5,
 	"machines": 5,
@@ -94,7 +95,7 @@ func _test_registry() -> void:
 	for item_id in [
 		"rye_seeds", "rye_grain", "rye_flour", "rye_rusks", "water_bucket",
 		"wort_bucket", "fermented_kvass", "vinegar_kvass", "empty_bottle",
-		"bottle_kvass_classic", "kvass_crate", "firewood", "birch_wood",
+		"bottle_kvass_classic", "firewood", "birch_wood",
 		"pine_wood", "scrap_metal", "cloth", "rope", "yeast",
 		"fermented_kvass_okroshka", "bottle_kvass_okroshka",
 	]:
@@ -104,8 +105,8 @@ func _test_registry() -> void:
 	_check(water != null and water.tags.has("heavy"), "water_bucket имеет tag heavy")
 	var wort: Variant = _registry.get_item("wort_bucket")
 	_check(wort != null and wort.tags.has("heavy"), "wort_bucket имеет tag heavy")
-	var crate: Variant = _registry.get_item("kvass_crate")
-	_check(crate != null and crate.tags.has("heavy"), "kvass_crate имеет tag heavy")
+	_check(_registry.get_item("kvass_crate") == null,
+		"kvass_crate больше нет (переносной ящик вырезан)")
 	var bottle: Variant = _registry.get_item("bottle_kvass_classic")
 	_check(bottle != null and bool(bottle.label_slot), "bottle_kvass_classic.label_slot == true")
 

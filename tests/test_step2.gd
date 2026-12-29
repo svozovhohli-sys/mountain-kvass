@@ -314,12 +314,14 @@ func _test_take_from_inventory(valley: Node) -> void:
 	for prop in dropped_bucket:
 		prop.queue_free()
 
-	# Ящик в руках (world_object) не меняем обменом: отказ, предмет не теряется.
-	carry.call("pick_up", "kvass_crate", {"world_object": true})
-	_check(String(carry.call("take_from_inventory", "rye_grain")) == "hands_locked",
-		"ящик в руках блокирует обмен (hands_locked)")
-	_check(String(carry.get("carried_item_id")) == "kvass_crate", "ящик остался в руках")
-	_check(_world.get_item_count("rye_grain") == 2, "ящик: инвентарь не потерял rye_grain")
+	# Отказ при взятии не должен терять предмет в руках или инвентарь:
+	# ведра нет в инвентаре -> no_item, ноша в руках остаётся, зерно не тронуто.
+	carry.call("pick_up", "rye_grain")
+	_check(String(carry.call("take_from_inventory", "water_bucket")) == "no_item",
+		"нет в инвентаре -> отказ (no_item)")
+	_check(String(carry.get("carried_item_id")) == "rye_grain",
+		"предмет остался в руках после отказа")
+	_check(_world.get_item_count("rye_grain") == 2, "инвентарь не потерял rye_grain")
 
 	# Возврат состояния: руки пусты, инвентарь как был.
 	carry.call("consume_carried")

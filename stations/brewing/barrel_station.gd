@@ -181,7 +181,7 @@ func ferment(quality: String) -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"ferment": mode, "sort": sort, "additive": additive}},
 	})
-	# Ящик кваса — физически: в руки, в тачку или штабелем у бочки.
+	# Готовая партия идёт в мир: в руки, в тачку или кучей у бочки.
 	give_output(item, OUTPUT_QTY)
 	var additive_note := " · %s добавка" % ADDITIVE_NAMES[additive] if additive != "" else ""
 	EventBus.notification.emit(

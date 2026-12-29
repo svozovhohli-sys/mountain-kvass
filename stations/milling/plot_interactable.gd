@@ -35,7 +35,8 @@ const HARVEST_ITEM := "rye_grain"
 const HARVEST_QTY := 3
 const SEED_ITEM := "rye_seeds"
 const WATER_ITEM := "water_bucket"
-## Удобрение с маркетплейса: 1 шт. на грядку, сразу +50% роста.
+## Удобрение: 1 шт. на грядку, сразу +50% роста. Стартовый запас — в наборе
+## Степана (StepanNpc.STARTER_ITEMS).
 const FERTILIZER_ITEM := "fertilizer"
 const FERTILIZER_BOOST := 0.5
 
@@ -125,8 +126,7 @@ func get_prompt(_player: Node) -> String:
 			return "[E] Прополоть и полить рожь"
 		return "Рожь хочет пить — нужно ведро воды"
 	# Рожь зреет по времени: пока ждём, у игрока есть другие дела во дворе.
-	return "Рожь растёт: %d%% — пока можно набрать воды, заготовить дрова или осмотреть двор" \
-		% int(round(float(plot.get("growth", 0.0)) * 100.0))
+	return "Рожь растёт: %d%%" % int(round(float(plot.get("growth", 0.0)) * 100.0))
 
 
 ## [R] на растущей грядке: удобрение из инвентаря ускоряет рост.

@@ -31,8 +31,6 @@ const HANDCART_GROUP := "handcart_prop"
 const CART_GROUP := "handcart"
 ## id станка в WorldState.machines_built (data/machines/handcart.tres).
 const HANDCART_MACHINE_ID := "handcart"
-## Переносной ящик — физическое тело мира, а не строка в кузове тачки.
-const CRATE_ID := "kvass_crate"
 
 ## Сколько предметов влезает в кузов.
 const MAX_ITEMS := 10
@@ -254,7 +252,7 @@ func get_alt_prompt(player: Node) -> String:
 	if not is_built():
 		return ""
 	if _is_pushing(player):
-		return "[R] Отпустить тачку"
+		return ""
 	if _is_carrying(player):
 		return "[R] Катить тачку"
 	if _pusher != null:
@@ -297,14 +295,6 @@ func _store_held_item(player: Node) -> void:
 		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), MAX_ITEMS])
 		return
 	var held := String(carry.get("carried_item_id"))
-	var meta: Dictionary = {}
-	var raw_meta: Variant = carry.get("carried_meta")
-	if raw_meta is Dictionary:
-		meta = raw_meta
-	# Переносной ящик — отдельное физическое тело, а не строка в кузове.
-	if held == CRATE_ID or bool(meta.get("world_object", false)):
-		EventBus.notification.emit("Ящик в тачку не грузится — поставьте его [F]")
-		return
 	if not add_item(held):
 		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), MAX_ITEMS])
 		return

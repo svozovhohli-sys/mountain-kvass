@@ -12,7 +12,7 @@ extends RefCounted
 ## Что откуда берётся:
 ##   * бутылки — KvassModels.build_kvass_bottle (та же модель, что на полках);
 ##   * верёвка/ткань/лом/брёвна — PhysProp.build_visual (те же, что лежат в мире);
-##   * остальное — компактные процедурные пропы: мешки, сухари, дрова, ящик,
+##   * остальное — компактные процедурные пропы: мешки, сухари, дрова,
 ##     лесная добыча, а для незнакомого id — брусок по цвету/пропорции из тегов.
 
 const TARGET_SIZE := 0.26
@@ -62,8 +62,6 @@ static func build(item_id: String, label_id: String = "") -> Node3D:
 		_bucket_kvass(root, KVASS_BUCKET_COLORS[item_id])
 	elif item_id == "rye_grain":
 		_rye_sheaf(root)
-	elif item_id == "kvass_crate":
-		_crate(root)
 	elif SACK_IDS.has(item_id):
 		_sack(root, item_id)
 	elif item_id == "rye_rusks":
@@ -287,27 +285,6 @@ static func _merge_by_material(parent: Node3D) -> void:
 		for part: MeshInstance3D in parts:
 			parent.remove_child(part)
 			part.free()
-
-
-## Ящик для бутылок: дно, борта из двух реек, угловые стойки и перегородки.
-static func _crate(root: Node3D) -> void:
-	var light := Color(0.62, 0.47, 0.30)
-	var dark := Color(0.44, 0.31, 0.19)
-	var edge := Color(0.52, 0.38, 0.23)
-	var half := 0.17
-	_box(root, Vector3(half * 2.0, 0.03, half * 2.0), Vector3(0.0, 0.015, 0.0), light, 0.9)
-	for side: float in [-1.0, 1.0]:
-		for level: float in [0.064, 0.150]:
-			var board := light if level < 0.1 else edge
-			_box(root, Vector3(0.022, 0.064, half * 2.0),
-				Vector3(side * (half - 0.011), level, 0.0), board, 0.9)
-			_box(root, Vector3(half * 2.0 - 0.044, 0.064, 0.022),
-				Vector3(0.0, level, side * (half - 0.011)), board, 0.9)
-		for other: float in [-1.0, 1.0]:
-			_box(root, Vector3(0.04, 0.21, 0.04),
-				Vector3(side * (half - 0.02), 0.105, other * (half - 0.02)), dark, 0.9)
-	_box(root, Vector3(half * 2.0 - 0.02, 0.022, 0.03), Vector3(0.0, 0.14, 0.0), dark, 0.9)
-	_box(root, Vector3(0.03, 0.022, half * 2.0 - 0.02), Vector3(0.0, 0.14, 0.0), dark, 0.9)
 
 
 ## Мешок (семена/мука/удобрение): сужающееся тело, перевязь и горка сверху.

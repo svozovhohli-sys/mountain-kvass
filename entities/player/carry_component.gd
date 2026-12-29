@@ -28,11 +28,6 @@ const CAMERA_ROLL_SNAP_RAD := 0.0002
 const HeldItemModelsScript := preload("res://entities/player/held_item_models.gd")
 ## Физическое тело брошенного предмета. Тот же preload-подход, что и у моделей.
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
-## Группа переносного ящика: по ней находим тело, которое сейчас «в руках».
-const CARRY_CRATE_GROUP := "carry_crate"
-## Слои мира, которые возвращаем телу при броске (как у PhysProp/CarryCrate).
-const PHYS_LAYER := 1
-const PHYS_MASK := 1
 ## Бросок уходит не камнем вниз, а дугой: к скорости добавляем подъём.
 const THROW_LIFT := Vector3(0.0, 1.8, 0.0)
 ## Лёгкий крутящий момент, чтобы полёт читался живым, но не «вертелся волчком».
@@ -140,9 +135,6 @@ func take_from_inventory(item_id: String) -> String:
 		return "no_item"
 
 	if is_carrying():
-		# Ящик (world_object) в инвентарь не кладём: его опускают [F] на землю.
-		if bool(carried_meta.get("world_object", false)):
-			return "hands_locked"
 		var held_id := carried_item_id
 		var held_meta := carried_meta.duplicate(true)
 		consume_carried()
@@ -171,20 +163,13 @@ func consume_carried() -> String:
 
 ## Оставить предмет [F]: перед игроком появляется PhysProp с тем же item_id.
 ## В «невидимый рюкзак» не уходит ничего — вещь остаётся в мире и берётся снова [E].
-## Объект мира (переносной ящик CarryCrate) возвращается на землю сам: новый
-## PhysProp не спавним, иначе получилась бы «вторая» копия.
 func drop_carry() -> void:
 	if not is_carrying():
 		return
 
 	var item_id := carried_item_id
 	var display_name := get_carried_display_name()
-	var is_world_object := bool(carried_meta.get("world_object", false))
 	_clear()
-
-	if is_world_object:
-		EventBus.notification.emit("Опущено: %s" % display_name)
-		return
 
 	var dropped: Node = _spawn_prop(item_id, {}, _drop_point(), Vector3.ZERO, Vector3.ZERO)
 	if dropped == null:
@@ -199,12 +184,11 @@ func drop_carry() -> void:
 # Внутреннее
 # ---------------------------------------------------------------------------
 
-## Бросок предмета из рук [ПКМ]. Возвращает брошенное тело (PhysProp/CarryCrate)
+## Бросок предмета из рук [ПКМ]. Возвращает брошенное тело (PhysProp)
 ## или null, если руки пусты / предмет не удалось выпустить.
 ##
-## Предмет НЕ уходит в инвентарь: он остаётся в мире физическим телом. Для
-## world_object (ящик) оживляем уже существующее тело, для обычного предмета
-## (бутылка, материал) спавним новый PhysProp — ровно один, без «второй копии».
+## Предмет НЕ уходит в инвентарь: он остаётся в мире физическим телом —
+## ровно один PhysProp (бутылка, материал), без «второй копии».
 func throw_carried(origin: Vector3, direction: Vector3, speed: float) -> Node:
 	if not is_carrying():
 		return null
@@ -216,9 +200,7 @@ func throw_carried(origin: Vector3, direction: Vector3, speed: float) -> Node:
 	var launch := dir * maxf(speed, 0.0) + THROW_LIFT
 	var spin := _throw_spin(dir)
 
-	var thrown: Node = _throw_world_object(origin, launch, spin)
-	if thrown == null:
-		thrown = _spawn_prop(item_id, item_meta, origin, launch, spin)
+	var thrown: Node = _spawn_prop(item_id, item_meta, origin, launch, spin)
 	if thrown == null:
 		# Мир не принял тело (нет сцены) — предмет лучше оставить в руках, чем потерять.
 		return null
@@ -226,44 +208,6 @@ func throw_carried(origin: Vector3, direction: Vector3, speed: float) -> Node:
 	_clear()
 	EventBus.notification.emit("Брошено: %s" % display_name)
 	return thrown
-
-
-## Отпустить существующее тело мира (переносной ящик). Ящик сам «решает»
-## в _process(), что ношу убрали, поэтому сначала отвязываем его от рук.
-func _throw_world_object(origin: Vector3, launch: Vector3, spin: Vector3) -> Node:
-	var body := _find_world_object()
-	if body == null:
-		return null
-	body.set("carried", false)
-	body.set("_carrier", null)
-	body.global_position = origin
-	body.collision_layer = PHYS_LAYER
-	body.collision_mask = PHYS_MASK
-	body.visible = true
-	# Скорость — только после возврата физике: у замороженного тела импульс копится.
-	body.freeze = false
-	body.linear_velocity = launch
-	body.angular_velocity = spin
-	body.sleeping = false
-	return body
-
-
-## Тело, которое сейчас держат в руках как world_object. Мета может хранить
-## прямую ссылку на узел (будущее) или флаг true — тогда ищем ящик по группе.
-func _find_world_object() -> RigidBody3D:
-	var stored: Variant = carried_meta.get("world_object")
-	if stored is RigidBody3D:
-		return stored as RigidBody3D
-	# Флаг bool(true) — значит «ищи тело в группе ящиков»; null/прочее — не world_object.
-	if not (stored is bool) or not bool(stored):
-		return null
-	for candidate in get_tree().get_nodes_in_group(CARRY_CRATE_GROUP):
-		if not (candidate is RigidBody3D):
-			continue
-		var flag: Variant = candidate.get("carried")
-		if flag is bool and bool(flag):
-			return candidate as RigidBody3D
-	return null
 
 
 ## Обычный предмет в мире: новый PhysProp с тем же item_id/метой, сразу по физике.
@@ -371,7 +315,7 @@ func get_camera_roll() -> float:
 # ---------------------------------------------------------------------------
 
 ## Модель выбирается по item_id и живёт в HeldItemModels: тот же код для руки,
-## мира и ящика, чтобы предмет не менял облик при подборе. Смена мгновенная.
+## мира, чтобы предмет не менял облик при подборе. Смена мгновенная.
 func _build_visual(item_id: String, label_id: String = "") -> void:
 	for child in _visual.get_children():
 		_visual.remove_child(child)

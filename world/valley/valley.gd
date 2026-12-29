@@ -96,10 +96,9 @@ const WildlifeScript := preload("res://world/valley/wildlife.gd")
 ## class_name.
 const LightRainScript := preload("res://world/valley/light_rain.gd")
 
-## Физические пропы и переносной ящик у мастерской: скрипты грузим явным
+## Физические пропы у мастерской: скрипт грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
-const CarryCrateScript := preload("res://entities/physics/carry_crate.gd")
 ## Пикап во дворе: грузовой «склад на колёсах» между мастерской и лавкой. Скрипт
 ## грузим явным preload, как и остальные узлы, создаваемые здесь: Valley не
 ## зависит от кэша class_name (в чистом клоне .godot/ пуст).
@@ -108,9 +107,6 @@ const PickupTruckScript := preload("res://entities/vehicle/pickup_truck.gd")
 ## Задний борт смотрит на запад, к крыльцу, — счётчик груза виден от игрока.
 const PICKUP_TRUCK_POSITION := Vector3(7.6, 0.0, 10.4)
 const PICKUP_TRUCK_YAW_DEG := -92.0
-## Ящик стоит перед навесом-мастерской (STEPAN_WORKSHOP = 18.5, 0, 18.5),
-## на открытом дворе — не на каменной площадке и не на тропинке.
-const CARRY_CRATE_POSITION := Vector3(18.5, 0.0, 22.6)
 ## Стартовые пропы для наглядности: бутылка кваса и кучка сосновых брёвен.
 const STARTER_PROPS := [
 	["bottle_kvass_classic", Vector3(17.5, 0.0, 22.0)],
@@ -612,28 +608,21 @@ func _ensure_wildlife() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Физические пропы и переносной ящик
+# Физические пропы
 # ---------------------------------------------------------------------------
 
-## Ящик и два стартовых пропа у мастерской. Узлы создаются здесь, а не в
+## Два стартовых пропа у мастерской. Узлы создаются здесь, а не в
 ## valley.tscn: сцена остаётся без лишних зависимостей, а headless-тесты видят
-## ту же долину. Идемпотентно — по группе CarryCrate.CRATE_GROUP.
+## ту же долину. Идемпотентно — по наличию узла CarryProps.
 ## Высоту берём из ValleyBuilder.terrain_height + 0.3 и отдаём физике: тела
 ## чуть падают и укладываются сами, без ручной подгонки под рельеф.
 func _ensure_carry_props() -> void:
-	if get_tree().get_first_node_in_group(CarryCrateScript.CRATE_GROUP) != null:
+	if get_node_or_null("CarryProps") != null:
 		return
 
-	var holder := get_node_or_null("CarryProps")
-	if holder == null:
-		holder = Node3D.new()
-		holder.name = "CarryProps"
-		add_child(holder)
-
-	var crate := CarryCrateScript.new()
-	crate.name = "CarryCrate"
-	holder.add_child(crate)
-	crate.global_position = _carry_ground_point(CARRY_CRATE_POSITION)
+	var holder := Node3D.new()
+	holder.name = "CarryProps"
+	add_child(holder)
 
 	# Стартовые пропы — один раз на сохранение мира: после того как игрок их
 	# подобрал и сохранился, сцена не должна раскладывать их заново.
