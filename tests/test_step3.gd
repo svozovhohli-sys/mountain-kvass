@@ -199,12 +199,21 @@ func _test_cycle() -> void:
 	await process_frame
 	_check_eq(_prop_count("stepan_starter_prop", "rye_seeds"), 4,
 		"Степан выдал 4 rye_seeds физическими предметами")
-	_check_eq(_prop_count("stepan_starter_prop", "yeast"), 2,
-		"Степан выдал 2 yeast физическими предметами")
-	_check_eq(_prop_count("stepan_starter_prop", "empty_bottle"), 4,
-		"Степан выдал 4 empty_bottle физическими предметами")
+	_check_eq(_prop_count("stepan_starter_prop", "yeast"), 3,
+		"Степан выдал 3 yeast физическими предметами")
+	_check_eq(_prop_count("stepan_starter_prop", "empty_bottle"), 12,
+		"Степан выдал 12 empty_bottle физическими предметами")
 	_check_eq(_prop_count("stepan_starter_prop", "rye_grain"), 2,
 		"Степан выдал 2 rye_grain физическими предметами")
+	var starter_props := get_nodes_in_group("stepan_starter_prop")
+	var min_starter_dist := INF
+	for i in starter_props.size():
+		for j in range(i + 1, starter_props.size()):
+			min_starter_dist = minf(min_starter_dist,
+				(starter_props[i] as Node3D).global_position.distance_to(
+					(starter_props[j] as Node3D).global_position))
+	_check(starter_props.size() == 24 and min_starter_dist >= 0.2,
+		"стартовые пропы не налезают друг на друга (мин. %.3f м)" % min_starter_dist)
 	_check(bool(_world.quest_flags.get("stepan_intro_done", false)), "флаг stepan_intro_done")
 	_check_eq(String(_world.quest_step), "grow_rye", "квест перешёл на grow_rye")
 	await _close_dialog("StepanDialog")
@@ -295,7 +304,7 @@ func _test_cycle() -> void:
 	_check(bool(barrel.call("ferment", "optimal")), "брожение -> 6 fermented_kvass (партия)")
 	_check_eq(_cart_count("fermented_kvass"), 6, "кваса 6 в кузове")
 	_check_eq(_cart_count("yeast"), 0, "дрожжи израсходованы из кузова")
-	_check_eq(_world_total("yeast"), 1, "вторая закваска осталась в мире")
+	_check_eq(_world_total("yeast"), 2, "оставшиеся 2 закваски лежат в мире")
 	_check_eq(String(_world.batch_quality.get("ferment", "")), "optimal", "качество брожения = optimal")
 	_check(not _world.batch_quality.has("wort_temp"), "после брожения температура сброшена")
 	_check(not bool(_carry.call("is_carrying")), "руки освободились после бочки")
@@ -386,7 +395,7 @@ func _test_cycle() -> void:
 	_check(bool(barrel.call("ferment", "optimal")), "окрошечное брожение")
 	_check_eq(_cart_count("fermented_kvass_okroshka"), 6, "окрошечного кваса 6 в кузове")
 	_check_eq(_world_total("fermented_kvass"), 5, "остаток классики не тронут")
-	_check_eq(_world_total("yeast"), 0, "дрожжи кончились во всём мире")
+	_check_eq(_world_total("yeast"), 1, "одна закваска осталась в мире")
 	_check_eq(String(_world.batch_quality.get("sort", "")), "classic_rye",
 		"выбор сорта сброшен на классический после партии")
 	_check_eq(String(_world.batch_quality.get("bottle_sort", "")), "okroshka",

@@ -12,8 +12,8 @@ extends InteractableBase
 
 const STARTER_ITEMS := {
 	"rye_seeds": 4,
-	"yeast": 2,
-	"empty_bottle": 4,
+	"yeast": 3,
+	"empty_bottle": 12,
 	"rye_grain": 2,
 	# Удобрение больше не покупается (маркетплейс убран) — стартовый запас на грядки.
 	"fertilizer": 3,
@@ -22,8 +22,8 @@ const STARTER_ITEMS := {
 ## физическими пропами веером перед собой. Группа-метка делает спавн
 ## идемпотентным — повторный разговор не дублирует предметы.
 const STARTER_PROP_GROUP := "stepan_starter_prop"
-## Веер: два ряда по дуге перед NPC, чтобы 12 предметов не лежали кучей.
-const STARTER_FAN_RADIUS := 1.15
+## Веер: два ряда по дуге перед NPC, чтобы 24 предмета не лежали кучей.
+const STARTER_FAN_RADIUS := 1.22
 const STARTER_FAN_ROW_GAP := 0.55
 const STARTER_FAN_SPREAD_DEG := 52.0
 ## Подъём над землёй: тело чуть падает и укладывается само (как у пропов Valley).
