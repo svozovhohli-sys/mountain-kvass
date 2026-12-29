@@ -89,7 +89,9 @@ const ULTRA_HINTS: Array[String] = [
 ##                            половина пучков уходит, поле остаётся плотным
 ##                            вблизи и редеет к горизонту, где его съедает туман.
 ##   renderer               — "any" | "forward_plus": на каком рендере пресет
-##                            вообще предлагается (get_available_presets).
+##                            вообще предлагается (get_available_presets);
+##   mesh_detail            — множитель числа сегментов процедурных моделей
+##                            (1.0 — базовое, 2.0 — хай-поли, +100%).
 const PRESETS := {
 	"low": {
 		"renderer": "any",
@@ -112,6 +114,7 @@ const PRESETS := {
 		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 60.0,
 		"grass_density": 0.5,
+		"mesh_detail": 1.0,
 		"glow": false,
 		"vsync": false,
 	},
@@ -138,6 +141,7 @@ const PRESETS := {
 		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 120.0,
 		"grass_density": 1.0,
+		"mesh_detail": 1.0,
 		"glow": true,
 		"vsync": true,
 	},
@@ -164,6 +168,7 @@ const PRESETS := {
 		"scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR,
 		"draw_distance": 200.0,
 		"grass_density": 1.0,
+		"mesh_detail": 2.0,
 		"glow": true,
 		"vsync": true,
 	},
@@ -195,6 +200,7 @@ const PRESETS := {
 		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"draw_distance": 280.0,
 		"grass_density": 1.0,
+		"mesh_detail": 2.0,
 		"glow": true,
 		"vsync": true,
 	},
@@ -445,6 +451,25 @@ func _apply_camera_distance(draw_distance: float) -> void:
 ## Пресет текущего качества: GraphicsSettings.get_preset() + его таблица.
 func get_preset_config() -> Dictionary:
 	return PRESETS.get(current_preset, PRESETS["low"])
+
+
+## Множитель детализации процедурных моделей текущего пресета.
+## shortcut: детализация применяется при сборке мира, upgrade: пересборка при смене пресета
+static func mesh_detail() -> float:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return 1.0
+	var node := tree.root.get_node_or_null("GraphicsSettings")
+	if node == null:
+		return 1.0
+	var preset := String(node.get("current_preset"))
+	return float((PRESETS.get(preset, PRESETS["low"]) as Dictionary).get("mesh_detail", 1.0))
+
+
+## Число сегментов для билдеров моделей: базовое значение, умноженное на
+## детализацию пресета, но не меньше 3 (замкнутая окружность).
+static func seg(base: int) -> int:
+	return maxi(3, int(round(float(base) * mesh_detail())))
 
 
 ## Путь до Environment пресета. Если файла ещё нет (env_ultra.tres появится в

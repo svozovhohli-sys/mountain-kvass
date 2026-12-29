@@ -65,6 +65,7 @@ func _init() -> void:
 	_test_env_quality_flags()
 	_test_apply_preset()
 	_test_detect_preset()
+	_test_mesh_detail()
 
 	_restore_settings()
 
@@ -338,6 +339,29 @@ func _test_detect_preset() -> void:
 	)
 	_check(bool(_graphics.is_preset_supported_by("medium", "gl_compatibility")), "medium поддержан gl_compatibility")
 	_check_eq(String(_graphics.DEFAULT_PRESET), "medium", "DEFAULT_PRESET == medium (запасной после ultra)")
+
+
+# ---------------------------------------------------------------------------
+# 8. Детализация моделей по пресету
+# ---------------------------------------------------------------------------
+
+func _test_mesh_detail() -> void:
+	print("\n[детализация]")
+	var expected := {"low": 1.0, "medium": 1.0, "high": 2.0, "ultra": 2.0}
+	for preset_name in PRESET_NAMES:
+		_graphics.current_preset = preset_name
+		_check_eq(
+			float(_graphics.mesh_detail()), float(expected[preset_name]),
+			"mesh_detail() для %s" % preset_name
+		)
+
+	_graphics.current_preset = "high"
+	_check_eq(int(_graphics.seg(8)), 16, "seg(8) при high == 16")
+	_graphics.current_preset = "low"
+	_check_eq(int(_graphics.seg(8)), 8, "seg(8) при low == 8")
+	_graphics.current_preset = "ultra"
+	_check(int(_graphics.seg(2)) >= 3, "seg(2) не меньше 3")
+	_graphics.current_preset = _saved_preset
 
 
 # ---------------------------------------------------------------------------
