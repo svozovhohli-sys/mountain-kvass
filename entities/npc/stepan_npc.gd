@@ -38,6 +38,8 @@ const TURN_DURATION := 0.35
 const DebtUiScript := preload("res://ui/debt_ui.gd")
 ## Физический предмет мира: стартовый набор лежит на земле, а не в «рюкзаке».
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+## Кат-сцена «Дорога в город»: один раз после закрытия диалога с Актом I.
+const CityIntroScript := preload("res://world/city/city_intro.gd")
 
 const FLAG_INTRO := "stepan_intro_done"
 const FLAG_REWARD := "stepan_reward_paid"
@@ -215,6 +217,8 @@ const ACT_GREETINGS := {
 var _dialog: MinigameBase = null
 var _debt_ui: MinigameBase = null
 var _turn_tween: Tween = null
+## Диалог закрыл Акт I — после его закрытия один раз играем кат-сцену города.
+var _city_intro_pending := false
 
 
 func _ready() -> void:
@@ -258,6 +262,7 @@ func interact(player: Node) -> void:
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
 		get_tree().call_group("city_gate", "refresh")
+		_city_intro_pending = true
 		lines = NOTEBOOK_LINES.duplicate()
 	elif not bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and WorldState.debt_paid() >= Story.ACT1_PAYMENT:
@@ -477,6 +482,23 @@ func _on_dialog_finished(_result: Variant = {}) -> void:
 		if is_instance_valid(_dialog):
 			_dialog.queue_free()
 		_dialog = null
+	if _city_intro_pending:
+		_city_intro_pending = false
+		_maybe_play_city_intro()
+
+
+## Кат-сцена «Дорога в город» сразу после диалога, закрывшего Акт I.
+## Проём уже открыт (call_group "city_gate", "refresh" в interact).
+func _maybe_play_city_intro() -> void:
+	if get_tree() == null or not CityIntroScript.should_play():
+		return
+	var host: Node = get_tree().current_scene
+	if host == null:
+		host = get_tree().root
+	var camera := Camera3D.new()
+	camera.name = "CityIntroCamera"
+	host.add_child(camera)
+	CityIntroScript.play(camera, Callable())
 
 
 # ---------------------------------------------------------------------------

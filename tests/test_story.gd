@@ -34,6 +34,7 @@ func _init() -> void:
 	await _test_debt_and_endings()
 	_test_act1()
 	_test_city_gate()
+	_test_city_intro()
 	_test_city_road_corridor()
 	_test_acts_2_to_5()
 	await _test_act1_intro()
@@ -167,6 +168,40 @@ func _test_city_gate() -> void:
 	loaded.free()
 	loaded_shape.free()
 	shape.free()
+	_world.reset_new_game()
+
+
+## Кат-сцена «Дорога в город»: один раз после Акта I; в headless play()
+## завершается сразу и ставит city_intro_done. Без сцены, на скрипте.
+func _test_city_intro() -> void:
+	print("\n[Кат-сцена города]")
+	_world.reset_new_game()
+	var intro_script: Script = load("res://world/city/city_intro.gd")
+	_check(intro_script != null, "скрипт кат-сцены города загружается")
+	if intro_script == null:
+		return
+
+	_check(not bool(intro_script.call("should_play")), "без act1_done сцена не играет")
+	_world.quest_flags["act1_done"] = true
+	_check(bool(intro_script.call("should_play")), "act1_done без city_intro_done — сцена играет")
+
+	var total := 0.0
+	var shots: Array = intro_script.call("_shots")
+	for shot in shots:
+		total += float((shot as Dictionary).get("duration", 0.0))
+	_check(shots.size() >= 2 and total >= 8.0 and total <= 12.0,
+		"длительность сцены 8–12 с (шотов %d, %.1f с)" % [shots.size(), total])
+
+	var done: Array[bool] = [false]
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	intro_script.call("play", camera, func() -> void: done[0] = true)
+	_check(done[0], "headless: play() сразу вызывает on_done")
+	_check(bool(_world.quest_flags.get("city_intro_done", false)),
+		"после play() стоит city_intro_done")
+	_check(not bool(intro_script.call("should_play")), "после city_intro_done сцена не повторяется")
+	if is_instance_valid(camera) and not camera.is_queued_for_deletion():
+		camera.free()
 	_world.reset_new_game()
 
 

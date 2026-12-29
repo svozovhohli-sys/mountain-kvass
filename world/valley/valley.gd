@@ -98,6 +98,8 @@ const LightRainScript := preload("res://world/valley/light_rain.gd")
 ## Город за восточным порталом и ворота в него (открываются после Акта I).
 const CityZoneScript := preload("res://world/city/city_zone.gd")
 const CityGateScript := preload("res://world/landmarks/city_gate.gd")
+## Кат-сцена «Дорога в город» после Акта I (один раз, флаг city_intro_done).
+const CityIntroScript := preload("res://world/city/city_intro.gd")
 
 ## Физические пропы у мастерской: скрипт грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
@@ -337,6 +339,7 @@ func _ready() -> void:
 
 	_update_sun(WorldState.time_of_day)
 	_maybe_play_intro()
+	_maybe_play_city_intro()
 
 
 func _process(delta: float) -> void:
@@ -752,6 +755,24 @@ func _play_intro() -> void:
 	var cutscene := CutscenePlayerScript.new()
 	add_child(cutscene)
 	cutscene.play_sequence(camera, shots, func() -> void: camera.queue_free())
+
+
+## Кат-сцена «Дорога в город» при загрузке с уже закрытым Актом I: проём
+## открывает CityGate._ready выше, затем играет сцена. В headless play()
+## сразу завершает её и ставит флаг, поэтому повторно она не запустится.
+func _maybe_play_city_intro() -> void:
+	if _smoke_test or not CityIntroScript.should_play():
+		return
+	_play_city_intro.call_deferred()
+
+
+func _play_city_intro() -> void:
+	if not is_inside_tree() or not CityIntroScript.should_play():
+		return
+	var camera := Camera3D.new()
+	camera.name = "CityIntroCamera"
+	add_child(camera)
+	CityIntroScript.play(camera, Callable())
 
 
 # ---------------------------------------------------------------------------

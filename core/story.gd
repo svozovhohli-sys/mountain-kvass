@@ -46,6 +46,8 @@ const FLAG_NOTEBOOK_FOUND := "notebook_found"
 ## check_act1_finale; сам notebook_found ставит подбор страницы в мире).
 const FLAG_STEPAN_SENT_FOR_PAGE := "stepan_sent_for_page"
 const FLAG_ACT1_DONE := "act1_done"
+## Кат-сцена «Дорога в город» показана (один раз после Акта I, см. world/city/city_intro.gd).
+const FLAG_CITY_INTRO_DONE := "city_intro_done"
 ## Порог платежа, после которого тетрадь деда становится доступна (или первый заказ + первый станок).
 const ACT1_PAYMENT := 10_000
 
