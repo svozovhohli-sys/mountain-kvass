@@ -95,6 +95,9 @@ const WildlifeScript := preload("res://world/valley/wildlife.gd")
 ## preload, как и остальные узлы, создаваемые здесь: Valley не зависит от кэша
 ## class_name.
 const LightRainScript := preload("res://world/valley/light_rain.gd")
+## Город за восточным порталом и ворота в него (открываются после Акта I).
+const CityZoneScript := preload("res://world/city/city_zone.gd")
+const CityGateScript := preload("res://world/landmarks/city_gate.gd")
 
 ## Физические пропы у мастерской: скрипт грузим явным
 ## preload, чтобы Valley не зависел от кэша class_name (как WellScript).
@@ -306,6 +309,8 @@ func _ready() -> void:
 	_ensure_wildlife()
 	_ensure_carry_props()
 	_ensure_pickup_truck()
+	_ensure_city()
+	_ensure_city_gate()
 	if OS.is_debug_build() and ResourceLoader.exists("res://dev_tools/timeline_editor.gd"):
 		var dev_script := load("res://dev_tools/timeline_editor.gd") as Script
 		if dev_script != null:
@@ -670,6 +675,31 @@ func _ensure_pickup_truck() -> void:
 	# z-fighting с травой), а не CARRY_PROP_LIFT пропов.
 	truck.global_position = _carry_ground_point(PICKUP_TRUCK_POSITION, 0.02)
 	truck.rotation_degrees.y = PICKUP_TRUCK_YAW_DEG
+
+
+# ---------------------------------------------------------------------------
+# Город за тоннелем
+# ---------------------------------------------------------------------------
+
+## Город за восточным порталом: плоская земля и дорога за сеткой долины.
+func _ensure_city() -> void:
+	if get_node_or_null("City") != null:
+		return
+	var city: Node3D = CityZoneScript.new()
+	city.name = "City"
+	add_child(city)
+
+
+## Ворота города: проём в стене хребта у портала x +70. _ready ворот читает
+## act1_done при загрузке; Степан зовёт refresh() через группу после разговора.
+func _ensure_city_gate() -> void:
+	if get_tree().get_first_node_in_group(CityGateScript.GROUP) != null:
+		return
+	var gate: Node3D = CityGateScript.new()
+	gate.name = "CityGate"
+	gate.set("wall_shapes", builder.get("city_gate_wall_shapes"))
+	gate.set("backdrop", builder.get("city_gate_backdrop"))
+	add_child(gate)
 
 
 # ---------------------------------------------------------------------------

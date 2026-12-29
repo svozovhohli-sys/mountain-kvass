@@ -8,6 +8,7 @@ extends SceneTree
 ## Автолоады ищутся через /root (как в остальных тестах режима --script).
 
 const VALLEY_PATH := "res://world/valley/valley.tscn"
+const CITY_GATE_PATH := "res://world/landmarks/city_gate.gd"
 
 var _world: Node
 var _bus: Node
@@ -32,6 +33,7 @@ func _init() -> void:
 	_test_milestones()
 	await _test_debt_and_endings()
 	_test_act1()
+	_test_city_gate()
 	_test_acts_2_to_5()
 	await _test_act1_intro()
 	await _test_valley_flow()
@@ -121,6 +123,49 @@ func _test_act1() -> void:
 	_check_eq(String(_story.get_act_label()), "Акт II — Ремесло и корни", "после тетради — Акт II")
 	stepan.call("_on_dialog_finished")
 	stepan.free()
+	_world.reset_new_game()
+
+
+## Ворота города: без act1_done коллизия стены включена, с флагом — выключена
+## (в том числе при загрузке с уже стоящим флагом). Без сцены, на классе ворот.
+func _test_city_gate() -> void:
+	print("\n[Ворота города]")
+	_world.reset_new_game()
+	var gate_script: Script = load(CITY_GATE_PATH)
+	_check(gate_script != null, "скрипт ворот города загружается")
+	if gate_script == null:
+		return
+
+	var gate: Node = gate_script.new()
+	var shape := CollisionShape3D.new()
+	var shapes: Array[CollisionShape3D] = [shape]
+	gate.set("wall_shapes", shapes)
+	var backdrop := MeshInstance3D.new()
+	gate.set("backdrop", backdrop)
+
+	var opened := bool(gate.call("apply", {}))
+	_check(not opened, "без act1_done проём закрыт")
+	_check(not shape.disabled, "без act1_done коллизия стены включена")
+	_check(backdrop.visible, "без act1_done задник портала виден")
+
+	opened = bool(gate.call("apply", {"act1_done": true}))
+	_check(opened, "с act1_done проём открыт")
+	_check(shape.disabled, "с act1_done коллизия стены выключена")
+	_check(not backdrop.visible, "с act1_done задник портала скрыт")
+	gate.free()
+	backdrop.free()
+
+	# Загрузка с уже стоящим флагом: refresh() в _ready сразу открывает проём.
+	_world.quest_flags["act1_done"] = true
+	var loaded: Node = gate_script.new()
+	var loaded_shape := CollisionShape3D.new()
+	var loaded_shapes: Array[CollisionShape3D] = [loaded_shape]
+	loaded.set("wall_shapes", loaded_shapes)
+	loaded.call("refresh")
+	_check(loaded_shape.disabled, "загрузка с act1_done: коллизия стены выключена")
+	loaded.free()
+	loaded_shape.free()
+	shape.free()
 	_world.reset_new_game()
 
 

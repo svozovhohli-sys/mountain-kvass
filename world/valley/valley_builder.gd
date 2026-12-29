@@ -627,6 +627,10 @@ var _colliders: Array[Dictionary] = []
 ## Треугольники земли для ConcavePolygonShape3D (TerrainCollision): строятся
 ## вместе с мешем рельефа, чтобы физика ходила ровно по тем же холмам.
 var _ground_faces := PackedVector3Array()
+## Коллизии стены хребта у городского портала и его задник: их отключает
+## CityGate после Акта I (см. _mountain_foot_collision / _tunnel_portal).
+var city_gate_wall_shapes: Array[CollisionShape3D] = []
+var city_gate_backdrop: Node3D
 ## Позиции стволов (x, z), уже поставленных лесом: по ним точки сбора не
 ## прячутся в коре. Заполняется в _build_forest, читается в _build_forage.
 var _forest_trunks: Array[Vector2] = []
@@ -1096,8 +1100,10 @@ func _cyl_block(key: String, center: Vector3, radius: float, height: float, yaw_
 	_add(key, _unit_cyl, Transform3D(basis, center))
 
 
-func _collide(center: Vector3, size: Vector3, yaw := 0.0, pitch := 0.0) -> void:
-	_colliders.append({"center": center, "size": size, "yaw": yaw, "pitch": pitch})
+func _collide(center: Vector3, size: Vector3, yaw := 0.0, pitch := 0.0) -> Dictionary:
+	var entry := {"center": center, "size": size, "yaw": yaw, "pitch": pitch}
+	_colliders.append(entry)
+	return entry
 
 
 ## Шар/эллипсоид габаритом size; повороты как у _block (R * S).
@@ -1243,6 +1249,8 @@ func _commit_collision() -> void:
 			Basis.from_euler(Vector3(float(entry["pitch"]), float(entry["yaw"]), 0.0)),
 			entry["center"])
 		body.add_child(node)
+		if bool(entry.get("city_gate", false)):
+			city_gate_wall_shapes.append(node)
 	_colliders.clear()
 
 
@@ -2738,7 +2746,20 @@ func _tunnel_portal(x: float) -> void:
 	_block("stone_dark", Vector3(lining_x, 3.62, z), Vector3(2.3, 0.45, 6.0))
 
 	# Матовый чёрный задник в глубине: дальше проёма не видно ничего.
-	_block("tunnel_dark", Vector3(x + inward * 2.6, 1.7, z), Vector3(0.14, 3.4, 6.4))
+	# У городского портала (x > 0) он отдельным узлом: после Акта I CityGate
+	# скрывает его, открывая проезд.
+	if x > 0.0:
+		var backdrop := MeshInstance3D.new()
+		backdrop.name = "CityGateBackdrop"
+		var backdrop_mesh := BoxMesh.new()
+		backdrop_mesh.size = Vector3(0.14, 3.4, 6.4)
+		backdrop_mesh.material = _materials["tunnel_dark"]
+		backdrop.mesh = backdrop_mesh
+		backdrop.position = Vector3(x + inward * 2.6, 1.7, z)
+		add_child(backdrop)
+		city_gate_backdrop = backdrop
+	else:
+		_block("tunnel_dark", Vector3(x + inward * 2.6, 1.7, z), Vector3(0.14, 3.4, 6.4))
 
 
 # ---------------------------------------------------------------------------
@@ -2914,12 +2935,26 @@ func _mountain_foot_collision() -> void:
 	var segments := 24
 	# Хорда с запасом 15%: соседние коробки перекрываются, щелей нет.
 	var chord := TAU * radius / float(segments) * 1.15
+	# Коридор за городским порталом (x +70): коробки, перекрывающие его,
+	# помечаем — CityGate отключает только их, остальное кольцо цело.
+	var city_opening := {
+		"center": Vector2(TUNNEL_PORTAL_X + 6.0, ROAD_Z),
+		"axis": Vector2(1.0, 0.0),
+		"half_length": 6.0,
+		"half_width": 3.6,
+	}
 	for i in segments:
 		var angle := TAU * (float(i) + 0.5) / float(segments)
-		_collide(
-			Vector3(sin(angle) * radius, 5.0, cos(angle) * radius),
-			Vector3(chord, 14.0, 1.0),
-			angle)
+		var center := Vector3(sin(angle) * radius, 5.0, cos(angle) * radius)
+		var entry := _collide(center, Vector3(chord, 14.0, 1.0), angle)
+		var rect := {
+			"center": Vector2(center.x, center.z),
+			"axis": Vector2(cos(angle), -sin(angle)),
+			"half_length": chord * 0.5,
+			"half_width": 0.5,
+		}
+		if _rects_overlap(rect, city_opening):
+			entry["city_gate"] = true
 
 
 # ---------------------------------------------------------------------------

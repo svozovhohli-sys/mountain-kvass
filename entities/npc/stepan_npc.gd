@@ -257,6 +257,7 @@ func interact(player: Node) -> void:
 		Story.refresh_school_unlock()
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
+		get_tree().call_group("city_gate", "refresh")
 		lines = NOTEBOOK_LINES.duplicate()
 	elif not bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and WorldState.debt_paid() >= Story.ACT1_PAYMENT:
