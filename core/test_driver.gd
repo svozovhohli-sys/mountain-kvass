@@ -443,6 +443,38 @@ func _live_do_action(action: Dictionary) -> bool:
 			await _live_drag(from, to, float(action.get("duration", 0.4)), int(action.get("button", 1)))
 		"wait":
 			await _live_sleep(maxf(float(action.get("duration", 0.1)), 0.0))
+		"teleport":
+			var tp_player := _find_player()
+			if tp_player is Node3D:
+				var tp_body := tp_player as Node3D
+				var at := tp_body.global_position
+				var target := Vector3(float(action.get("x", at.x)), float(action.get("y", at.y)), float(action.get("z", at.z)))
+				if action.has("y"):
+					tp_body.global_position = target
+				else:
+					tp_body.global_position = Vector3(target.x, at.y + 0.05, target.z)
+				if tp_body is CharacterBody3D:
+					(tp_body as CharacterBody3D).velocity = Vector3.ZERO
+				_log("live: телепорт в (%.1f, %.1f, %.1f)" % [tp_body.global_position.x, tp_body.global_position.y, tp_body.global_position.z])
+		"look":
+			var look_player := _find_player()
+			if look_player is Node3D:
+				var look_body := look_player as Node3D
+				if action.has("yaw_deg"):
+					look_body.rotation.y = deg_to_rad(float(action.get("yaw_deg")))
+				var head: Variant = look_player.get("head")
+				if head is Node3D and action.has("pitch_deg"):
+					(head as Node3D).rotation.x = deg_to_rad(clampf(float(action.get("pitch_deg")), -89.0, 89.0))
+		"weeding":
+			await _live_weeding()
+		"brewing":
+			await _live_brewing()
+		"cooling":
+			await _live_cooling()
+		"fermenting":
+			await _live_fermenting()
+		"pouring":
+			await _live_pouring()
 		"text":
 			_live_text(String(action.get("value", "")))
 			await get_tree().process_frame
@@ -454,6 +486,181 @@ func _live_do_action(action: Dictionary) -> bool:
 		_:
 			_log("live: неизвестное действие '%s'" % type)
 	return false
+
+
+## Автопрополка для live-плейтеста: шлёт в поле мини-игры те же press/motion/
+## release, что делает мышь игрока (в локальных координатах поля), и тянет
+## каждый сорняк вверх. Колосья ржи не трогает.
+func _live_weeding() -> void:
+	var game: Node = null
+	for node in get_tree().get_nodes_in_group("ui_overlay"):
+		if node.has_method("is_open") and bool(node.call("is_open")) and node.get("_plants") != null:
+			game = node
+			break
+	if game == null:
+		_log("live: мини-игра прополки не открыта")
+		return
+	var plants: Array = game.get("_plants")
+	var pulled := 0
+	for i in range(plants.size() - 1, -1, -1):
+		var plant: Dictionary = plants[i]
+		if String(plant["kind"]) != "weed" or bool(plant["pulled"]):
+			continue
+		var at: Vector2 = plant["pos"]
+		var to := at - Vector2(0.0, 48.0)
+		var down := InputEventMouseButton.new()
+		down.button_index = MOUSE_BUTTON_LEFT
+		down.pressed = true
+		down.position = at
+		game.call("_on_field_input", down)
+		var move := InputEventMouseMotion.new()
+		move.position = to
+		move.global_position = to
+		move.relative = to - at
+		move.button_mask = MOUSE_BUTTON_MASK_LEFT
+		game.call("_on_field_input", move)
+		var up := InputEventMouseButton.new()
+		up.button_index = MOUSE_BUTTON_LEFT
+		up.pressed = false
+		up.position = to
+		game.call("_on_field_input", up)
+		pulled += 1
+		await get_tree().process_frame
+	_log("live: прополка — дёрнуто %d сорняков, осталось %s" % [pulled, str(game.get("_weeds_left"))])
+
+
+## Помешивание сусла для live-плейтеста: держит ЛКМ и водит курсор по кругу
+## внутри котла (2.6 рад/с — середина «спокойного» коридора 1.2–4.5).
+func _live_brewing() -> void:
+	var game: Node = null
+	for node in get_tree().get_nodes_in_group("ui_overlay"):
+		if node.has_method("is_open") and bool(node.call("is_open")) \
+				and node.get("_progress") != null and node.get("_holding") != null:
+			game = node
+			break
+	if game == null:
+		_log("live: варка сусла не открыта")
+		return
+	var canvas := game.get("_canvas") as Control
+	var vp_scale := get_viewport().get_screen_transform().get_scale().x
+	var pot := Vector2(200.0, 112.0)
+	var to_window := func(local: Vector2) -> Vector2:
+		return (canvas.get_global_transform() * local) * vp_scale
+	_log("live: варка — канва %s, кот в окне %s, vp_scale=%.4f" % [
+		str(canvas.get_global_rect()), str(to_window.call(pot)), vp_scale])
+	_live_button(1, true, to_window.call(pot + Vector2(0.0, -44.0)))
+	var t := 0.0
+	var frames := 0
+	var finished := false
+	while frames < 60 * 40:
+		await get_tree().process_frame
+		frames += 1
+		t += get_process_delta_time()
+		if not is_instance_valid(game) or not bool(game.call("is_open")) or bool(game.get("_finished")):
+			finished = true
+			break
+		var local := pot + Vector2(cos(t * 2.6), sin(t * 2.6)) * 44.0
+		var vp: Vector2 = canvas.get_global_transform() * local
+		get_viewport().warp_mouse(vp)
+		var mv := InputEventMouseMotion.new()
+		mv.position = vp * vp_scale
+		mv.global_position = mv.position
+		mv.button_mask = MOUSE_BUTTON_MASK_LEFT
+		Input.parse_input_event(mv)
+	_live_button(1, false, to_window.call(pot))
+	var progress := float(game.get("_progress")) if is_instance_valid(game) else -1.0
+	_log("live: варка — прогресс=%.2f, finished=%s" % [progress, str(finished)])
+
+
+## Открытая мини-игра, у которой есть все перечисленные поля (иначе null).
+func _live_minigame(props: Array) -> Node:
+	for node in get_tree().get_nodes_in_group("ui_overlay"):
+		if not (node.has_method("is_open") and bool(node.call("is_open"))):
+			continue
+		var ok := true
+		for prop in props:
+			if node.get(prop) == null:
+				ok = false
+				break
+		if ok:
+			return node
+	return null
+
+
+func _live_minigame_done(game: Node) -> bool:
+	return not is_instance_valid(game) or not bool(game.call("is_open")) or bool(game.get("_finished"))
+
+
+## Охлаждение сусла: жмёт «Размешать / Остудить», пока жар не войдёт в коридор
+## 22–28 °C с запасом. Порог 28.6: даже максимальный разброс −5.5 °C от него даёт
+## 23.1 °C — коридор удержится секунду до остывания ниже 22 °C.
+func _live_cooling() -> void:
+	var game := _live_minigame(["_temp", "_stir_button"])
+	if game == null:
+		_log("live: охлаждение не открыто")
+		return
+	var button := game.get("_stir_button") as Button
+	var frames := 0
+	while frames < 60 * 90 and not _live_minigame_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if float(game.get("_temp")) > 28.6 and button != null and not button.disabled:
+			button.pressed.emit()
+	_log("live: охлаждение — темп=%.1f" % (float(game.get("_temp")) if is_instance_valid(game) else -1.0))
+
+
+## Брожение в бочке: сбивает пену при подходе к краю и стравливает газ в зелёной
+## зоне давления (52–66%). Кнопки мини-игры зовутся их же обработчиками.
+func _live_fermenting() -> void:
+	var game := _live_minigame(["_foam", "_pressure", "_vent_button"])
+	if game == null:
+		_log("live: брожение не открыто")
+		return
+	var frames := 0
+	while frames < 60 * 30 and not _live_minigame_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if float(game.get("_foam")) >= 55.0:
+			game.call("_skim")
+		var pressure := float(game.get("_pressure"))
+		if pressure >= 52.0 and pressure <= 66.0:
+			game.call("_vent")
+	_log("live: брожение — прогресс=%.0f, качество=%.2f" % [
+		float(game.get("_progress")) if is_instance_valid(game) else -1.0,
+		float(game.get("_quality")) if is_instance_valid(game) else -1.0])
+
+
+## Розлив по бутылкам: ведёт ведро мышью к каждой бутылке и держит ЛКМ ~1.40 с
+## (налив ≈0.80 при риске 0.72, перелив 1.0 не достигается).
+func _live_pouring() -> void:
+	var game := _live_minigame(["_fills", "_canvas"])
+	if game == null:
+		_log("live: розлив не открыт")
+		return
+	var canvas := game.get("_canvas") as Control
+	var vp_scale := get_viewport().get_screen_transform().get_scale().x
+	for x: float in [96.0, 240.0, 384.0]:
+		if _live_minigame_done(game):
+			break
+		var vp: Vector2 = canvas.get_global_transform() * Vector2(x, 150.0)
+		get_viewport().warp_mouse(vp)
+		var mv := InputEventMouseMotion.new()
+		mv.position = vp * vp_scale
+		mv.global_position = mv.position
+		Input.parse_input_event(mv)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_live_button(1, true, vp * vp_scale)
+		var t := 0.0
+		var frames := 0
+		while t < 1.40 and frames < 240 and not _live_minigame_done(game):
+			await get_tree().process_frame
+			frames += 1
+			t += get_process_delta_time()
+		_live_button(1, false, vp * vp_scale)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_log("live: розлив — %s" % (str(game.get("_fills")) if is_instance_valid(game) else "закрыт"))
 
 
 func _live_key(key_name: String, pressed: bool) -> void:
