@@ -747,18 +747,18 @@ static func build_stepan_npc() -> Node3D:
 	for side: float in [-1.0, 1.0]:
 		b.ball("beard", Vector3(side * 0.060, 1.355, 0.100), Vector3(0.040, 0.075, 0.035), 14, 8, false)
 
-	# Фуражка: околыш, округлая тулья, козырёк и латунная кокарда.
-	b.lathe("wool", Vector3(0.0, 1.675, -0.003), [
-		Vector2(0.128, 0.0), Vector2(0.133, 0.018), Vector2(0.134, 0.040),
-		Vector2(0.130, 0.055),
+	# Фуражка сидит на голове: околыш по диаметру лба (не шире черепа),
+	# округлая тулья, козырёк спереди и латунная кокарда.
+	b.lathe("wool", Vector3(0.0, 1.656, -0.003), [
+		Vector2(0.112, 0.0), Vector2(0.116, 0.016), Vector2(0.120, 0.034),
+		Vector2(0.118, 0.048),
 	], 24, Vector3.ZERO, false, false)
-	b.lathe("felt", Vector3(0.0, 1.718, -0.006), [
-		Vector2(0.128, 0.0), Vector2(0.145, 0.018), Vector2(0.152, 0.040),
-		Vector2(0.142, 0.060), Vector2(0.100, 0.076), Vector2(0.0, 0.082),
+	b.lathe("felt", Vector3(0.0, 1.698, -0.006), [
+		Vector2(0.118, 0.0), Vector2(0.138, 0.016), Vector2(0.148, 0.038),
+		Vector2(0.140, 0.060), Vector2(0.102, 0.074), Vector2(0.0, 0.080),
 	], 24, Vector3.ZERO, false, false)
-	# Козырёк — только спереди: плоский эллипс, сдвинутый к носку фуражки.
-	b.ball("leather", Vector3(0.0, 1.678, 0.172), Vector3(0.104, 0.013, 0.066), 20, 6)
-	b.ball("brass", Vector3(0.0, 1.700, 0.134), Vector3(0.020, 0.020, 0.010), 14, 6, false)
+	b.ball("leather", Vector3(0.0, 1.660, 0.160), Vector3(0.104, 0.012, 0.066), 20, 6)
+	b.ball("brass", Vector3(0.0, 1.681, 0.113), Vector3(0.018, 0.018, 0.010), 14, 6, false)
 	return _finish(b, "StepanNPC")
 
 

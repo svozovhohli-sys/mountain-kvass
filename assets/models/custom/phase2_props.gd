@@ -121,36 +121,146 @@ static func build_master_ignat() -> Node3D:
 	var cap := Color(0.23, 0.29, 0.27)
 	var boot := Color(0.16, 0.11, 0.08)
 
-	for side in [-1.0, 1.0]:
-		_box(st, Vector3(side * 0.13, 0.08, 0.05), Vector3(0.17, 0.16, 0.29), boot)
-		_prism(st, Vector3(side * 0.13, 0.14, 0), Vector3(side * 0.11, 0.91, 0), Vector2(0.09, 0.09), Vector2(0.115, 0.115), 5, pants, false, false)
-	_box(st, Vector3(0, 0.94, 0), Vector3(0.43, 0.14, 0.25), pants)
-	_prism(st, Vector3(0, 0.99, 0), Vector3(0, 1.49, 0), Vector2(0.23, 0.15), Vector2(0.31, 0.17), 8, shirt)
+	# Ботинки: подошва, округлый носок и гладкое голенище; штанины с напуском.
+	for side: float in [-1.0, 1.0]:
+		var leg_x := side * 0.130
+		_ellipsoid_smooth(st, Vector3(leg_x, 0.018, 0.065),
+			Vector3(0.070, 0.018, 0.155), 18, 8, boot.darkened(0.25))
+		_ellipsoid_smooth(st, Vector3(leg_x, 0.085, 0.060),
+			Vector3(0.065, 0.075, 0.155), 20, 10, boot)
+		_lathe_smooth(st, Vector3(leg_x, 0.0, 0.0), [
+			Vector2(0.060, 0.110), Vector2(0.064, 0.160), Vector2(0.068, 0.240),
+			Vector2(0.073, 0.300), Vector2(0.078, 0.320),
+		], 18, boot, 1.0, false, true)
+		_lathe_smooth(st, Vector3(leg_x, 0.0, 0.0), [
+			Vector2(0.078, 0.290), Vector2(0.089, 0.330), Vector2(0.085, 0.410),
+			Vector2(0.092, 0.550), Vector2(0.090, 0.690), Vector2(0.098, 0.830),
+			Vector2(0.110, 0.930),
+		], 20, pants, 1.0, false, false)
 
-	# Кожаный фартук: подол и нагрудник с лямками.
-	_box(st, Vector3(0, 0.80, 0.165), Vector3(0.38, 0.50, 0.035), leather)
-	_box(st, Vector3(0, 1.18, 0.170), Vector3(0.28, 0.30, 0.035), leather)
-	for side in [-1.0, 1.0]:
-		_box(st, Vector3(side * 0.11, 1.40, 0.168), Vector3(0.04, 0.17, 0.025), leather.darkened(0.2))
+	# Таз и плотная рубаха с широкими плечами (слегка плоская спереди-сзади).
+	_ellipsoid_smooth(st, Vector3(0.0, 0.930, 0.0), Vector3(0.215, 0.125, 0.160), 22, 11, pants)
+	_ellipsoid_smooth(st, Vector3(0.0, 0.820, 0.0), Vector3(0.135, 0.120, 0.115), 18, 10, pants)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.205, 0.940), Vector2(0.215, 1.000), Vector2(0.225, 1.140),
+		Vector2(0.238, 1.270), Vector2(0.244, 1.360), Vector2(0.216, 1.435),
+		Vector2(0.150, 1.490), Vector2(0.085, 1.510),
+	], 28, shirt, 0.74, false, true)
+	# Воротник-стойка и уголки воротника.
+	_lathe_smooth(st, Vector3(0.0, 1.460, 0.002), [
+		Vector2(0.106, 0.0), Vector2(0.124, 0.020), Vector2(0.118, 0.044),
+		Vector2(0.098, 0.052),
+	], 24, shirt.darkened(0.08), 0.86, false, false)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.052, 1.500, 0.082),
+			Vector3(0.044, 0.020, 0.018), 14, 7, shirt.lightened(0.05),
+			Basis(Vector3(0.0, 0.0, 1.0), side * 0.35))
 
-	for side in [-1.0, 1.0]:
-		var shoulder := Vector3(side * 0.31, 1.40, 0)
-		var elbow := Vector3(side * 0.38, 1.12, 0)
-		var wrist := Vector3(side * 0.39, 0.87, 0.07)
-		_prism(st, shoulder, elbow, Vector2(0.095, 0.095), Vector2(0.07, 0.07), 5, shirt, true, false)
-		_prism(st, elbow, wrist, Vector2(0.065, 0.065), Vector2(0.048, 0.048), 5, SKIN, false, false)
-		_box(st, Vector3(side * 0.392, 0.82, 0.08), Vector3(0.095, 0.12, 0.095), SKIN)
+	# Кожаный фартук: подол, нагрудник, карман с заклёпками, пояс-завязка и бант.
+	_apron_panel(st, 0.520, 1.030, 0.340, 0.155, 0.310, 0.180, 0.62, 10, 14, leather, 0.012)
+	_apron_panel(st, 1.020, 1.340, 0.300, 0.182, 0.270, 0.168, 0.48, 6, 10, leather, 0.014)
+	_apron_panel(st, 0.690, 0.850, 0.334, 0.158, 0.330, 0.162, 0.26, 4, 8,
+		leather.darkened(0.10), 0.030)
+	for y: float in [0.705, 0.835]:
+		for side: float in [-1.0, 1.0]:
+			var ang := side * 0.24
+			_ellipsoid_smooth(st, Vector3(sin(ang) * 0.361, y, cos(ang) * 0.190),
+				Vector3(0.011, 0.011, 0.007), 12, 6, Color(0.80, 0.62, 0.28))
+	_torus_smooth(st, Vector3(0.0, 1.030, 0.0), 0.244, 0.193, 0.018, 28, 8, leather.darkened(0.15))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.065, 1.025, -0.192),
+			Vector3(0.065, 0.032, 0.020), 14, 8, leather.darkened(0.10))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.030, -0.200), Vector3(0.028, 0.032, 0.024), 12, 7,
+		leather.darkened(0.05), Basis.IDENTITY)
+	# Лямки фартука через плечи к спинке.
+	for side: float in [-1.0, 1.0]:
+		_tube_smooth(st, [
+			Vector3(side * 0.118, 1.300, 0.197),
+			Vector3(side * 0.135, 1.380, 0.157),
+			Vector3(side * 0.142, 1.450, 0.095),
+			Vector3(side * 0.145, 1.505, 0.020),
+			Vector3(side * 0.142, 1.475, -0.070),
+			Vector3(side * 0.128, 1.360, -0.132),
+			Vector3(side * 0.118, 1.300, -0.150),
+			Vector3(side * 0.105, 1.045, -0.170),
+		], [0.021, 0.021, 0.021, 0.021, 0.021, 0.020, 0.020, 0.019], 12,
+			leather.darkened(0.12))
+		_ellipsoid_smooth(st, Vector3(side * 0.118, 1.315, 0.212),
+			Vector3(0.024, 0.028, 0.012), 12, 7, Color(0.80, 0.62, 0.28))
 
-	_ellipsoid(st, Vector3(0, 1.605, 0), Vector3(0.13, 0.145, 0.13), 8, 4, SKIN)
-	_prism(st, Vector3(0, 1.39, 0.12), Vector3(0, 1.565, 0.095), Vector2(0.045, 0.03), Vector2(0.11, 0.055), 6, hair)
-	for side in [-1.0, 1.0]:
-		_box(st, Vector3(side * 0.04, 1.57, 0.145), Vector3(0.085, 0.028, 0.035), hair.darkened(0.15), Basis(Vector3.BACK, -side * 0.25))
-		_box(st, Vector3(side * 0.045, 1.645, 0.125), Vector3(0.024, 0.018, 0.016), EYE)
-	_box(st, Vector3(0, 1.605, 0.135), Vector3(0.035, 0.055, 0.045), SKIN.darkened(0.1))
+	# Руки: рубаха с закатанным рукавом, гладкое предплечье, кисть с пальцами.
+	for side: float in [-1.0, 1.0]:
+		var shoulder := Vector3(side * 0.250, 1.395, 0.0)
+		var elbow := Vector3(side * 0.325, 1.135, 0.015)
+		var wrist := Vector3(side * 0.350, 0.885, 0.070)
+		var arm_dir := (wrist - elbow).normalized()
+		_ellipsoid_smooth(st, shoulder, Vector3(0.086, 0.080, 0.082), 18, 10, shirt)
+		_tube_smooth(st, [
+			shoulder,
+			shoulder.lerp(elbow, 0.45) + Vector3(side * 0.018, 0.0, 0.006),
+			elbow,
+		], [0.080, 0.078, 0.070], 16, shirt)
+		_ellipsoid_smooth(st, elbow + arm_dir * 0.035, Vector3(0.074, 0.050, 0.074),
+			18, 8, shirt.darkened(0.08), Basis(Quaternion(Vector3.UP, arm_dir)))
+		_tube_smooth(st, [
+			elbow,
+			elbow.lerp(wrist, 0.45) + Vector3(side * 0.004, 0.0, 0.012),
+			elbow.lerp(wrist, 0.80),
+			wrist,
+		], [0.064, 0.066, 0.056, 0.046], 16, SKIN)
+		_ellipsoid_smooth(st, wrist + Vector3(0.0, -0.052, 0.012),
+			Vector3(0.046, 0.062, 0.045), 16, 9, SKIN)
+		for fi in 4:
+			_ellipsoid_smooth(st,
+				Vector3(wrist.x - 0.0255 + 0.017 * float(fi), wrist.y - 0.100, wrist.z + 0.014),
+				Vector3(0.013, 0.034, 0.013), 12, 8, SKIN)
+		_ellipsoid_smooth(st, wrist + Vector3(-side * 0.036, -0.035, 0.032),
+			Vector3(0.018, 0.034, 0.018), 12, 8, SKIN,
+			Basis(Vector3.FORWARD, side * 0.30))
 
-	_prism(st, Vector3(0, 1.69, -0.005), Vector3(0, 1.78, -0.005), Vector2(0.138, 0.138), Vector2(0.152, 0.145), 8, cap)
-	_box(st, Vector3(0, 1.695, 0.155), Vector3(0.17, 0.022, 0.09), cap.darkened(0.3))
+	# Шея, голова, уши, нос, глаза, брови.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.475, 0.005), Vector3(0.060, 0.075, 0.060), 18, 10,
+		SKIN.darkened(0.04))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.595, 0.005), Vector3(0.123, 0.140, 0.122), 24, 14, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.588, 0.128), Vector3(0.031, 0.040, 0.036), 16, 9, SKIN)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.124, 1.602, 0.002),
+			Vector3(0.022, 0.040, 0.028), 14, 8, SKIN)
+		_ellipsoid_smooth(st, Vector3(side * 0.048, 1.633, 0.111),
+			Vector3(0.014, 0.013, 0.010), 14, 8, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.050, 1.661, 0.106),
+			Vector3(0.036, 0.012, 0.014), 14, 7, hair.darkened(0.15),
+			Basis(Vector3.FORWARD, side * 0.12))
+		# Короткие бакенбарды у висков, уши остаются открытыми.
+		_ellipsoid_smooth(st, Vector3(side * 0.112, 1.575, 0.020),
+			Vector3(0.019, 0.052, 0.024), 14, 8, hair)
+	# Волосы на затылке, усы и аккуратная бородка.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.585, -0.055), Vector3(0.116, 0.120, 0.090), 22, 12, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.556, 0.140), Vector3(0.024, 0.020, 0.022), 12, 7, hair)
+	for side: float in [-1.0, 1.0]:
+		_tube_smooth(st, [
+			Vector3(side * 0.012, 1.557, 0.138), Vector3(side * 0.042, 1.547, 0.142),
+			Vector3(side * 0.078, 1.541, 0.132), Vector3(side * 0.110, 1.553, 0.112),
+		], [0.018, 0.018, 0.017, 0.015], 12, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.502, 0.082), Vector3(0.060, 0.056, 0.042), 18, 10, hair)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.062, 1.535, 0.070),
+			Vector3(0.040, 0.065, 0.040), 16, 9, hair)
 
+	# Кепка по диаметру головы: околыш садится на лоб, тулья плавно расширяется,
+	# козырёк только спереди, сверху пуговка.
+	_lathe_smooth(st, Vector3(0.0, 1.664, -0.004), [
+		Vector2(0.104, 0.0), Vector2(0.114, 0.016), Vector2(0.120, 0.038),
+		Vector2(0.116, 0.052),
+	], 28, cap.darkened(0.18), 1.0, false, false)
+	_lathe_smooth(st, Vector3(0.0, 1.710, -0.007), [
+		Vector2(0.116, 0.0), Vector2(0.132, 0.014), Vector2(0.140, 0.034),
+		Vector2(0.132, 0.056), Vector2(0.090, 0.068), Vector2(0.0, 0.074),
+	], 28, cap, 1.0, false, false)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.668, 0.158), Vector3(0.106, 0.012, 0.066), 22, 6,
+		cap.darkened(0.30))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.780, -0.007), Vector3(0.016, 0.010, 0.016), 12, 6,
+		cap.darkened(0.25))
 	return _finish(st, "MasterIgnat")
 
 
