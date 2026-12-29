@@ -670,7 +670,7 @@ static func build_stepan_npc() -> Node3D:
 		var shoulder := Vector3(side * 0.255, 1.355, 0.0)
 		var elbow := Vector3(side * 0.335, 1.110, 0.015)
 		var wrist := Vector3(side * 0.350, 0.875, 0.065)
-		b.ball("shirt", shoulder, Vector3(0.098, 0.095, 0.095), 18, 10)
+		b.ball("shirt", shoulder, Vector3(0.090, 0.088, 0.088), 18, 10)
 		b.tube("shirt", [shoulder, shoulder.lerp(elbow, 0.5) + Vector3(side * 0.012, 0.0, 0.0), elbow], 0.086, 16)
 		b.ball("shirt", elbow, Vector3(0.082, 0.084, 0.082), 16, 9)
 		b.tube("shirt", [elbow, elbow.lerp(wrist, 0.55) + Vector3(side * 0.006, 0.0, 0.012), wrist], 0.073, 16)
@@ -706,6 +706,14 @@ static func build_stepan_npc() -> Node3D:
 	# Жилетка: две передние полы и спинка — оболочки по форме рубахи (над кушаком).
 	for side: float in [-1.0, 1.0]:
 		_shell_patch(b, "vest", 1.000, 1.385, 0.238, 0.222, side * 0.56, 0.39, 8, 7, 0.016)
+		# Лямка жилетки через плечо соединяет переднюю полу со спинкой.
+		b.tube("vest", [
+			Vector3(side * 0.140, 1.360, 0.195),
+			Vector3(side * 0.150, 1.415, 0.120),
+			Vector3(side * 0.155, 1.450, 0.0),
+			Vector3(side * 0.150, 1.415, -0.120),
+			Vector3(side * 0.140, 1.360, -0.195),
+		], 0.028, 12)
 	_shell_patch(b, "vest", 1.000, 1.385, 0.238, 0.222, PI, 1.05, 8, 10, 0.014)
 	for side: float in [-1.0, 1.0]:
 		b.ball("vest", Vector3(side * 0.130, 1.055, 0.214), Vector3(0.040, 0.030, 0.012), 14, 8, false)
@@ -722,8 +730,8 @@ static func build_stepan_npc() -> Node3D:
 		b.ball("skin", Vector3(side * 0.128, 1.585, 0.005), Vector3(0.022, 0.040, 0.028), 14, 8)
 		b.ball("leather", Vector3(side * 0.048, 1.620, 0.112), Vector3(0.013, 0.014, 0.010), 14, 8, false)
 		b.ball("beard", Vector3(side * 0.050, 1.645, 0.108), Vector3(0.036, 0.013, 0.014), 14, 6, false)
-		# Бакенбарды.
-		b.ball("beard", Vector3(side * 0.108, 1.540, 0.015), Vector3(0.038, 0.085, 0.070), 16, 9)
+		# Небольшие бакенбарды у висков — уши остаются видны.
+		b.ball("beard", Vector3(side * 0.112, 1.540, -0.012), Vector3(0.030, 0.072, 0.050), 16, 9)
 
 	# Пышные усы и борода из нескольких прядей.
 	b.ball("beard", Vector3(0.0, 1.552, 0.142), Vector3(0.024, 0.022, 0.022), 12, 7, false)
@@ -748,7 +756,8 @@ static func build_stepan_npc() -> Node3D:
 		Vector2(0.128, 0.0), Vector2(0.145, 0.018), Vector2(0.152, 0.040),
 		Vector2(0.142, 0.060), Vector2(0.100, 0.076), Vector2(0.0, 0.082),
 	], 24, Vector3.ZERO, false, false)
-	b.ball("leather", Vector3(0.0, 1.681, 0.145), Vector3(0.108, 0.014, 0.085), 20, 6)
+	# Козырёк — только спереди: плоский эллипс, сдвинутый к носку фуражки.
+	b.ball("leather", Vector3(0.0, 1.678, 0.172), Vector3(0.104, 0.013, 0.066), 20, 6)
 	b.ball("brass", Vector3(0.0, 1.700, 0.134), Vector3(0.020, 0.020, 0.010), 14, 6, false)
 	return _finish(b, "StepanNPC")
 
