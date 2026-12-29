@@ -567,15 +567,17 @@ static func build_workbench() -> Node3D:
 
 static func build_kvass_bottle(with_label_node: bool = true) -> Node3D:
 	var b := Builder.new()
-	b.lathe("amber", Vector3.ZERO, [Vector2(0.040, 0.0), Vector2(0.050, 0.012),
-		Vector2(0.050, 0.185), Vector2(0.042, 0.215), Vector2(0.021, 0.245),
-		Vector2(0.018, 0.295), Vector2(0.023, 0.300), Vector2(0.022, 0.312)], 12)
+	# Корпус — главный силуэт: на High/Ultra граней вдвое больше (seg).
+	b.lathe("amber", Vector3.ZERO, [Vector2(0.040, 0.0), Vector2(0.046, 0.004),
+		Vector2(0.050, 0.012), Vector2(0.050, 0.185), Vector2(0.042, 0.215),
+		Vector2(0.021, 0.245), Vector2(0.018, 0.295), Vector2(0.024, 0.302),
+		Vector2(0.024, 0.309), Vector2(0.019, 0.315)], GraphicsSettings.seg(14))
 	# Корковая пробка и бугельная скоба.
-	b.cyl("birch", Vector3(0.0, 0.325, 0.0), 0.017, 0.020, 0.028, 8)
+	b.cyl("birch", Vector3(0.0, 0.325, 0.0), 0.017, 0.020, 0.028, 10)
 	b.cyl("red", Vector3(0.0, 0.342, 0.0), 0.021, 0.019, 0.008, 8)
 	b.tube("steel", [Vector3(-0.021, 0.280, 0.0), Vector3(-0.028, 0.322, 0.0),
 		Vector3(-0.016, 0.348, 0.0), Vector3(0.016, 0.348, 0.0), Vector3(0.028, 0.322, 0.0),
-		Vector3(0.021, 0.280, 0.0)], 0.0025, 4)
+		Vector3(0.021, 0.280, 0.0)], 0.0025, 5)
 	b.lathe("steel", Vector3(0.0, 0.277, 0.0), [Vector2(0.0205, 0.0), Vector2(0.0205, 0.007)],
 		10, Vector3.ZERO, false, false)
 	var root := _finish(b, "KvassBottle")
@@ -588,7 +590,7 @@ static func build_kvass_bottle(with_label_node: bool = true) -> Node3D:
 static func _label_patch(radius: float, y0: float, y1: float, arc_deg: float) -> MeshInstance3D:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var steps := 7
+	var steps := 10
 	for i in steps + 1:
 		var u := float(i) / float(steps)
 		var a := deg_to_rad(arc_deg) * (u - 0.5)
