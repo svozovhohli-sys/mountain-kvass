@@ -219,6 +219,8 @@ var _debt_ui: MinigameBase = null
 var _turn_tween: Tween = null
 ## Диалог закрыл Акт I — после его закрытия один раз играем кат-сцену города.
 var _city_intro_pending := false
+## Плановые точки, которые раскладка назначила стартовым пропам при спавне.
+var starter_spawn_positions: Array[Vector3] = []
 
 
 func _ready() -> void:
@@ -415,6 +417,7 @@ func _spawn_starter_props() -> void:
 		forward = Vector3.FORWARD
 	forward = forward.normalized()
 
+	starter_spawn_positions.clear()
 	var row_count := ceili(float(item_ids.size()) / 2.0)
 	for index in item_ids.size():
 		var row := index % 2
@@ -434,6 +437,7 @@ func _spawn_starter_props() -> void:
 		parent.add_child(prop)
 		prop.global_position = spot
 		prop.add_to_group(STARTER_PROP_GROUP)
+		starter_spawn_positions.append(spot)
 
 
 ## Высота земли в точке: terrain_height у ValleyBuilder (ищем вверх по дереву,

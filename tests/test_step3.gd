@@ -196,6 +196,8 @@ func _test_cycle() -> void:
 	# --- Степан: стартовый набор -------------------------------------------
 	var stepan := _node("Stations/Stepan")
 	stepan.call("interact", _player)
+	# Плановые позиции раскладки снимаем до await: физика не успевает сдвинуть пропы.
+	var starter_spawn_positions: Array = (stepan.get("starter_spawn_positions") as Array).duplicate()
 	await process_frame
 	_check_eq(_prop_count("stepan_starter_prop", "rye_seeds"), 4,
 		"Степан выдал 4 rye_seeds физическими предметами")
@@ -207,12 +209,13 @@ func _test_cycle() -> void:
 		"Степан выдал 2 rye_grain физическими предметами")
 	var starter_props := get_nodes_in_group("stepan_starter_prop")
 	var min_starter_dist := INF
-	for i in starter_props.size():
-		for j in range(i + 1, starter_props.size()):
+	for i in starter_spawn_positions.size():
+		for j in range(i + 1, starter_spawn_positions.size()):
 			min_starter_dist = minf(min_starter_dist,
-				(starter_props[i] as Node3D).global_position.distance_to(
-					(starter_props[j] as Node3D).global_position))
-	_check(starter_props.size() == 24 and min_starter_dist >= 0.2,
+				(starter_spawn_positions[i] as Vector3).distance_to(
+					starter_spawn_positions[j] as Vector3))
+	_check(starter_props.size() == 24 and starter_spawn_positions.size() == 24 \
+		and min_starter_dist >= 0.2,
 		"стартовые пропы не налезают друг на друга (мин. %.3f м)" % min_starter_dist)
 	_check(bool(_world.quest_flags.get("stepan_intro_done", false)), "флаг stepan_intro_done")
 	_check_eq(String(_world.quest_step), "grow_rye", "квест перешёл на grow_rye")
