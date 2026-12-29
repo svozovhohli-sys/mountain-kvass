@@ -1471,7 +1471,8 @@ static func _mountain_color(height: float, side: float, snow_line: float, noise:
 ## Замкнутый скалистый хребет со снежными пиками вокруг начала координат,
 ## 2160 треугольников. radius — расстояние до гребня; подножие на y = -3,
 ## гребень от ~25 м, пики до ~62 м (высоты масштабируются вместе с radius).
-static func make_mountain_ring_mesh(radius: float = 115.0) -> ArrayMesh:
+## recesses: [{angle, half_angle, push}] — локально отодвинуть склон от порталов.
+static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = []) -> ArrayMesh:
 	var b := ColorBuilder.new()
 	var segments := 120
 	var scale := radius / 115.0
@@ -1516,6 +1517,21 @@ static func make_mountain_ring_mesh(radius: float = 115.0) -> ArrayMesh:
 			column.append(Vector3(sin(angle) * (radius + offset), y,
 				cos(angle) * (radius + offset)))
 		grid.append(column)
+	# Локальные выемки у порталов: нижние и средние ряды отодвигаются по
+	# радиусу, чтобы склон не влезал в тоннель; гребень и высоты не трогаем.
+	for i in segments:
+		var a := step * float(i)
+		for recess in recesses:
+			var dist := absf(angle_difference(a, float(recess["angle"])))
+			var half := float(recess["half_angle"])
+			if dist >= half:
+				continue
+			var weight := 0.5 + 0.5 * cos(PI * dist / half)
+			var push := float(recess["push"]) * weight
+			var dir := Vector3(sin(a), 0.0, cos(a))
+			for r in range(1, rows.size() - 1):
+				var v: Vector3 = grid[i][r]
+				grid[i][r] = v + dir * push
 	for i in segments:
 		var next := (i + 1) % segments
 		var a := step * (float(i) + 0.5)

@@ -123,7 +123,7 @@ const TERRAIN_STREAM_ROWS: Array[float] = [
 ## Плоские зоны долины (x_min, z_min, x_max, z_max): двор с домом, огородом,
 ## колодцем и сараем; двор Степана с мастерской. Здесь высота строго 0.0.
 const TERRAIN_FLAT_CENTER := Vector4(-18.0, -17.5, 30.0, 23.0)
-## Полоса дороги: полотно, обочины, лавка, остановка и порталы тоннелей.
+## Полоса дороги: полотно, обочины, лавка и порталы тоннелей.
 const TERRAIN_FLAT_ROAD := Vector4(-86.0, 52.0, 86.0, 69.0)
 ## Коридор дороги к городу за восточным порталом (x 70..121, z = 59 ± 9):
 ## рельеф срезан до нуля, как в долине, иначе холм (до ~2.4 м) прятал
@@ -425,7 +425,6 @@ const VEGETATION_BLOCK_RECTS: Array = [
 	Vector4(-7.3, 4.7, -5.4, 6.5),
 	Vector4(-6.1, 17.4, -4.9, 18.6),    # Баба Нина на опушке луга
 	Vector4(15.3, 13.5, 16.7, 14.9),   # Мастер Игнат перед навесом
-	Vector4(-6.3, 63.1, -1.7, 65.7),   # Павильон остановки на обочине
 	# Поляна лесной стоянки за ручьём (Снимок 21): кострище, скамейки, поленница
 	# и ульи. Трава, кусты и случайные валуны не лезут в костёр и под скамейки.
 	Vector4(-8.0, -40.0, 11.5, -26.0),
@@ -593,7 +592,6 @@ const TREE_CLEAR_CIRCLES: Array = [
 	[Vector2(18.5, 18.5), 8.5],     # мастерская
 	[Vector2(6.0, 55.0), 9.0],      # лавка
 	[Vector2(0.0, 59.0), 7.0],      # дорога у лавки
-	[Vector2(-4.0, 64.5), 3.4],     # павильон остановки на обочине
 	# Поляна с лесной стоянкой за ручьём: стволы не растут прямо в кострище и
 	# вокруг ульев, поэтому с мостика поляна читается просветом в лесу.
 	[Vector2(1.5, -33.0), 10.0],
@@ -2701,28 +2699,6 @@ func _build_road_and_shop() -> void:
 	var mailbox_z := ROAD_Z - 3.5
 	_block("wood_dark", Vector3(8.9, 0.55, mailbox_z), Vector3(0.1, 1.1, 0.1))
 	_block("metal", Vector3(8.9, 1.2, mailbox_z), Vector3(0.42, 0.34, 0.6))
-	# Остановка-павильон: полностью за краем проезжей части (дорога кончается
-	# на z = ROAD_Z + 3), на обочине — сзади крытая стенка, по бокам щиты,
-	# стойки стоят от земли до кровли (раньше «огрызки» висели в воздухе),
-	# внутри — лавка и бочонок. Спереди павильон открыт к дороге.
-	var stop_z := ROAD_Z + 6.3
-	_block("wood", Vector3(-4.0, 1.4, stop_z), Vector3(3.6, 2.8, 0.16), 0.0, 0.0, 0.0, true)
-	_block("wood_light", Vector3(-5.72, 1.42, stop_z - 1.0), Vector3(0.16, 2.85, 1.9), 0.0, 0.0, 0.0, true)
-	_block("wood_light", Vector3(-2.28, 1.42, stop_z - 1.0), Vector3(0.16, 2.85, 1.9), 0.0, 0.0, 0.0, true)
-	# Кровля с уклоном к стене; передний край выше, задний садится на стенку.
-	_block("roof_green", Vector3(-4.0, 2.9, stop_z - 0.85), Vector3(4.2, 0.16, 2.6), 0.0, 4.0, 0.0)
-	_block("wood_dark", Vector3(-4.0, 2.84, stop_z - 2.12), Vector3(4.2, 0.14, 0.07))
-	# Стойки: от земли до кровли, верх утоплен в плиту крыши — щелей нет.
-	_block("wood_dark", Vector3(-5.7, 1.5, stop_z - 2.0), Vector3(0.16, 3.0, 0.16), 0.0, 0.0, 0.0, true)
-	_block("wood_dark", Vector3(-2.3, 1.5, stop_z - 2.0), Vector3(0.16, 3.0, 0.16), 0.0, 0.0, 0.0, true)
-	# Лавка вдоль задней стенки: сиденье, ножки, спинка.
-	_block("wood_light", Vector3(-4.0, 0.47, stop_z - 0.45), Vector3(2.4, 0.1, 0.46))
-	_block("wood_dark", Vector3(-4.9, 0.22, stop_z - 0.45), Vector3(0.1, 0.44, 0.4))
-	_block("wood_dark", Vector3(-3.1, 0.22, stop_z - 0.45), Vector3(0.1, 0.44, 0.4))
-	_block("wood_light", Vector3(-4.0, 0.82, stop_z - 0.22), Vector3(2.4, 0.34, 0.08))
-	# Бочонок кваса в углу павильона.
-	_cyl_block("wood", Vector3(-2.75, 0.4, stop_z - 1.6), 0.30, 0.80)
-	_cyl_block("metal", Vector3(-2.75, 0.62, stop_z - 1.6), 0.315, 0.05)
 
 
 ## Портал тоннеля на обоих концах дороги: дорога не врезается в склон, а
@@ -2749,29 +2725,31 @@ func _tunnel_portal(x: float) -> void:
 	_block("stone_dark", Vector3(x + inward * 0.3, 5.6, z), Vector3(2.6, 1.5, 9.4))
 	_block("stone_dark", Vector3(x + inward * 0.6, 6.75, z), Vector3(2.4, 0.9, 7.6))
 
-	# Обделка проёма: тёмные стены и потолок уводят проём на 2.3 м в склон,
-	# поэтому изнутри видна не заглушка вплотную к арке, а короткий тоннель.
-	var lining_x := x + inward * 1.55
+	# Обделка проёма: начинается от задней грани пилонов (x + inward*0.9),
+	# внутренние грани ровно на z ±3.2 и y = 3.4 (встык с пилонами и
+	# перемычкой — без продольных щелей), и доходит до задника x + inward*2.6.
+	var lining_x := x + inward * 1.8
 	for side in [-1.0, 1.0]:
-		_block("stone_dark", Vector3(lining_x, 1.7, z + side * 3.0),
-			Vector3(2.3, 3.4, 0.5))
-	_block("stone_dark", Vector3(lining_x, 3.62, z), Vector3(2.3, 0.45, 6.0))
+		_block("stone_dark", Vector3(lining_x, 1.7, z + side * 3.45),
+			Vector3(1.8, 3.4, 0.5))
+	_block("stone_dark", Vector3(lining_x, 3.625, z), Vector3(1.8, 0.45, 7.4))
 
-	# Матовый чёрный задник в глубине: дальше проёма не видно ничего.
+	# Матовый чёрный задник в глубине: больше проёма с запасом по z и y и
+	# низом ниже земли, чтобы луч из долины сквозь проём всегда попадал в него.
 	# У городского портала (x > 0) он отдельным узлом: после Акта I CityGate
 	# скрывает его, открывая проезд.
 	if x > 0.0:
 		var backdrop := MeshInstance3D.new()
 		backdrop.name = "CityGateBackdrop"
 		var backdrop_mesh := BoxMesh.new()
-		backdrop_mesh.size = Vector3(0.14, 3.4, 6.4)
+		backdrop_mesh.size = Vector3(0.14, 4.4, 9.0)
 		backdrop_mesh.material = _materials["tunnel_dark"]
 		backdrop.mesh = backdrop_mesh
-		backdrop.position = Vector3(x + inward * 2.6, 1.7, z)
+		backdrop.position = Vector3(x + inward * 2.6, 1.8, z)
 		add_child(backdrop)
 		city_gate_backdrop = backdrop
 	else:
-		_block("tunnel_dark", Vector3(x + inward * 2.6, 1.7, z), Vector3(0.14, 3.4, 6.4))
+		_block("tunnel_dark", Vector3(x + inward * 2.6, 1.8, z), Vector3(0.14, 4.4, 9.0))
 
 
 # ---------------------------------------------------------------------------
@@ -2931,9 +2909,19 @@ func _build_mountains() -> void:
 	# 2160 треугольников и ровно один draw call. Тень выключена: хребет стоит
 	# на 92–130 м от центра, его тень не видна, а теневой проход геометрии на
 	# HD 8670M стоил бы кадра.
+	# Склон хребта у порталов тоннелей локально отодвигаем: иначе гора
+	# влезает внутрь проёма и видна перед чёрным задником.
+	var portal_recesses: Array = []
+	for side in [-1.0, 1.0]:
+		var px: float = float(side) * TUNNEL_PORTAL_X
+		portal_recesses.append({
+			"angle": atan2(px, ROAD_Z),
+			"half_angle": 0.11,
+			"push": 8.0,
+		})
 	var instance := MeshInstance3D.new()
 	instance.name = "MountainRing"
-	instance.mesh = KvassModels.make_mountain_ring_mesh(MOUNTAIN_RING_RADIUS)
+	instance.mesh = KvassModels.make_mountain_ring_mesh(MOUNTAIN_RING_RADIUS, portal_recesses)
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	_mountain_foot_collision()
