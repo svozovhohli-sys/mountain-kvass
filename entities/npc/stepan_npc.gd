@@ -309,6 +309,10 @@ func interact(player: Node) -> void:
 		WorldState.quest_flags[Story.FLAG_STEPAN_QUEST_DONE] = true
 		Story.refresh_school_unlock()
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
+		# Флаг поставлен напрямую, а гейтованные чертежи (BlueprintPickup) слушают
+		# именно state_changed: без сигнала чертёж разливочного станка оставался
+		# скрытым до перезагрузки сейва.
+		EventBus.state_changed.emit(Story.FLAG_ACT1_DONE)
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
 		get_tree().call_group("city_gate", "refresh")
 		_city_intro_pending = true

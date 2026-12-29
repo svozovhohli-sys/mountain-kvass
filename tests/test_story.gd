@@ -127,8 +127,16 @@ func _test_act1() -> void:
 	_world.quest_flags["stepan_intro_done"] = true
 	_world.quest_flags["stepan_reward_paid"] = true
 	root.add_child(stepan)
+	# Гейтованный чертёж (BlueprintPickup) всплывает по state_changed, а не
+	# только при загрузке сейва: Акт I обязан прислать этот сигнал.
+	var changed: Array = []
+	var catcher := func(topic: String) -> void: changed.append(topic)
+	_bus.state_changed.connect(catcher)
 	stepan.call("interact", null)
+	_bus.state_changed.disconnect(catcher)
 	_check(bool(_world.quest_flags.get("act1_done", false)), "разговор со Степаном завершает Акт I")
+	_check(changed.has("act1_done"),
+		"разговор со Степаном шлёт state_changed(act1_done) — чертёж разливочного станка всплывает")
 	_check_eq(String(_story.get_act_label()), "Акт II — Ремесло и корни", "после тетради — Акт II")
 	stepan.call("_on_dialog_finished")
 	stepan.free()
