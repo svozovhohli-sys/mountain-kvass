@@ -92,10 +92,8 @@ const WHEEL_LOCAL: Array[Vector3] = [
 const TIRE_SCALE := Vector3(WHEEL_RADIUS * 2.0, WHEEL_WIDTH, WHEEL_RADIUS * 2.0)
 const HUB_SCALE := Vector3(0.50, WHEEL_WIDTH + 0.04, 0.50)
 const WHEEL_STATIC_COUNT := 12
-## Крылья — плавная дуга из коробок вокруг колеса (11 сегментов, шаг 14°).
+## Крылья — плавная дуга вокруг колеса; радиус и толщина полосы.
 const FENDER_RADIUS := 0.55
-const FENDER_ANGLES: Array[float] = [20.0, 34.0, 48.0, 62.0, 76.0, 90.0,
-	104.0, 118.0, 132.0, 146.0, 160.0]
 
 # --- Коллизия ---
 ## Корпус (рама, капот, двери, борта) и кабина — под размеры модели.
@@ -235,6 +233,7 @@ func _ready() -> void:
 	super._ready()
 	add_to_group(TRUCK_GROUP)
 	_build_body()
+	_build_fenders()
 	_build_glass()
 	_build_cabin_rounds()
 	_build_wheels()
@@ -1355,15 +1354,6 @@ func _build_body() -> void:
 		[Vector3(-0.814, 1.06, -0.40), Vector3(0.012, 0.22, 0.96), CREAM],
 		[Vector3(0.814, 1.06, -0.40), Vector3(0.012, 0.22, 0.96), CREAM],
 	]
-	# --- арочные крылья над всеми четырьмя колёсами ---
-	for wheel in WHEEL_LOCAL:
-		for angle in FENDER_ANGLES:
-			var a := deg_to_rad(angle)
-			parts.append([
-				Vector3(signf(wheel.x) * 0.87,
-					WHEEL_RADIUS + sin(a) * FENDER_RADIUS, wheel.z + cos(a) * FENDER_RADIUS),
-				Vector3(0.34, 0.07, 0.34), BODY, Vector3(90.0 - angle, 0, 0),
-			])
 	var instance := _make_colored_multimesh(parts, "Body")
 	add_child(instance)
 
@@ -1417,13 +1407,7 @@ func _build_wheels() -> void:
 	_wheels_mm = MultiMesh.new()
 	_wheels_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_wheels_mm.use_colors = true
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = 0.5
-	cylinder.bottom_radius = 0.5
-	cylinder.height = 1.0
-	cylinder.radial_segments = GraphicsSettings.seg(32)
-	cylinder.rings = 1
-	_wheels_mm.mesh = cylinder
+	_wheels_mm.mesh = _make_revolved_puck(GraphicsSettings.seg(40))
 	_wheels_mm.instance_count = WHEEL_STATIC_COUNT
 	for index in 4:
 		_wheels_mm.set_instance_color(index, TIRE)
@@ -1456,7 +1440,113 @@ func _build_wheels() -> void:
 	add_child(instance)
 
 
-## Спицы дисков: по две перекладины на колесо. Они крутятся вместе с колесом,
+## Гладкие дуги крыльев над всеми колёсами: один меш с цветом вершин (1 draw call).
+## Каждая дуга — полоса-сегмент по радиусу вокруг колеса (16°…164°), с толщиной.
+func _build_fenders() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := GraphicsSettings.seg(30)
+	var a0 := deg_to_rad(16.0)
+	var a1 := deg_to_rad(164.0)
+	var r_out := FENDER_RADIUS + 0.035
+	var r_in := FENDER_RADIUS - 0.035
+	for wheel in WHEEL_LOCAL:
+		var x0 := signf(wheel.x) * 0.70
+		var x1 := signf(wheel.x) * 1.04
+		for i in segments:
+			var ta := lerpf(a0, a1, float(i) / float(segments))
+			var tb := lerpf(a0, a1, float(i + 1) / float(segments))
+			var oa := Vector2(wheel.y + sin(ta) * r_out, wheel.z + cos(ta) * r_out)
+			var ob := Vector2(wheel.y + sin(tb) * r_out, wheel.z + cos(tb) * r_out)
+			var ia := Vector2(wheel.y + sin(ta) * r_in, wheel.z + cos(ta) * r_in)
+			var ib := Vector2(wheel.y + sin(tb) * r_in, wheel.z + cos(tb) * r_in)
+			var o0a := Vector3(x0, oa.x, oa.y)
+			var o1a := Vector3(x1, oa.x, oa.y)
+			var o0b := Vector3(x0, ob.x, ob.y)
+			var o1b := Vector3(x1, ob.x, ob.y)
+			var i0a := Vector3(x0, ia.x, ia.y)
+			var i1a := Vector3(x1, ia.x, ia.y)
+			var i0b := Vector3(x0, ib.x, ib.y)
+			var i1b := Vector3(x1, ib.x, ib.y)
+			_fender_quad(st, o0a, o1a, o1b, o0b)
+			_fender_quad(st, i0b, i1b, i1a, i0a)
+			_fender_quad(st, o0b, o0a, i0a, i0b)
+			_fender_quad(st, o1a, o1b, i1b, i1a)
+		# Торцы дуги.
+		var oa0 := Vector2(wheel.y + sin(a0) * r_out, wheel.z + cos(a0) * r_out)
+		var ia0 := Vector2(wheel.y + sin(a0) * r_in, wheel.z + cos(a0) * r_in)
+		var oa1 := Vector2(wheel.y + sin(a1) * r_out, wheel.z + cos(a1) * r_out)
+		var ia1 := Vector2(wheel.y + sin(a1) * r_in, wheel.z + cos(a1) * r_in)
+		_fender_quad(st,
+			Vector3(x0, oa0.x, oa0.y), Vector3(x0, ia0.x, ia0.y),
+			Vector3(x1, ia0.x, ia0.y), Vector3(x1, oa0.x, oa0.y))
+		_fender_quad(st,
+			Vector3(x1, oa1.x, oa1.y), Vector3(x1, ia1.x, ia1.y),
+			Vector3(x0, ia1.x, ia1.y), Vector3(x0, oa1.x, oa1.y))
+	st.generate_normals()
+	var mesh := st.commit()
+	var instance := MeshInstance3D.new()
+	instance.name = "Fenders"
+	instance.mesh = mesh
+	instance.material_override = _vertex_color_material()
+	add_child(instance)
+
+
+func _fender_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for p in [a, b, c, a, c, d]:
+		st.set_color(BODY)
+		st.add_vertex(p)
+
+
+func _make_revolved_puck(sides: int) -> ArrayMesh:
+	# Точёный «диск»: скруглённые плечики и плоские торцы. Идёт и на шины,
+	# и на ступицы, и на фары — форма читается гладкой на любом масштабе.
+	var profile: Array[Vector2] = [
+		Vector2(0.36, -0.50), Vector2(0.45, -0.485), Vector2(0.492, -0.43),
+		Vector2(0.50, -0.34), Vector2(0.50, 0.34), Vector2(0.492, 0.43),
+		Vector2(0.45, 0.485), Vector2(0.36, 0.50),
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in profile.size() - 1:
+		var lo: Vector2 = profile[k]
+		var hi: Vector2 = profile[k + 1]
+		for i in sides:
+			var a0 := TAU * float(i) / float(sides)
+			var a1 := TAU * float(i + 1) / float(sides)
+			var l0 := Vector3(cos(a0) * lo.x, lo.y, sin(a0) * lo.x)
+			var l1 := Vector3(cos(a1) * lo.x, lo.y, sin(a1) * lo.x)
+			var h0 := Vector3(cos(a0) * hi.x, hi.y, sin(a0) * hi.x)
+			var h1 := Vector3(cos(a1) * hi.x, hi.y, sin(a1) * hi.x)
+			st.add_vertex(h1)
+			st.add_vertex(h0)
+			st.add_vertex(l0)
+			st.add_vertex(h1)
+			st.add_vertex(l0)
+			st.add_vertex(l1)
+	var bottom_center := Vector3(0.0, profile[0].y, 0.0)
+	var top_center := Vector3(0.0, profile[profile.size() - 1].y, 0.0)
+	for i in sides:
+		var a0 := TAU * float(i) / float(sides)
+		var a1 := TAU * float(i + 1) / float(sides)
+		var b0 := Vector3(cos(a0) * profile[0].x, profile[0].y, sin(a0) * profile[0].x)
+		var b1 := Vector3(cos(a1) * profile[0].x, profile[0].y, sin(a1) * profile[0].x)
+		var t0 := Vector3(cos(a0) * profile[profile.size() - 1].x,
+			profile[profile.size() - 1].y, sin(a0) * profile[profile.size() - 1].x)
+		var t1 := Vector3(cos(a1) * profile[profile.size() - 1].x,
+			profile[profile.size() - 1].y, sin(a1) * profile[profile.size() - 1].x)
+		st.add_vertex(bottom_center)
+		st.add_vertex(b0)
+		st.add_vertex(b1)
+		st.add_vertex(top_center)
+		st.add_vertex(t1)
+		st.add_vertex(t0)
+	st.index()
+	st.generate_normals()
+	return st.commit()
+
+
+## Спицы дисков: по три перекладины на колесо (звезда на шесть лучей). Они крутятся вместе с колесом,
 ## поэтому вращение читается глазом, хотя шина — гладкий цилиндр.
 func _build_spokes() -> void:
 	_spokes_mm = MultiMesh.new()
