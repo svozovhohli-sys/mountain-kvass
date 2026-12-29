@@ -16,10 +16,18 @@ const PickupTruckScript := preload("res://entities/vehicle/pickup_truck.gd")
 ## Радиус сдачи: совпадает с PickupTruck.SHOP_RANGE (8.0 м, плоская дистанция).
 const SHOP_RANGE := 8.0
 
+## Точка прилавка для ItemAccess и настройки окна (долина / город).
+@export var shop_point: Vector3 = ShopUi.SHOP_POINT
+@export var title: String = "Лавка у дороги"
+@export var mode: String = "valley"
+
 
 func _build_minigame(_player: Node) -> MinigameBase:
 	var ui := ShopUi.new()
 	ui.name = "ShopUi"
+	ui.shop_point = shop_point
+	ui.title = title
+	ui.mode = mode
 	return ui
 
 

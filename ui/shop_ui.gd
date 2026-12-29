@@ -157,6 +157,13 @@ var _forest_box: VBoxContainer
 var _infusion_box: VBoxContainer
 var _equipment_box: VBoxContainer
 var _status_label: Label
+var _supply_grid: GridContainer = null
+## Настройки окна: задаются до добавления в дерево (город/долина).
+var shop_point: Vector3 = SHOP_POINT
+var title := "Лавка у дороги"
+## "valley" — лавка долины; "city_sales" — продажа кваса и заказы;
+## "city_supply" — закупка расходников за наличные.
+var mode := "valley"
 var _haggle: MinigameBase = null
 ## Индекс текущего покупателя в CLIENTS; меняется после каждой сделки торга.
 var _client_index := 0
@@ -387,11 +394,11 @@ func infuse(kind: String) -> bool:
 		return false
 	if not _consume(ingredient, 1):
 		# Классику вернём, чтобы ингредиент не пропал зря.
-		ItemAccess.give_near(get_tree(), SHOP_POINT, BOTTLE, 1, true)
+		ItemAccess.give_near(get_tree(), shop_point, BOTTLE, 1, true)
 		_rebuild()
 		return false
 	# Новый сорт тоже появляется физически: руки → тачка → пол у прилавка.
-	ItemAccess.give_near(get_tree(), SHOP_POINT, String(data["bottle"]), 1, true)
+	ItemAccess.give_near(get_tree(), shop_point, String(data["bottle"]), 1, true)
 	_set_status("Настояно: %s" % String(data["name"]))
 	_rebuild()
 	return true
@@ -417,6 +424,24 @@ func sell_vinegar() -> void:
 		return
 	WorldState.apply_intent({"action": "add_money", "amount": VINEGAR_PRICE})
 	_set_status("Уксус сдан за %d ₽" % VINEGAR_PRICE)
+	_rebuild()
+
+
+## Покупка у прилавка: деньги списываются, товар появляется физически —
+## руки (если свободны), ближайшая тачка, иначе PhysProp у shop_point.
+func buy_item(item_id: String, price: int) -> void:
+	if _haggle != null:
+		return
+	if WorldState.money < price:
+		_set_status("Не хватает денег")
+		return
+	WorldState.apply_intent({"action": "add_money", "amount": -price})
+	var given := ItemAccess.give_near(get_tree(), shop_point, item_id, 1, true)
+	if given <= 0:
+		WorldState.apply_intent({"action": "add_money", "amount": price})
+		_set_status("Не удалось выдать товар")
+		return
+	_set_status("Куплено: %s за %d ₽" % [_item_name(item_id), price])
 	_rebuild()
 
 
@@ -463,7 +488,7 @@ func _find_truck() -> Node:
 
 
 ## Пикап, стоящий у прилавка (плоская дистанция ≤ TRUCK_SHOP_REACH). Нужен
-## только для подсказки: сам учёт товара делает ItemAccess по SHOP_POINT.
+## только для подсказки: сам учёт товара делает ItemAccess по shop_point.
 func _shop_truck() -> Node:
 	var truck := _find_truck()
 	if truck == null or not _truck_at_shop(truck):
@@ -476,7 +501,7 @@ func _truck_at_shop(truck: Node) -> bool:
 	if node == null:
 		return false
 	var here := Vector2(node.global_position.x, node.global_position.z)
-	var shop := Vector2(SHOP_POINT.x, SHOP_POINT.z)
+	var shop := Vector2(shop_point.x, shop_point.z)
 	return here.distance_to(shop) <= TRUCK_SHOP_REACH
 
 
@@ -484,14 +509,14 @@ func _truck_at_shop(truck: Node) -> bool:
 ## пикапа (ItemAccess). Это число видят карточки («у вас: N») и по нему
 ## считается, что вообще можно продать: «есть в наличии» = «можно взять».
 func _have(item_id: String) -> int:
-	return ItemAccess.count_near(get_tree(), SHOP_POINT, item_id)
+	return ItemAccess.count_near(get_tree(), shop_point, item_id)
 
 
 ## Публичная: сдать заказ долины (деньги, списание товара и флаги — в ValleyContracts).
 func deliver_contract(contract_id: String) -> bool:
 	if _haggle != null:
 		return false
-	var result: Dictionary = ValleyContractsScript.deliver(contract_id, get_tree(), SHOP_POINT)
+	var result: Dictionary = ValleyContractsScript.deliver(contract_id, get_tree(), shop_point)
 	if not bool(result.get("ok", false)):
 		match String(result.get("error", "")):
 			"not_enough":
@@ -618,7 +643,7 @@ func _mark_first_sale() -> void:
 func _consume(item_id: String, qty: int) -> bool:
 	if qty <= 0:
 		return true
-	return ItemAccess.consume_near(get_tree(), SHOP_POINT, item_id, qty) >= qty
+	return ItemAccess.consume_near(get_tree(), shop_point, item_id, qty) >= qty
 
 
 # ---------------------------------------------------------------------------
@@ -656,7 +681,7 @@ func _build_ui() -> void:
 	margin.add_child(box)
 	_vbox = box
 
-	_title_label = _make_label("Лавка у дороги", TITLE_FONT_SIZE, Color(1.0, 0.92, 0.74))
+	_title_label = _make_label(title, TITLE_FONT_SIZE, Color(1.0, 0.92, 0.74))
 	box.add_child(_title_label)
 
 	_money_label = _make_label("", MONEY_FONT_SIZE, Color(0.92, 0.93, 0.86))
@@ -676,64 +701,74 @@ func _build_ui() -> void:
 	scroll.add_child(content)
 	_content = content
 
-	_add_section(content, "Продажа кваса")
+	if mode != "city_supply":
+		_add_section(content, "Продажа кваса")
 
-	# Подсказка динамическая: зависит от того, куплена ли касса самообслуживания.
-	_sell_hint_label = _make_label("", HINT_FONT_SIZE, Color(0.7, 0.73, 0.67), true)
-	content.add_child(_sell_hint_label)
+		# Подсказка динамическая: зависит от того, куплена ли касса самообслуживания.
+		_sell_hint_label = _make_label("", HINT_FONT_SIZE, Color(0.7, 0.73, 0.67), true)
+		content.add_child(_sell_hint_label)
 
-	_sell_flow = _make_flow()
-	content.add_child(_sell_flow)
+		_sell_flow = _make_flow()
+		content.add_child(_sell_flow)
 
-	_orders_box = _make_section_box(content)
-	_orders_title = _add_section(
-		_orders_box,
-		"Заказы (+50%)",
-		"Соседи просят квас и лесные дары к сроку: за срочность платят на 35–50% больше."
-	)
+		_orders_box = _make_section_box(content)
+		_orders_title = _add_section(
+			_orders_box,
+			"Заказы (+50%)",
+			"Соседи просят квас и лесные дары к сроку: за срочность платят на 35–50% больше."
+		)
 
-	_contracts_flow = _make_flow()
-	_orders_box.add_child(_contracts_flow)
+		_contracts_flow = _make_flow()
+		_orders_box.add_child(_contracts_flow)
 
-	_forest_box = _make_section_box(content)
-	_add_section(
-		_forest_box,
-		"Скупка лесных даров",
-		"Ягоды, грибы и травы лавка берёт поштучно: поход в лес окупается."
-	)
+	if mode == "valley":
+		_forest_box = _make_section_box(content)
+		_add_section(
+			_forest_box,
+			"Скупка лесных даров",
+			"Ягоды, грибы и травы лавка берёт поштучно: поход в лес окупается."
+		)
 
-	_forest_flow = _make_flow()
-	_forest_box.add_child(_forest_flow)
+		_forest_flow = _make_flow()
+		_forest_box.add_child(_forest_flow)
 
-	_infusion_box = _make_section_box(content)
-	_add_section(
-		_infusion_box,
-		"Настои из лесных даров",
-		"Классическая бутылка + ягоды или травы — новый сорт без бочки."
-	)
+		_infusion_box = _make_section_box(content)
+		_add_section(
+			_infusion_box,
+			"Настои из лесных даров",
+			"Классическая бутылка + ягоды или травы — новый сорт без бочки."
+		)
 
-	_infusion_flow = _make_flow()
-	_infusion_box.add_child(_infusion_flow)
+		_infusion_flow = _make_flow()
+		_infusion_box.add_child(_infusion_flow)
 
-	_equipment_box = _make_section_box(content)
-	_add_section(_equipment_box, "Оборудование лавки", "Разовая покупка: меняет правила продажи кваса.")
+		_equipment_box = _make_section_box(content)
+		_add_section(_equipment_box, "Оборудование лавки", "Разовая покупка: меняет правила продажи кваса.")
 
-	_equipment_flow = _make_flow()
-	_equipment_box.add_child(_equipment_flow)
+		_equipment_flow = _make_flow()
+		_equipment_box.add_child(_equipment_flow)
 
-	_add_section(content, "Долг кредитору", "Платить можно частями.")
+		_add_section(content, "Долг кредитору", "Платить можно частями.")
 
-	var debt_row := HBoxContainer.new()
-	debt_row.add_theme_constant_override("separation", CARD_SEPARATION)
-	content.add_child(debt_row)
+		var debt_row := HBoxContainer.new()
+		debt_row.add_theme_constant_override("separation", CARD_SEPARATION)
+		content.add_child(debt_row)
 
-	var pay_100 := _make_button("Погасить 100 ₽", Vector2(170, 30))
-	pay_100.pressed.connect(pay_debt.bind(100))
-	debt_row.add_child(pay_100)
+		var pay_100 := _make_button("Погасить 100 ₽", Vector2(170, 30))
+		pay_100.pressed.connect(pay_debt.bind(100))
+		debt_row.add_child(pay_100)
 
-	var pay_all := _make_button("Погасить всё, что можно", Vector2(230, 30))
-	pay_all.pressed.connect(pay_debt.bind(0))
-	debt_row.add_child(pay_all)
+		var pay_all := _make_button("Погасить всё, что можно", Vector2(230, 30))
+		pay_all.pressed.connect(pay_debt.bind(0))
+		debt_row.add_child(pay_all)
+
+	if mode == "city_supply":
+		_add_section(content, "Товары", "Расходники и материалы — с доставкой к прилавку.")
+		_supply_grid = GridContainer.new()
+		_supply_grid.columns = 2
+		_supply_grid.add_theme_constant_override("h_separation", CARD_SEPARATION)
+		_supply_grid.add_theme_constant_override("v_separation", CARD_SEPARATION)
+		content.add_child(_supply_grid)
 
 	_status_label = _make_label("", STATUS_FONT_SIZE, Color(0.82, 0.88, 0.74), true)
 	box.add_child(_status_label)
@@ -771,9 +806,9 @@ func _add_section(parent: Node, text: String, hint: String = "") -> Label:
 	return label
 
 
-## Заказы открываются после первой продажи.
+## Заказы открываются после первой продажи (в городе — сразу).
 func _orders_open() -> bool:
-	return bool(WorldState.quest_flags.get("first_sale_done", false))
+	return mode == "city_sales" or bool(WorldState.quest_flags.get("first_sale_done", false))
 
 
 ## Скупка лесных даров — после знакомства с Ниной (урок сбора у неё же).
@@ -808,19 +843,24 @@ func _kind_known(item_id: String) -> bool:
 
 
 func _rebuild() -> void:
-	if _sell_flow == null:
+	if _content == null:
 		return
 	_clear_children(_sell_flow)
 	_clear_children(_contracts_flow)
 	_clear_children(_forest_flow)
+	_clear_children(_supply_grid)
 	_clear_children(_infusion_flow)
 	_clear_children(_equipment_flow)
 
 	# Сюжетные секции: видны только после своей точки открытия (см. шапку).
-	_orders_box.visible = _orders_open()
-	_forest_box.visible = _forest_open()
-	_infusion_box.visible = _act2_open()
-	_equipment_box.visible = _act2_open()
+	if _orders_box != null:
+		_orders_box.visible = _orders_open()
+	if _forest_box != null:
+		_forest_box.visible = _forest_open()
+	if _infusion_box != null:
+		_infusion_box.visible = _act2_open()
+	if _equipment_box != null:
+		_equipment_box.visible = _act2_open()
 
 	# Источники рядом — только подсказка: без игрока в группе вернётся "Нет доступа".
 	var near_sources := ItemAccess.describe_sources_near(ItemAccess.get_player(get_tree()) as Node3D)
@@ -844,65 +884,72 @@ func _rebuild() -> void:
 			)
 
 	# Сорта кваса: классика всегда, остальные — по сюжету и с первой полученной бутылки.
-	if _kind_known(BOTTLE):
-		_add_sell_card(
-			"bottle",
-			"Бутылка кваса — классика",
-			"Ржаной сорт. Этикетка — косметика, на цену не влияет.",
-			bottle_price(),
-			_have(BOTTLE),
-			sell_bottle_pressed,
-			sell_bottle_haggled
-		)
-	if _kind_known(OKROSHKA_BOTTLE):
-		_add_sell_card(
-			"bottle_okroshka",
-			"Бутылка кваса — окрошечный",
-			"Летний сорт, лавка берёт дороже.",
-			okroshka_price(),
-			_have(OKROSHKA_BOTTLE),
-			sell_okroshka_pressed,
-			sell_okroshka_haggled
-		)
-	if _kind_known(BERRY_BOTTLE):
-		_add_sell_card(
-			"bottle_berry",
-			"Бутылка кваса — ягодный",
-			"Настой на лесных ягодах: рубиновый, с кислинкой.",
-			berry_price(),
-			_have(BERRY_BOTTLE),
-			sell_berry_pressed,
-			sell_berry_haggled
-		)
-	if _kind_known(HERBAL_BOTTLE):
-		_add_sell_card(
-			"bottle_herbal",
-			"Бутылка кваса — травяной",
-			"Настой на диких травах: лёгкий, луговой.",
-			herbal_price(),
-			_have(HERBAL_BOTTLE),
-			sell_herbal_pressed,
-			sell_herbal_haggled
-		)
-	if _kind_known(VINEGAR):
-		_add_sell_card(
-			"vinegar",
-			"Уксусный квас",
-			"Перекис — не беда: лавка берёт и такой.",
-			VINEGAR_PRICE,
-			_have(VINEGAR),
-			sell_vinegar,
-			Callable()
-		)
+	if _sell_flow != null:
+		if _kind_known(BOTTLE):
+			_add_sell_card(
+				"bottle",
+				"Бутылка кваса — классика",
+				"Ржаной сорт. Этикетка — косметика, на цену не влияет.",
+				bottle_price(),
+				_have(BOTTLE),
+				sell_bottle_pressed,
+				sell_bottle_haggled
+			)
+		if _kind_known(OKROSHKA_BOTTLE):
+			_add_sell_card(
+				"bottle_okroshka",
+				"Бутылка кваса — окрошечный",
+				"Летний сорт, лавка берёт дороже.",
+				okroshka_price(),
+				_have(OKROSHKA_BOTTLE),
+				sell_okroshka_pressed,
+				sell_okroshka_haggled
+			)
+		if _kind_known(BERRY_BOTTLE):
+			_add_sell_card(
+				"bottle_berry",
+				"Бутылка кваса — ягодный",
+				"Настой на лесных ягодах: рубиновый, с кислинкой.",
+				berry_price(),
+				_have(BERRY_BOTTLE),
+				sell_berry_pressed,
+				sell_berry_haggled
+			)
+		if _kind_known(HERBAL_BOTTLE):
+			_add_sell_card(
+				"bottle_herbal",
+				"Бутылка кваса — травяной",
+				"Настой на диких травах: лёгкий, луговой.",
+				herbal_price(),
+				_have(HERBAL_BOTTLE),
+				sell_herbal_pressed,
+				sell_herbal_haggled
+			)
+		if _kind_known(VINEGAR):
+			_add_sell_card(
+				"vinegar",
+				"Уксусный квас",
+				"Перекис — не беда: лавка берёт и такой.",
+				VINEGAR_PRICE,
+				_have(VINEGAR),
+				sell_vinegar,
+				Callable()
+			)
 
-	if _orders_open():
+	if _orders_box != null and _orders_open():
 		_render_contracts()
 
-	for good in ShopCatalogScript.SELL_GOODS:
-		_add_forest_card(good)
+	if _forest_flow != null:
+		for good in ShopCatalogScript.SELL_GOODS:
+			_add_forest_card(good)
 
-	for kind in INFUSIONS:
-		_add_infusion_card(String(kind))
+	if _supply_grid != null:
+		for good in ShopCatalogScript.SUPPLY_GOODS:
+			_add_supply_card(good)
+
+	if _infusion_flow != null:
+		for kind in INFUSIONS:
+			_add_infusion_card(String(kind))
 
 	_add_self_checkout_card()
 	# Карточки только что пересобраны: применяем к новым узлам текущий масштаб.
@@ -1161,6 +1208,62 @@ func _add_self_checkout_card() -> void:
 	_equipment_flow.add_child(card)
 
 
+## Карточка магазина товаров: покупка идёт тем же ItemAccess, что и продажа.
+func _add_supply_card(good: Dictionary) -> void:
+	var item_id := String(good["item_id"])
+	var price := int(good["price"])
+	var have := _have(item_id)
+	var affordable := WorldState.money >= price
+
+	var card := _make_card(MARKET_ACCENT if affordable else DISABLED_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+
+	row.add_child(_make_icon(String(good.get("icon", ""))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+
+	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(_used_by_text(item_id), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+
+	var buy := _make_button("Купить", Vector2(96, 30))
+	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	buy.disabled = not affordable
+	buy.pressed.connect(buy_item.bind(item_id, price))
+	row.add_child(buy)
+
+	_supply_grid.add_child(card)
+
+
+## Для какой автоматизации пригодится материал: только уже известные игроку станки.
+func _used_by_text(item_id: String) -> String:
+	var names: Array[String] = []
+	var used_anywhere := false
+	var known: Array = WorldState.blueprints_known
+	var built: Array = WorldState.machines_built
+	if Registry != null:
+		for blueprint in Registry.get_all_blueprints():
+			var required: Dictionary = blueprint.required_resources
+			if not required.has(item_id):
+				continue
+			used_anywhere = true
+			var machine_id := String(blueprint.machine_id)
+			if not (known.has(machine_id) or built.has(machine_id)):
+				continue
+			var machine: MachineData = Registry.get_machine(machine_id)
+			var name := String(machine.display_name) if machine != null else String(blueprint.display_name)
+			if not names.has(name):
+				names.append(name)
+	if names.is_empty():
+		return "Материал для станков" if used_anywhere else "Расходник"
+	return "Нужно на: " + ", ".join(names)
+
+
 func _make_card(accent: Color) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1286,6 +1389,11 @@ func _apply_ui_scale(_factor: float) -> void:
 		if container != null:
 			container.add_theme_constant_override("h_separation", _scaled_int(CARD_SEPARATION))
 			container.add_theme_constant_override("v_separation", _scaled_int(CARD_SEPARATION))
+	if _supply_grid != null:
+		_supply_grid.add_theme_constant_override("h_separation", _scaled_int(CARD_SEPARATION))
+		_supply_grid.add_theme_constant_override("v_separation", _scaled_int(CARD_SEPARATION))
+		var two_columns := _content_width() >= _card_width() * 2.0 + _scaled(CARD_SEPARATION)
+		_supply_grid.columns = 2 if two_columns else 1
 	for box in [_orders_box, _forest_box, _infusion_box, _equipment_box]:
 		var section := box as VBoxContainer
 		if section != null:

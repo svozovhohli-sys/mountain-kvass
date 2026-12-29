@@ -670,7 +670,34 @@ func _test_cycle() -> void:
 		shop_ui.call("pay_debt", 100)
 		_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
 
+		var section_texts: Array = []
+		for node in shop_ui.find_children("*", "Label", true, false):
+			section_texts.append(String((node as Label).text))
+		_check(section_texts.has("Продажа кваса") and section_texts.has("Скупка лесных даров")
+			and not section_texts.has("Товары"),
+			"лавка долины: секции как раньше, без магазина товаров")
+
 		shop_ui.call("cancel")
+		await process_frame
+
+		# Городской магазин товаров: параметризованный ShopUi, покупка у shop_point.
+		var supply_ui = load("res://ui/shop_ui.gd").new()
+		supply_ui.name = "SupplyShopUi"
+		supply_ui.mode = "city_supply"
+		supply_ui.shop_point = shop.global_position
+		_valley.get_node("MinigameLayer").add_child(supply_ui)
+		await process_frame
+		var supply_money := int(_world.money)
+		var bottles_before := ItemAccessScript.count_near(
+			self, shop.global_position, "empty_bottle")
+		supply_ui.call("buy_item", "empty_bottle", 15)
+		_check_eq(int(_world.money), supply_money - 15,
+			"city_supply списывает 15 ₽ за товар")
+		_check_eq(
+			ItemAccessScript.count_near(self, shop.global_position, "empty_bottle"),
+			bottles_before + 1,
+			"city_supply выдаёт предмет у shop_point")
+		supply_ui.queue_free()
 		await process_frame
 
 	# --- Сухарорезка: ровная нарезка даёт лишний сухарь -------------------

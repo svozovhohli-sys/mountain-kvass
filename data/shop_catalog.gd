@@ -5,9 +5,19 @@ class_name ShopCatalog
 ## Это данные, а не UI: карточки рисует ShopUi, а цены живут здесь, чтобы
 ## экономику можно было проверить и подкрутить в одном месте.
 ##
-## Маркетплейс материалов (GOODS) убран: покупные материалы игрок добывает
-## в мире (кучи у сарая, стартовый набор Степана); замена по плану — магазин
-## товаров в городе (docs/DEV_PLAN.md).
+## Магазин товаров в городе: расходники и материалы за наличные.
+const SUPPLY_GOODS: Array = [
+	{"item_id": "birch_wood", "price": 30, "icon": "birch"},
+	{"item_id": "pine_wood", "price": 25, "icon": "pine"},
+	{"item_id": "cloth", "price": 60, "icon": "cloth"},
+	{"item_id": "rope", "price": 45, "icon": "rope"},
+	{"item_id": "scrap_metal", "price": 40, "icon": "metal"},
+	{"item_id": "empty_bottle", "price": 15, "icon": "bottle_empty"},
+	{"item_id": "yeast", "price": 60, "icon": "jar"},
+	{"item_id": "rye_seeds", "price": 50, "icon": "seeds"},
+	# Расходник для грядок: 1 шт. по [R] на растущей ржи — сразу +50% роста.
+	{"item_id": "fertilizer", "price": 35, "icon": "fertilizer"},
+]
 
 ## Скупка лесных даров: излишки сбора лавка принимает поштучно. Цены ниже
 ## покупных материалов, но поход в лес всё равно окупается, а ягоды и травы
