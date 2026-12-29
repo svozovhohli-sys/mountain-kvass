@@ -1585,48 +1585,116 @@ static func _merge_colored(builder: Builder) -> ArrayMesh:
 
 
 ## Колодец ~1.9 × 2.35 × 1.4 м: каменный сруб, двускатный козырёк, ворот и ведро.
+## Тот же силуэт, но с гладкой сегментацией: кольцо сруба — 32 сегмента, стойки и
+## ворот — тела вращения, кровля — черепица, ведро — 24 сегмента с трубой-дужкой.
 static func build_well() -> Node3D:
 	var b := Builder.new()
-	# Кладка: полое восьмигранное кольцо, венец из камней и тёмная вода.
-	var turn := Vector3(0.0, 22.5, 0.0)
-	b.lathe("steel", Vector3.ZERO, [Vector2(0.62, 0.0), Vector2(0.58, 0.66),
-		Vector2(0.44, 0.66), Vector2(0.44, 0.30)], 8, turn, false, false)
-	b.lathe("linen", Vector3.ZERO, [Vector2(0.65, 0.64), Vector2(0.64, 0.78),
-		Vector2(0.42, 0.78), Vector2(0.43, 0.66)], 8, turn, false, false)
-	b.lathe("blue", Vector3(0.0, 0.40, 0.0), [Vector2(0.45, 0.0), Vector2(0.0, 0.001)],
-		8, turn, false, false)
-	# Стойки и верхняя связь.
+	var seg := 32
+	var turn := Vector3(0.0, 180.0 / float(seg), 0.0)
+	# Кладка: полое кольцо сруба с лёгким пузом, фасками и скруглённой кромкой.
+	b.lathe("steel", Vector3.ZERO, [
+		Vector2(0.615, 0.0), Vector2(0.635, 0.055), Vector2(0.625, 0.200),
+		Vector2(0.605, 0.500), Vector2(0.585, 0.635), Vector2(0.565, 0.660),
+		Vector2(0.475, 0.660), Vector2(0.448, 0.648), Vector2(0.440, 0.600),
+		Vector2(0.440, 0.300),
+	], seg, turn, false, false)
+	# Светлый валик-венец сверху сруба (округлый профиль).
+	b.lathe("linen", Vector3.ZERO, [
+		Vector2(0.648, 0.635), Vector2(0.660, 0.660), Vector2(0.655, 0.730),
+		Vector2(0.635, 0.775), Vector2(0.600, 0.785), Vector2(0.480, 0.785),
+		Vector2(0.440, 0.778), Vector2(0.422, 0.755), Vector2(0.425, 0.705),
+		Vector2(0.432, 0.660),
+	], seg, turn, false, false)
+	# Тёмная вода: несколько концентрических колец для плотной сетки.
+	b.lathe("blue", Vector3(0.0, 0.40, 0.0), [
+		Vector2(0.452, 0.0), Vector2(0.34, 0.0), Vector2(0.22, 0.0),
+		Vector2(0.11, 0.0), Vector2(0.0, 0.001),
+	], seg, turn, false, false)
+
+	# Стойки — круглые точеные столбы с утолщением у основания и под кровлей.
 	for x: float in [-0.70, 0.70]:
-		b.box("dark", Vector3(x, 1.15, 0.0), Vector3(0.12, 2.30, 0.12))
-	b.box("oak", Vector3(0.0, 1.86, 0.0), Vector3(1.52, 0.09, 0.09))
-	# Двускатная крыша: черепичные скаты, светлые причелины и конёк.
+		b.lathe("dark", Vector3(x, 0.0, 0.0), [
+			Vector2(0.078, 0.0), Vector2(0.072, 0.075), Vector2(0.058, 0.140),
+			Vector2(0.055, 0.600), Vector2(0.060, 1.200), Vector2(0.055, 1.800),
+			Vector2(0.062, 2.100), Vector2(0.074, 2.190), Vector2(0.068, 2.280),
+			Vector2(0.0, 2.290),
+		], 16, Vector3.ZERO, true, false)
+	# Верхняя круглая связь между стойками.
+	b.cyl("oak", Vector3(0.0, 1.86, 0.0), 0.050, 0.050, 1.52, 16, Vector3(0.0, 0.0, 90.0))
+	for x: float in [-0.76, 0.76]:
+		b.ball("oak", Vector3(x, 1.86, 0.0), Vector3(0.058, 0.058, 0.058), 12, 6)
+
+	# Двускатная крыша: плиты, ряд черепицы поверх и светлые причелины.
 	var pitch := 34.0
+	var cols := 9
+	var rows := 3
+	var tile_w := 1.78 / float(cols)
 	for side: float in [-1.0, 1.0]:
-		var tilt := Vector3(side * pitch, 0.0, 0.0)
-		b.box("red", Vector3(0.0, 2.08, side * 0.36), Vector3(1.82, 0.07, 0.90), tilt)
-		b.box("birch", Vector3(0.0, 1.83, side * 0.73), Vector3(1.86, 0.08, 0.05), tilt)
-	b.box("dark", Vector3(0.0, 2.34, 0.0), Vector3(1.90, 0.08, 0.11))
-	# Ворот с кованой ручкой на правой стойке.
-	b.cyl("pine", Vector3(0.0, 1.38, 0.0), 0.085, 0.085, 1.30, 7, Vector3(0.0, 0.0, 90.0))
-	b.box("iron", Vector3(0.81, 1.38, 0.0), Vector3(0.14, 0.04, 0.04))
-	b.box("iron", Vector3(0.88, 1.27, 0.0), Vector3(0.04, 0.26, 0.04))
-	b.box("oak", Vector3(0.95, 1.16, 0.0), Vector3(0.15, 0.05, 0.05))
-	# Верёвка и ведёрко над устьем.
-	b.box("linen", Vector3(0.0, 1.26, 0.08), Vector3(0.022, 0.24, 0.022))
+		var tilt := side * pitch
+		var tilt_basis := Basis.from_euler(Vector3(deg_to_rad(tilt), 0.0, 0.0))
+		var slab_center := Vector3(0.0, 2.08, side * 0.36)
+		b.box("red", slab_center, Vector3(1.82, 0.07, 0.90), Vector3(tilt, 0.0, 0.0))
+		for row in rows:
+			var lz := -0.28 + float(row) * 0.28
+			for col in cols:
+				var lx := -0.89 + (float(col) + 0.5) * tile_w
+				var tile_center: Vector3 = slab_center + tilt_basis * Vector3(lx, 0.043, lz)
+				b.box("red", tile_center, Vector3(tile_w - 0.008, 0.016, 0.265),
+					Vector3(tilt, 0.0, 0.0))
+		b.box("birch", Vector3(0.0, 1.83, side * 0.73), Vector3(1.86, 0.08, 0.05),
+			Vector3(tilt, 0.0, 0.0))
+	# Круглый конёк-бревно с шарами на концах.
+	b.cyl("dark", Vector3(0.0, 2.34, 0.0), 0.060, 0.060, 1.90, 16, Vector3(0.0, 0.0, 90.0))
+	for x: float in [-0.96, 0.96]:
+		b.ball("dark", Vector3(x, 2.34, 0.0), Vector3(0.064, 0.064, 0.064), 12, 6)
+
+	# Ворот: точёное бревно с железными обручами и намоткой верёвки.
+	b.lathe("pine", Vector3(0.0, 1.38, 0.0), [
+		Vector2(0.075, -0.65), Vector2(0.090, -0.60), Vector2(0.086, -0.56),
+		Vector2(0.086, 0.56), Vector2(0.090, 0.60), Vector2(0.075, 0.65),
+	], 20, Vector3(0.0, 0.0, 90.0), true, true)
+	for x: float in [-0.56, 0.56]:
+		b.cyl("iron", Vector3(x, 1.38, 0.0), 0.094, 0.094, 0.045, 20, Vector3(0.0, 0.0, 90.0))
+	for i in 5:
+		b.cyl("linen", Vector3(-0.070 + float(i) * 0.026, 1.38, 0.0),
+			0.0915, 0.0915, 0.016, 20, Vector3(0.0, 0.0, 90.0))
+	# Кованая ручка: ось, рычаг, круглая рукоять.
+	b.cyl("iron", Vector3(0.78, 1.38, 0.0), 0.022, 0.022, 0.28, 14, Vector3(0.0, 0.0, 90.0))
+	b.cyl("iron", Vector3(0.88, 1.27, 0.0), 0.020, 0.020, 0.26, 14, Vector3.ZERO)
+	b.ball("iron", Vector3(0.88, 1.14, 0.0), Vector3(0.034, 0.034, 0.034), 12, 6)
+	b.cyl("oak", Vector3(0.95, 1.16, 0.0), 0.028, 0.028, 0.16, 14, Vector3(0.0, 0.0, 90.0))
+
+	# Верёвка-трос от ворота к ведру и узел.
+	b.tube("linen", [
+		Vector3(0.0, 1.38, 0.086), Vector3(0.0, 1.31, 0.083),
+		Vector3(0.0, 1.23, 0.081), Vector3(0.0, 1.15, 0.080),
+	], 0.010, 8)
+	b.ball("linen", Vector3(0.0, 1.145, 0.080), Vector3(0.020, 0.020, 0.020), 10, 5)
+
+	# Ведёрко: 24 сегмента, скруглённое дно и венец, железный обруч и дужка-труба.
 	var bucket := Vector3(0.0, 0.84, 0.08)
-	# Радиусы стенки, венца, внутренней стенки и дна разведены явно, поэтому
-	# копланарных и почти совпадающих граней в ведре нет: дно (y = 0.05) стоит
-	# на 5 см выше нижней крышки (y = 0), венец (0.132 -> 0.112) не совпадает
-	# ни с наружной (0.105 -> 0.132), ни с внутренней (0.112 -> 0.096) стенкой.
-	b.lathe("oak", bucket, [Vector2(0.105, 0.0), Vector2(0.132, 0.20), Vector2(0.112, 0.20),
-		Vector2(0.096, 0.05), Vector2(0.0, 0.05)], 6, Vector3.ZERO, true, false)
-	# Обруч: зазор до стенки 6-11 мм (было 4-6 мм) — две почти параллельные
-	# поверхности на таком расстоянии давали мигание на дальнем плане.
-	b.lathe("iron", bucket + Vector3(0.0, 0.05, 0.0), [Vector2(0.123, 0.0), Vector2(0.130, 0.035)],
-		6, Vector3.ZERO, false, false)
-	for side: float in [-1.0, 1.0]:
-		b.beam("iron", bucket + Vector3(side * 0.12, 0.19, 0.0),
-			bucket + Vector3(0.0, 0.31, 0.0), 0.018)
+	b.lathe("oak", bucket, [
+		Vector2(0.090, 0.0), Vector2(0.105, 0.012), Vector2(0.118, 0.085),
+		Vector2(0.130, 0.185), Vector2(0.133, 0.200), Vector2(0.122, 0.200),
+		Vector2(0.113, 0.190), Vector2(0.097, 0.060), Vector2(0.084, 0.042),
+		Vector2(0.0, 0.042),
+	], 24, Vector3.ZERO, true, false)
+	b.lathe("iron", bucket + Vector3(0.0, 0.05, 0.0), [
+		Vector2(0.118, 0.0), Vector2(0.128, 0.010), Vector2(0.128, 0.035),
+		Vector2(0.119, 0.048),
+	], 24, Vector3.ZERO, false, false)
+	var handle_points: Array[Vector3] = []
+	var arc: Array[Vector3] = [
+		Vector3(-0.131, 0.186, 0.0), Vector3(-0.122, 0.228, 0.0),
+		Vector3(-0.098, 0.270, 0.0), Vector3(-0.060, 0.300, 0.0),
+		Vector3(0.0, 0.312, 0.0), Vector3(0.060, 0.300, 0.0),
+		Vector3(0.098, 0.270, 0.0), Vector3(0.122, 0.228, 0.0),
+		Vector3(0.131, 0.186, 0.0),
+	]
+	for p in arc:
+		handle_points.append(bucket + p)
+	b.tube("iron", handle_points, 0.0095, 8)
+
 	var root := Node3D.new()
 	root.name = "Well"
 	var instance := MeshInstance3D.new()
