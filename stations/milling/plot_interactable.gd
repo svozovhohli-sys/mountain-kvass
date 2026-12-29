@@ -7,7 +7,7 @@ extends StationInteractable
 ##   crop=""            — пустая грядка, [E] сажает 1 rye_seeds;
 ##   crop="rye"         — растёт (growth 0.2 → 1.0), [E] поливает из ведра,
 ##                        [R] сыплет удобрение (fertilizer) и разом двигает рост;
-##   growth >= 1.0      — созрела, [E] даёт +3 rye_grain и снова пустеет.
+##   growth >= 1.0      — созрела, [E] даёт +1 rye_grain и снова пустеет.
 ##
 ## Качество грядки (plot.quality, 0..1) при сборе уходит в
 ## WorldState.batch_quality["grain"] и потом влияет на цену кваса: хорошая
@@ -32,7 +32,7 @@ const WeedingScript := preload("res://ui/minigames/weeding_minigame.gd")
 
 const CROP_ID := "rye"
 const HARVEST_ITEM := "rye_grain"
-const HARVEST_QTY := 3
+const HARVEST_QTY := 1
 const SEED_ITEM := "rye_seeds"
 const WATER_ITEM := "water_bucket"
 ## Удобрение: 1 шт. на грядку, сразу +50% роста. Стартовый запас — в наборе

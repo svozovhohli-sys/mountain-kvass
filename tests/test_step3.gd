@@ -249,15 +249,15 @@ func _test_cycle() -> void:
 
 	_park_cart_at(plot)
 	_check(bool(plot.call("harvest", _player)), "сбор ржи")
-	_check_eq(_cart_count("rye_grain"), 3, "сбор даёт +3 rye_grain в кузов тачки")
+	_check_eq(_cart_count("rye_grain"), 1, "сбор даёт +1 rye_grain в кузов тачки")
 	_check_eq(String(_world.get_plot("plot_01").get("crop", "")), "", "грядка снова пустая")
 
 	# --- Печь: зерно -> сухари --------------------------------------------
 	var oven := _node("Stations/OvenStation")
 	_park_cart_at(oven)
-	_check(bool(oven.call("roast", "medium")), "обжарка 2 rye_grain -> 2 rye_rusks")
-	_check_eq(_cart_count("rye_rusks"), 2, "сухарей 2 в кузове у печи")
-	_check_eq(_cart_count("rye_grain"), 1, "на обжарку ушло 2 зерна")
+	_check(bool(oven.call("roast", "medium")), "обжарка 1 rye_grain -> 1 rye_rusk")
+	_check_eq(_cart_count("rye_rusks"), 1, "сухарь 1 в кузове у печи")
+	_check_eq(_cart_count("rye_grain"), 0, "на обжарку ушло 1 зерно")
 	_check_eq(String(_world.batch_quality.get("roast", "")), "medium", "качество обжарки = medium")
 
 	# --- Котёл: сухари + вода -> горячее сусло ----------------------------
@@ -267,7 +267,7 @@ func _test_cycle() -> void:
 	_check_eq(_hand(), "water_bucket", "ручей даёт ведро под сусло")
 	_check(bool(boiler.call("boil", "ok")), "кипячение -> сусло")
 	_check(not bool(_carry.call("is_carrying")), "ведро израсходовано из рук при варке")
-	_check_eq(_cart_count("rye_rusks"), 1, "один сухарь израсходован")
+	_check_eq(_cart_count("rye_rusks"), 0, "один сухарь израсходован")
 	_check_eq(_cart_count("wort_bucket"), 1, "сусло — в кузове тачки у котла")
 	_check(is_equal_approx(float(boiler.call("wort_temp")), 90.0), "сусло после варки 90 °C")
 	_check(String(boiler.call("get_prompt", _player)).contains("Размешать"),
@@ -376,6 +376,11 @@ func _test_cycle() -> void:
 	barrel.call("alt_interact", _player)
 	_check_eq(String(_world.batch_quality.get("sort", "")), "okroshka", "выбран окрошечный сорт")
 
+	# На вторую партию нужно ещё зерно: 1 зерно -> 1 сухарь, а первый уже в котле.
+	_park_cart_at(oven)
+	_check(_take_prop("rye_grain"), "стартовое зерно взято в руки")
+	_check(_stow_hands_to_cart(), "зерно убрано в кузов")
+	_check(bool(oven.call("roast", "medium")), "обжарка второго зерна -> второй сухарь")
 	_node("Stations/Stream").call("interact", _player)
 	_park_cart_at(boiler)
 	_check(bool(boiler.call("boil", "ok")), "вторая варка (сусло под окрошечный)")
@@ -789,11 +794,11 @@ func _test_cycle() -> void:
 
 	# --- Сухарорезка: ровная нарезка даёт лишний сухарь -------------------
 	_park_cart_at(oven)
-	_check(_stock_cart("rye_grain", 2), "2 меры зерна в кузове у печи")
+	_check(_stock_cart("rye_grain", 1), "1 мера зерна в кузове у печи")
 	var rusks_before := _cart_count("rye_rusks")
 	_check(bool(oven.call("roast", "medium")), "обжарка идёт и с сухарорезкой")
-	_check_eq(_cart_count("rye_rusks"), rusks_before + 3,
-		"сухарорезка даёт 3 сухаря вместо 2")
+	_check_eq(_cart_count("rye_rusks"), rusks_before + 2,
+		"сухарорезка даёт 2 сухаря вместо 1")
 
 	# --- Автомат розлива: без мини-игры -----------------------------------
 	_park_cart_at(bottling)
@@ -819,20 +824,19 @@ func _test_cycle() -> void:
 	_check_eq(String(_world.batch_quality.get("bottle", "")), "ok",
 		"автомат пишет ровный налив (bottle = ok)")
 
-	# --- Печь: пустые руки + 2 зерна на земле -> сухари (софтлок-фикс) ------
+	# --- Печь: пустые руки + 1 зерно на земле -> сухари (софтлок-фикс) ------
 	# Игрок принёс к печи только то, что влезло в руки, остальное лежит
-	# PhysProp на земле. Печь должна видеть оба зерна и жарить без тачки.
+	# PhysProp на земле. Печь должна видеть это зерно и жарить без тачки.
 	_park_cart_at(oven)
 	if bool(_carry.call("is_carrying")):
 		_carry.call("drop_carry")
 	# Остатки зерна у печи (стартовый набор Степана) убираем, чтобы счёт был точным.
 	ItemAccessScript.consume_near(self, oven.global_position, "rye_grain", 999)
 	_spawn_ground_prop("rye_grain", oven.global_position + Vector3(-2.4, 0.3, 3.2))
-	_spawn_ground_prop("rye_grain", oven.global_position + Vector3(-1.8, 0.3, 3.6))
-	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_grain"), 2,
-		"печь видит 2 зерна на земле при пустых руках")
+	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_grain"), 1,
+		"печь видит 1 зерно на земле при пустых руках")
 	var ground_rusks_before := _cart_count("rye_rusks")
-	_check(bool(oven.call("roast", "medium")), "обжарка 2 зерна с земли -> сухари")
+	_check(bool(oven.call("roast", "medium")), "обжарка 1 зерна с земли -> сухари")
 	_check(_cart_count("rye_rusks") > ground_rusks_before,
 		"сухари из земляного зерна легли в кузов")
 	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_grain"), 0,

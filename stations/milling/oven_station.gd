@@ -1,6 +1,6 @@
 class_name OvenStation
 extends StationInteractable
-## Печь и сухари (этап 2). 2 rye_grain -> мини-игра обжарки -> 2 rye_rusks.
+## Печь и сухари (этап 2). 1 rye_grain -> мини-игра обжарки -> 1 rye_rusk.
 ##
 ## Мини-игра «Выпечка» (ui/minigames/baking_minigame.gd): подкидывай поленья,
 ## следи за шкалой обжарки и доставай сухари в золоте (45–75%). Три режима —
@@ -16,8 +16,8 @@ const BakingScript := preload("res://ui/minigames/baking_minigame.gd")
 
 const GRAIN := "rye_grain"
 const RUSKS := "rye_rusks"
-const GRAIN_COST := 2
-const RUSKS_OUT := 2
+const GRAIN_COST := 1
+const RUSKS_OUT := 1
 
 ## Фаза 2.2: автоматизация нарезки. Станок собирается на верстаке.
 const BREAD_CUTTER := "bread_cutter"
@@ -80,13 +80,13 @@ func _flue_mesh(height: float) -> Mesh:
 
 func get_prompt(_player: Node) -> String:
 	if not has_input(GRAIN, GRAIN_COST):
-		return "[E] Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST
+		return "[E] Нужно зерно: %d (в руках или рядом)" % GRAIN_COST
 	return super.get_prompt(_player)
 
 
 func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_input(GRAIN, GRAIN_COST):
-		EventBus.notification.emit("Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST)
+		EventBus.notification.emit("Нужно зерно: %d (в руках или рядом)" % GRAIN_COST)
 		return null
 	return BakingScript.new()
 
@@ -106,7 +106,7 @@ func _apply_minigame_result(result: Dictionary) -> void:
 ## Публичная логика (её же дёргает test_step3, минуя UI).
 func roast(roast_mode: String) -> bool:
 	if not consume_item(GRAIN, GRAIN_COST):
-		EventBus.notification.emit("Нужно %d меры зерна (в руках или рядом)" % GRAIN_COST)
+		EventBus.notification.emit("Нужно зерно: %d (в руках или рядом)" % GRAIN_COST)
 		return false
 	var mode := roast_mode if ROAST_NAMES.has(roast_mode) else "medium"
 	WorldState.batch_quality["roast"] = mode
