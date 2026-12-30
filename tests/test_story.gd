@@ -36,6 +36,9 @@ func _init() -> void:
 	_test_city_gate()
 	_test_city_intro()
 	_test_city_road_corridor()
+	_test_sawmill_gate()
+	_test_sawmill_intro()
+	_test_sawmill_road_corridor()
 	_test_acts_2_to_5()
 	await _test_act1_intro()
 	await _test_valley_flow()
@@ -234,6 +237,87 @@ func _test_city_road_corridor() -> void:
 			"коридор дороги x=%.0f: рельеф h=%.3f ≈ 0.0" % [x, h])
 		_check(deck - h >= 0.005,
 			"коридор дороги x=%.0f: полотно %.3f выше рельефа %.3f не меньше чем на 0.005" % [x, deck, h])
+	builder.free()
+
+
+## Ворота лесопилки: западный портал закрыт до 50 000 ₽ (act2_done), затем
+## коллизии стены, задник и каменный завал скрываются.
+func _test_sawmill_gate() -> void:
+	print("\n[Ворота лесопилки]")
+	_world.reset_new_game()
+	var gate_script: Script = load("res://world/landmarks/sawmill_gate.gd")
+	_check(gate_script != null, "скрипт ворот лесопилки загружается")
+	if gate_script == null:
+		return
+	var gate: Node = gate_script.new()
+	var shape := CollisionShape3D.new()
+	var shapes: Array[CollisionShape3D] = [shape]
+	gate.set("wall_shapes", shapes)
+	var backdrop := MeshInstance3D.new()
+	gate.set("backdrop", backdrop)
+	var rockfall := Node3D.new()
+	gate.set("rockfall", rockfall)
+
+	_world.quest_flags["act1_done"] = true
+	_check(not bool(gate.call("apply", _world.quest_flags)),
+		"после Акта I, но без 50 000 ₽, проём лесопилки закрыт")
+	_check(not shape.disabled, "без act2_done коллизия стены включена")
+	_check(backdrop.visible and rockfall.visible, "без act2_done задник и завал видны")
+
+	_world.quest_flags["act2_done"] = true
+	_check(bool(gate.call("apply", _world.quest_flags)), "с act2_done проём лесопилки открыт")
+	_check(shape.disabled, "с act2_done коллизия стены выключена")
+	_check(not backdrop.visible and not rockfall.visible, "с act2_done задник и завал скрыты")
+	gate.free()
+	backdrop.free()
+	rockfall.free()
+	_world.reset_new_game()
+
+
+## Кат-сцена «Открытие лесопилки»: один раз после act2_done; в headless play()
+## завершается сразу и ставит sawmill_intro_done.
+func _test_sawmill_intro() -> void:
+	print("\n[Кат-сцена лесопилки]")
+	_world.reset_new_game()
+	var intro_script: Script = load("res://world/sawmill/sawmill_intro.gd")
+	_check(intro_script != null, "скрипт кат-сцены лесопилки загружается")
+	if intro_script == null:
+		return
+	_check(not bool(intro_script.call("should_play")), "без act2_done сцена не играет")
+	_world.quest_flags["act2_done"] = true
+	_check(bool(intro_script.call("should_play")), "act2_done без sawmill_intro_done — сцена играет")
+	var total := 0.0
+	var shots: Array = intro_script.call("_shots")
+	for shot in shots:
+		total += float((shot as Dictionary).get("duration", 0.0))
+	_check(shots.size() >= 2 and total >= 8.0 and total <= 12.0,
+		"длительность сцены 8–12 с (шотов %d, %.1f с)" % [shots.size(), total])
+	var done: Array[bool] = [false]
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	intro_script.call("play", camera, func() -> void: done[0] = true)
+	_check(done[0], "headless: play() сразу вызывает on_done")
+	_check(bool(_world.quest_flags.get("sawmill_intro_done", false)),
+		"после play() стоит sawmill_intro_done")
+	_check(not bool(intro_script.call("should_play")), "после sawmill_intro_done сцена не повторяется")
+	if is_instance_valid(camera) and not camera.is_queued_for_deletion():
+		camera.free()
+	_world.reset_new_game()
+
+
+## Дорога к лесопилке: рельеф в западном коридоре за порталом x -70 срезан до
+## нуля, полотно дороги остаётся выше рельефа.
+func _test_sawmill_road_corridor() -> void:
+	print("\n[Дорога к лесопилке]")
+	var builder_script: GDScript = load("res://world/valley/valley_builder.gd")
+	var deck := float(builder_script.ROAD_SURFACE_Y)
+	var builder: Node = builder_script.new()
+	for x in [-75.0, -90.0, -105.0, -118.0]:
+		var h := float(builder.call("terrain_height", x, 59.0))
+		_check(absf(h - 0.0) <= 0.05,
+			"западный коридор x=%.0f: рельеф h=%.3f ≈ 0.0" % [x, h])
+		_check(deck - h >= 0.005,
+			"западный коридор x=%.0f: полотно %.3f выше рельефа %.3f" % [x, deck, h])
 	builder.free()
 
 
@@ -477,8 +561,14 @@ func _test_acts_2_to_5() -> void:
 	notification_signal.connect(on_note)
 
 	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
+	var act_changed: Array = []
+	var act_catcher := func(topic: String) -> void: act_changed.append(topic)
+	_bus.state_changed.connect(act_catcher)
 	_story.pay_debt(50_000)
+	_bus.state_changed.disconnect(act_catcher)
 	_check(bool(_world.quest_flags.get("act2_done", false)), "50k при Акте I - закрыт Акт II")
+	_check(act_changed.has("act2_done"),
+		"50k шлёт state_changed(act2_done) — ворота лесопилки открываются без перезагрузки")
 	_check(not bool(_world.quest_flags.get("act3_done", false)), "Акт III не закрыт на 50k")
 	_check_eq(_count_notes(notes, "Сроки поджимают"), 1, "письмо 50k пришло один раз")
 

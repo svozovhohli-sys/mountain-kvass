@@ -129,6 +129,8 @@ const ROAD_SURFACE_Y := 0.008
 const CITY_ROAD_TERRAIN_Y := 0.0
 const CITY_ROAD_CUT := Vector4(70.0, 50.0, 121.0, 68.0)
 const CITY_ROAD_CUT_FADE := 4.0
+## Западный вырез под дорогу к лесопилке: зеркало CITY_ROAD_CUT за тоннелем x -70.
+const SAWMILL_ROAD_CUT := Vector4(-121.0, 50.0, -70.0, 68.0)
 ## Тропинки тоже плоские: полоса вдоль оси тропы — полотно плюс запас.
 const TERRAIN_PATH_MARGIN := 1.6
 ## За сколько метров от плоской зоны рельеф плавно набирает полную высоту.
@@ -575,6 +577,10 @@ var _ground_faces := PackedVector3Array()
 ## CityGate после Акта I (см. _mountain_foot_collision / _tunnel_portal).
 var city_gate_wall_shapes: Array[CollisionShape3D] = []
 var city_gate_backdrop: Node3D
+## То же для лесопилки за западным порталом (x -70): отключает SawmillGate
+## после выплаты 50 000 ₽ (Story.FLAG_ACT2_DONE).
+var sawmill_gate_wall_shapes: Array[CollisionShape3D] = []
+var sawmill_gate_backdrop: Node3D
 ## Позиции стволов (x, z), уже поставленных лесом: по ним точки сбора не
 ## прячутся в коре. Заполняется в _build_forest, читается в _build_forage.
 var _forest_trunks: Array[Vector2] = []
@@ -1278,6 +1284,8 @@ func _commit_collision() -> void:
 		body.add_child(node)
 		if bool(entry.get("city_gate", false)):
 			city_gate_wall_shapes.append(node)
+		if bool(entry.get("sawmill_gate", false)):
+			sawmill_gate_wall_shapes.append(node)
 	_colliders.clear()
 
 
@@ -1312,8 +1320,9 @@ func _cylinder_collision(center: Vector3, radius: float, height: float,
 func terrain_height(x: float, z: float) -> float:
 	var flat := smoothstep(0.0, TERRAIN_FLAT_FADE, _flat_distance(x, z))
 	var height := _hill_height(x, z) * flat + _stream_carve(x, z) + _path_sink(x, z)
-	var cut := 1.0 - smoothstep(0.0, CITY_ROAD_CUT_FADE,
-		_rect_distance(x, z, CITY_ROAD_CUT))
+	var cut_distance := minf(_rect_distance(x, z, CITY_ROAD_CUT),
+		_rect_distance(x, z, SAWMILL_ROAD_CUT))
+	var cut := 1.0 - smoothstep(0.0, CITY_ROAD_CUT_FADE, cut_distance)
 	return lerpf(height, CITY_ROAD_TERRAIN_Y, cut)
 
 
@@ -3250,20 +3259,20 @@ func _tunnel_portal(x: float) -> void:
 
 	# Матовый чёрный задник в глубине: больше проёма с запасом по z и y и
 	# низом ниже земли, чтобы луч из долины сквозь проём всегда попадал в него.
-	# У городского портала (x > 0) он отдельным узлом: после Акта I CityGate
-	# скрывает его, открывая проезд.
+	# Задник — отдельным узлом на обоих порталах: восточный скрывает CityGate
+	# после Акта I, западный — SawmillGate после 50 000 ₽ (акт II).
+	var backdrop := MeshInstance3D.new()
+	backdrop.name = "CityGateBackdrop" if x > 0.0 else "SawmillGateBackdrop"
+	var backdrop_mesh := BoxMesh.new()
+	backdrop_mesh.size = Vector3(0.14, 4.4, 9.0)
+	backdrop_mesh.material = _materials["tunnel_dark"]
+	backdrop.mesh = backdrop_mesh
+	backdrop.position = Vector3(x + inward * 2.6, 1.8, z)
+	add_child(backdrop)
 	if x > 0.0:
-		var backdrop := MeshInstance3D.new()
-		backdrop.name = "CityGateBackdrop"
-		var backdrop_mesh := BoxMesh.new()
-		backdrop_mesh.size = Vector3(0.14, 4.4, 9.0)
-		backdrop_mesh.material = _materials["tunnel_dark"]
-		backdrop.mesh = backdrop_mesh
-		backdrop.position = Vector3(x + inward * 2.6, 1.8, z)
-		add_child(backdrop)
 		city_gate_backdrop = backdrop
 	else:
-		_block("tunnel_dark", Vector3(x + inward * 2.6, 1.8, z), Vector3(0.14, 4.4, 9.0))
+		sawmill_gate_backdrop = backdrop
 
 
 # ---------------------------------------------------------------------------
@@ -3451,6 +3460,12 @@ func _mountain_foot_collision() -> void:
 		"half_length": 6.0,
 		"half_width": 3.6,
 	}
+	var sawmill_opening := {
+		"center": Vector2(-TUNNEL_PORTAL_X - 6.0, ROAD_Z),
+		"axis": Vector2(-1.0, 0.0),
+		"half_length": 6.0,
+		"half_width": 3.6,
+	}
 	for i in segments:
 		var angle := TAU * (float(i) + 0.5) / float(segments)
 		var center := Vector3(sin(angle) * radius, 5.0, cos(angle) * radius)
@@ -3463,6 +3478,8 @@ func _mountain_foot_collision() -> void:
 		}
 		if _rects_overlap(rect, city_opening):
 			entry["city_gate"] = true
+		if _rects_overlap(rect, sawmill_opening):
+			entry["sawmill_gate"] = true
 
 
 # ---------------------------------------------------------------------------

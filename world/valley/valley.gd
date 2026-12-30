@@ -69,10 +69,14 @@ const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
 ## декора левее (x <= 9.3), тропа на x ~10.9, NPC далеко — ничего не задето.
 const HandcartPropScript := preload("res://world/landmarks/handcart_prop.gd")
 const HANDCART_PROP_POSITION := Vector3(12.9, 0.0, -8.8)
-## Завал на лесопилке (Акт II): узел без модели, поэтому позиция — своя, на
-## опушке за ручьём.
-const SawmillRubbleScript := preload("res://world/landmarks/sawmill_rubble_interactable.gd")
-const SAWMILL_RUBBLE_POSITION := Vector3(-14.0, 0.0, 30.0)
+## Лесопилка за западным тоннелем (x -120..-236, Акт II): зона сама строит
+## землю, двор, завал из 16 брёвен-пропов и штабель.
+const SawmillZoneScript := preload("res://world/sawmill/sawmill_zone.gd")
+## Ворота лесопилки: проём в стене хребта у западного портала (x -70) —
+## открываются после 50 000 ₽ (act2_done).
+const SawmillGateScript := preload("res://world/landmarks/sawmill_gate.gd")
+## Кат-сцена «Открытие лесопилки»: один раз при act2_done (флаг sawmill_intro_done).
+const SawmillIntroScript := preload("res://world/sawmill/sawmill_intro.gd")
 ## Удалённый рынок (Акт IV): маркер на дальнем краю долины. Позиция — в самом
 ## RemoteMarketInteractable.MARKET_POSITION, здесь только создаём узел.
 const RemoteMarketScript := preload("res://world/landmarks/remote_market_interactable.gd")
@@ -301,7 +305,8 @@ func _ready() -> void:
 	_ensure_mailbox()
 	_ensure_notebook_page()
 	_ensure_handcart_prop()
-	_ensure_sawmill_rubble()
+	_ensure_sawmill()
+	_ensure_sawmill_gate()
 	_ensure_remote_market()
 	_ensure_quest_guide()
 	_ensure_stream_life()
@@ -337,9 +342,15 @@ func _ready() -> void:
 			str(GraphicsSettings.get_vsync()),
 		])
 
+	# Кат-сцена лесопилки запускается и в середине игры: когда выплата 50 000 ₽
+	# выставляет act2_done, Story шлёт state_changed(act2_done).
+	if not EventBus.state_changed.is_connected(_on_state_changed_sawmill):
+		EventBus.state_changed.connect(_on_state_changed_sawmill)
+
 	_update_sun(WorldState.time_of_day)
 	_maybe_play_intro()
 	_maybe_play_city_intro()
+	_maybe_play_sawmill_intro()
 
 
 func _process(delta: float) -> void:
@@ -481,17 +492,26 @@ func _ensure_handcart_prop() -> void:
 	cart.global_position = _carry_ground_point(HANDCART_PROP_POSITION, 0.0)
 
 
-## Завал на лесопилке: мини-игра «Завал» по [E]. Идемпотентен, как и ящик.
-func _ensure_sawmill_rubble() -> void:
-	if get_tree().get_first_node_in_group(SawmillRubbleScript.RUBBLE_GROUP) != null:
+## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.
+## Идемпотентна по имени узла (как City) — второй зоны не появится.
+func _ensure_sawmill() -> void:
+	if get_node_or_null("Sawmill") != null:
 		return
-	var rubble := SawmillRubbleScript.new()
-	rubble.name = "SawmillRubble"
-	var holder := get_node_or_null("Stations")
-	if holder == null:
-		holder = self
-	holder.add_child(rubble)
-	rubble.global_position = SAWMILL_RUBBLE_POSITION
+	var sawmill: Node3D = SawmillZoneScript.new()
+	sawmill.name = "Sawmill"
+	add_child(sawmill)
+
+
+## Ворота лесопилки: коллизии стены хребта и задник западного портала.
+## _ready ворот читает act2_done при загрузке; дальше их будит state_changed.
+func _ensure_sawmill_gate() -> void:
+	if get_tree().get_first_node_in_group(SawmillGateScript.GROUP) != null:
+		return
+	var gate: Node3D = SawmillGateScript.new()
+	gate.name = "SawmillGate"
+	gate.set("wall_shapes", builder.get("sawmill_gate_wall_shapes"))
+	gate.set("backdrop", builder.get("sawmill_gate_backdrop"))
+	add_child(gate)
 
 
 ## Удалённый рынок: маркер и станция сдачи. Идемпотентен по группе, как ящик.
@@ -773,6 +793,28 @@ func _play_city_intro() -> void:
 	camera.name = "CityIntroCamera"
 	add_child(camera)
 	CityIntroScript.play(camera, Callable())
+
+
+## Кат-сцена «Открытие лесопилки» при загрузке с уже закрытым Актом II (50k)
+## и по state_changed(act2_done): ворота открываются сами, сцена играет один раз.
+func _maybe_play_sawmill_intro() -> void:
+	if _smoke_test or not SawmillIntroScript.should_play():
+		return
+	_play_sawmill_intro.call_deferred()
+
+
+func _play_sawmill_intro() -> void:
+	if not is_inside_tree() or not SawmillIntroScript.should_play():
+		return
+	var camera := Camera3D.new()
+	camera.name = "SawmillIntroCamera"
+	add_child(camera)
+	SawmillIntroScript.play(camera, Callable())
+
+
+func _on_state_changed_sawmill(topic: String) -> void:
+	if topic == Story.FLAG_ACT2_DONE:
+		_maybe_play_sawmill_intro()
 
 
 # ---------------------------------------------------------------------------

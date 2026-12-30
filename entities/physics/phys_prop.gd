@@ -106,8 +106,12 @@ var _collected := false
 
 ## Страховка от падения под карту: ниже этого порога предмет «потерян».
 const FALL_LIMIT_Y := -10.0
-## Границы двора: дальше по горизонтали предмет уже вылетел из долины.
-const WORLD_LIMIT_XZ := 120.0
+## Границы мира по горизонтали: долина, город за восточным тоннелем (до x = 520)
+## и лесопилка за западным (до x = -240). Раньше предел был ±120, и покупка в
+## городе/лесопилке с занятыми руками телепортировалась во двор долины.
+const WORLD_MIN_X := -260.0
+const WORLD_MAX_X := 540.0
+const WORLD_LIMIT_Z := 120.0
 ## Безопасная точка возврата — двор у сарая (та же, где стартуют пропы).
 const SAFE_POINT := Vector3(0.0, 1.5, 4.0)
 
@@ -145,11 +149,12 @@ func _physics_process(_delta: float) -> void:
 	_return_to_safe_point()
 
 
-## Предмет в пределах двора: над порогом падения и не вылетел по x/z.
+## Предмет в пределах мира: над порогом падения и не вылетел по x/z.
 func _is_in_bounds() -> bool:
-	return global_position.y >= FALL_LIMIT_Y \
-			and absf(global_position.x) <= WORLD_LIMIT_XZ \
-			and absf(global_position.z) <= WORLD_LIMIT_XZ
+	var at := global_position
+	return at.y >= FALL_LIMIT_Y \
+			and at.x >= WORLD_MIN_X and at.x <= WORLD_MAX_X \
+			and absf(at.z) <= WORLD_LIMIT_Z
 
 
 ## Вернуть потерянный предмет на безопасную точку без импульса.

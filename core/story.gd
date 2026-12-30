@@ -354,6 +354,9 @@ func advance_act_if_ready() -> void:
 		if paid < int(advance["paid"]):
 			break
 		WorldState.quest_flags[flag] = true
+		# Гейтованные узлы (SawmillGate, кат-сцена лесопилки) слушают state_changed,
+		# а не опрашивают флаги: без сигнала проём оставался закрытым до перезагрузки.
+		EventBus.state_changed.emit(flag)
 	# Рынок открывается с Актом IV; флаг ставим отдельно, чтобы он не терялся
 	# при остановке цикла выше.
 	if _flag(FLAG_ACT3_DONE):

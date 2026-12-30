@@ -65,6 +65,7 @@ func _init() -> void:
 	_carry = _player.get_node_or_null("CarryComponent") if _player != null else null
 
 	_test_scene()
+	_test_sawmill()
 	await _test_cycle()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -166,6 +167,56 @@ func _test_scene() -> void:
 	var interactables := get_nodes_in_group("interactable")
 	_check(interactables.size() >= 20,
 		"в группе interactable >= 20 объектов (%d)" % interactables.size())
+
+
+# ---------------------------------------------------------------------------
+# Лесопилка за западным тоннелем
+# ---------------------------------------------------------------------------
+
+func _test_sawmill() -> void:
+	print("\n[Лесопилка за западным тоннелем]")
+	_world.reset_new_game()
+	var sawmill := _node("Sawmill")
+	_check(sawmill != null, "зона Sawmill создаётся в долине")
+	if sawmill == null:
+		return
+	_check(_node("Sawmill/Yard") != null, "двор лесопилки построен (навес, пилорама)")
+	_check(_node("Sawmill/Yard/Mesh") is MeshInstance3D, "двор — один меш с цветом в вершинах")
+	_check(_node("Sawmill/VanWreck") != null, "нерабочий грузовик стоит во дворе")
+	_check(_node("Sawmill/SawmillStack") != null, "штабель брёвен стоит во дворе")
+	_check(_node("Sawmill/SawmillForest") is MultiMeshInstance3D, "лес вокруг — один MultiMesh")
+
+	var logs := get_nodes_in_group("sawmill_block_log")
+	_check_eq(logs.size(), 16, "завал на въезде: 16 брёвен-пропов")
+	var first_log: Node = logs[0] if not logs.is_empty() else null
+	_check(first_log != null and String(first_log.get("item_id")) == "pine_wood",
+		"бревно завала — физический проп pine_wood")
+	_check(first_log != null and bool(first_log.get("freeze")),
+		"брёвна завала заморожены, пока лежат в куче")
+	_check(_node("Sawmill/YardColliders") != null, "у двора есть коллизии (столбы, станок, грузовик)")
+
+	# Штабель: 15 брёвен уже лежат, шестнадцатое несём в руках.
+	_world.quest_flags["sawmill_stack_logs"] = 15
+	_carry.call("pick_up", "pine_wood")
+	var stack := _node("Sawmill/SawmillStack")
+	_check(String(stack.call("get_prompt", _player)).contains("[E] Сложить брёвна"),
+		"штабель предлагает сложить брёвна, когда есть что нести")
+	stack.call("interact", _player)
+	_check_eq(int(_world.quest_flags.get("sawmill_stack_logs", 0)), 16,
+		"штабель принял 16-е бревно")
+	_check(bool(_world.quest_flags.get("sawmill_cleared", false)),
+		"16 брёвен в штабеле ставят sawmill_cleared")
+	_check(bool(stack.call("is_cleared")), "штабель видит флаг расчистки")
+	var stack_mm: MultiMesh = stack.get("_stack_mm")
+	_check(stack_mm != null and stack_mm.visible_instance_count == 16,
+		"визуал штабеля показывает 16 брёвен")
+	# Повторный [E] после расчистки ничего не ломает.
+	stack.call("interact", _player)
+	_check(bool(_world.quest_flags.get("sawmill_cleared", false)),
+		"повторный [E] у полного штабеля безопасен")
+	_world.quest_flags.erase("sawmill_cleared")
+	_world.quest_flags.erase("sawmill_stack_logs")
+	stack.call("_refresh")
 
 
 # ---------------------------------------------------------------------------
