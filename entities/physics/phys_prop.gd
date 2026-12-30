@@ -290,6 +290,8 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 		_scrap(root)
 	elif p_item_id == "boards" or p_item_id == "fine_boards":
 		_boards(root, p_item_id == "fine_boards")
+	elif p_item_id == "engine":
+		_engine(root)
 	elif p_item_id == "canister":
 		_canister(root)
 	else:
@@ -328,6 +330,8 @@ static func build_shape(p_item_id: String) -> Shape3D:
 			box.size = Vector3(0.40, 0.16, 0.30)
 		"boards", "fine_boards":
 			box.size = Vector3(0.62, 0.13, 0.34)
+		"engine":
+			box.size = Vector3(0.50, 0.46, 0.42)
 		_:
 			box.size = Vector3(0.24, 0.18, 0.20)
 	return box
@@ -497,6 +501,22 @@ static func _boards(root: Node3D, fine: bool) -> void:
 		Vector3(0.0, -6.0, 0.0))
 	_add_box(root, Vector3(0.11, 0.034, 0.342), Vector3(0.255, -0.045, 0.0), dark, 0.95)
 	_add_box(root, Vector3(0.07, 0.030, 0.264), Vector3(0.185, 0.030, -0.01), dark, 0.95)
+
+
+## Двигатель грузовика с лесопилки: чугунный блок с головкой, шкивом, патрубком
+## и поддоном. Центр — в центре коллизии (0.50 × 0.46 × 0.42).
+static func _engine(root: Node3D) -> void:
+	var block := Color(0.24, 0.25, 0.27)
+	var head := Color(0.34, 0.36, 0.38)
+	var rust := Color(0.46, 0.25, 0.15)
+	var steel := Color(0.62, 0.64, 0.66)
+	_add_box(root, Vector3(0.46, 0.24, 0.34), Vector3(0.0, -0.05, 0.0), block, 0.6, 0.4)
+	_add_box(root, Vector3(0.44, 0.10, 0.30), Vector3(0.0, 0.12, 0.0), head, 0.6, 0.4)
+	_add_box(root, Vector3(0.30, 0.08, 0.26), Vector3(0.02, 0.20, 0.0), rust, 0.85)
+	_add_box(root, Vector3(0.06, 0.20, 0.20), Vector3(0.26, 0.02, 0.0), steel, 0.4, 0.6)
+	_add_box(root, Vector3(0.10, 0.10, 0.40), Vector3(-0.14, 0.16, 0.0), rust, 0.85)
+	_add_box(root, Vector3(0.08, 0.26, 0.08), Vector3(-0.14, 0.24, 0.14), steel, 0.4, 0.6)
+	_add_box(root, Vector3(0.40, 0.06, 0.30), Vector3(0.0, -0.20, 0.0), Color(0.16, 0.16, 0.18), 0.7)
 
 
 ## Ткань: стопка сложенных полотен (кремовое и синее) и рулон-болт поверх них

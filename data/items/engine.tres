@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_engine"]
+
+[resource]
+script = ExtResource("1_engine")
+id = "engine"
+display_name = "Двигатель"
+description = "Снятый с лесопилки грузовиковый двигатель: поставить в старый грузовик с открытым капотом."
+tags = Array[String](["heavy"])
+stack_max = 1
+base_price = 0
+label_slot = false

@@ -11,7 +11,9 @@ const SawmillPropsScript := preload("res://assets/models/custom/sawmill_props.gd
 const KvassModelsScript := preload("res://assets/models/custom/kvass_models.gd")
 const SawmillStackScript := preload("res://world/sawmill/sawmill_stack.gd")
 const SawmillMachineScript := preload("res://world/sawmill/sawmill_machine.gd")
+const SawmillVanScript := preload("res://world/sawmill/sawmill_van.gd")
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+const StoryScript := preload("res://core/story.gd")
 
 ## Границы зоны (вплотную к сетке долины, которая кончается на x = -120).
 const NEAR_X := -120.0
@@ -44,6 +46,11 @@ const VAN_YAW_DEG := 28.0
 const SHED_POS := Vector3(-198.0, 0.0, 59.0)
 ## Точка [E]/[R] пилорамы: перед станком, лицом к въезду с востока.
 const MACHINE_POS := Vector3(-195.9, 0.0, 59.0)
+## Двигатель-проп появляется после расчистки завала (один раз, флаг в сейве).
+const ENGINE_POS := Vector3(-188.5, 0.26, 55.0)
+const ENGINE_ITEM := "engine"
+const ENGINE_GROUP := "sawmill_engine"
+const ENGINE_FLAG := "sawmill_engine_spawned"
 const RNG_SEED := 42071
 
 const GROUND_COLOR := Color(0.24, 0.32, 0.19)
@@ -60,6 +67,15 @@ func _ready() -> void:
 	_build_blockage()
 	_build_stack()
 	_build_machine()
+	_build_van()
+	EventBus.state_changed.connect(_on_state_changed)
+	EventBus.game_loaded.connect(_spawn_engine)
+	_spawn_engine()
+
+
+func _on_state_changed(topic: String) -> void:
+	if topic == StoryScript.FLAG_SAWMILL_CLEARED:
+		_spawn_engine()
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +241,34 @@ func _build_machine() -> void:
 	machine.name = "SawmillMachine"
 	add_child(machine)
 	machine.global_position = MACHINE_POS
+
+
+## Старый грузовик: интерактив поверх визуала VanWreck (тот же разворот).
+func _build_van() -> void:
+	var van: StaticBody3D = SawmillVanScript.new()
+	van.name = "SawmillVan"
+	add_child(van)
+	van.global_position = VAN_POS
+	van.rotation_degrees.y = VAN_YAW_DEG
+
+
+## Двигатель-проп у пилорамы: появляется один раз после расчистки завала.
+func _spawn_engine() -> void:
+	if not is_inside_tree() or not bool(WorldState.quest_flags.get(StoryScript.FLAG_SAWMILL_CLEARED, false)):
+		return
+	if bool(WorldState.quest_flags.get(ENGINE_FLAG, false)):
+		return
+	if get_tree().get_first_node_in_group(ENGINE_GROUP) != null:
+		return
+	WorldState.quest_flags[ENGINE_FLAG] = true
+	var prop: RigidBody3D = PhysPropScript.new()
+	prop.set("item_id", ENGINE_ITEM)
+	prop.name = "EngineProp"
+	add_child(prop)
+	prop.global_position = ENGINE_POS
+	prop.freeze = true
+	prop.add_to_group(ENGINE_GROUP)
+	EventBus.notification.emit("У пилорамы лежит двигатель — отнесите его к старому грузовику.")
 
 
 func _mat(color: Color) -> StandardMaterial3D:

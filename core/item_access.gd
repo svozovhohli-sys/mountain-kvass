@@ -20,6 +20,8 @@ const REACH := 8.0
 const PLAYER_GROUP := "player"
 const HANDCART_GROUP := "handcart"
 const TRUCK_GROUP := "pickup_truck"
+## Фургон с лесопилки (после починки двигателем): кузов на 48 мест рядом.
+const VAN_GROUP := "van_storage"
 ## Группа физических предметов на земле (см. PhysProp._ready).
 const PROP_GROUP := "phys_prop"
 
@@ -103,8 +105,23 @@ static func nearest_truck(tree: SceneTree, origin: Vector3, max_dist: float = RE
 # Учёт и списание
 # ---------------------------------------------------------------------------
 
+## Ближайший фургон в радиусе max_dist: только построенный (is_built()).
+static func nearest_van(tree: SceneTree, origin: Vector3, max_dist: float = REACH) -> Node:
+	var best: Node = null
+	var best_dist := max_dist
+	for node in _group_nodes(tree, VAN_GROUP):
+		if node.has_method("is_built") and not bool(node.call("is_built")):
+			continue
+		var distance := _distance(node, origin)
+		if distance < 0.0 or distance > best_dist:
+			continue
+		best = node
+		best_dist = distance
+	return best
+
+
 ## Сколько item_id лежит в руках + на земле рядом (PhysProp) + в ближайшей
-## тачке + в ближайшем кузове.
+## тачке + ближайшем кузове + фургоне.
 static func count_near(tree: SceneTree, origin: Vector3, item_id: String, max_dist: float = REACH) -> int:
 	if item_id.is_empty():
 		return 0
@@ -118,6 +135,9 @@ static func count_near(tree: SceneTree, origin: Vector3, item_id: String, max_di
 	var truck := nearest_truck(tree, origin, max_dist)
 	if truck != null:
 		total += _store_count(truck, item_id)
+	var van := nearest_van(tree, origin, max_dist)
+	if van != null:
+		total += _store_count(van, item_id)
 	return total
 
 
@@ -148,6 +168,10 @@ static func consume_near(tree: SceneTree, origin: Vector3, item_id: String, qty:
 	while left > 0 and truck != null and _store_take(truck, item_id):
 		left -= 1
 
+	var van := nearest_van(tree, origin, max_dist)
+	while left > 0 and van != null and _store_take(van, item_id):
+		left -= 1
+
 	# Земля — последней: не хватило в руках/тачке/кузове, добираем с земли.
 	# Проп уходит целиком и без выдачи в руки: _collect() помечает его подобранным,
 	# гасит коллайдеры и отложенно удаляет узел.
@@ -173,6 +197,7 @@ static func give_near(tree: SceneTree, origin: Vector3, item_id: String, qty: in
 	var player_near := player is Node3D \
 			and (player as Node3D).global_position.distance_to(origin) <= REACH
 	var cart := nearest_handcart(tree, origin)
+	var van := nearest_van(tree, origin)
 	var given := 0
 
 	for unit in qty:
@@ -181,6 +206,9 @@ static func give_near(tree: SceneTree, origin: Vector3, item_id: String, qty: in
 				given += 1
 				continue
 		if cart != null and _store_add(cart, item_id):
+			given += 1
+			continue
+		if van != null and _store_add(van, item_id):
 			given += 1
 			continue
 		if not fallback_to_prop:
@@ -215,6 +243,8 @@ static func describe_sources_near(player: Node3D) -> String:
 		parts.append("Тачка")
 	if nearest_truck(tree, origin) != null:
 		parts.append("Пикап")
+	if nearest_van(tree, origin) != null:
+		parts.append("Фургон")
 	if parts.is_empty():
 		return "Нет источников"
 	if parts.size() == 1 and parts[0] == "Руки":

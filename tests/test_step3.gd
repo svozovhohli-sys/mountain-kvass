@@ -246,6 +246,46 @@ func _test_sawmill() -> void:
 		_carry.call("pick_up", "pine_wood")
 		stack.call("interact", _player)
 		_check_eq(int(stack.call("stored")), 15, "после расчистки штабель принимает брёвна на пилораму")
+	# Фургон: после расчистки у пилорамы появился двигатель-проп, в грузовик его,
+	# и старый грузовик становится фургоном с кузовом на 48 мест.
+	var engines := get_nodes_in_group("sawmill_engine")
+	_check_eq(engines.size(), 1, "после расчистки у пилорамы появился двигатель-проп")
+	_check(not engines.is_empty() and String(engines[0].get("item_id")) == "engine",
+		"двигатель-проп — предмет engine")
+	var van := _node("Sawmill/SawmillVan")
+	_check(van != null, "старый грузовик на лесопилке — интерактив SawmillVan")
+	if van != null:
+		_check(not bool(van.call("is_built")), "до двигателя фургон не на ходу")
+		_check(String(van.call("get_prompt", _player)).contains("без двигателя"),
+			"без двигателя грузовик просит мотор")
+		van.call("interact", _player)
+		_check(not bool(van.call("is_built")), "без двигателя в руках фургон не собирается")
+		_carry.call("pick_up", "engine")
+		_check(String(van.call("get_prompt", _player)).contains("Поставить двигатель"),
+			"с двигателем в руках грузовик предлагает его поставить")
+		van.call("interact", _player)
+		_check(bool(van.call("is_built")), "двигатель в руках превращает грузовик в фургон")
+		_check(bool(_world.quest_flags.get("van_built", false)), "флаг van_built выставлен")
+		_check(not bool(_carry.call("is_carrying")), "двигатель ушёл в грузовик")
+		# Кузов фургона: 48 мест, грузит из рук, выгружает [R].
+		_check_eq(int(van.get("MAX_ITEMS")), 48, "кузов фургона — 48 мест")
+		_carry.call("pick_up", "boards")
+		van.call("interact", _player)
+		_check_eq(int(van.call("count_of", "boards")), 1, "фургон принял доски из рук")
+		_check(ItemAccessScript.count_near(self, van.global_position, "boards") >= 1,
+			"ItemAccess видит кузов фургона рядом")
+		_check(String(van.call("get_alt_prompt", _player)).contains("Выгрузить"),
+			"у фургона есть [R] выгрузить")
+		van.call("alt_interact", _player)
+		_check_eq(int(van.call("items").size()), 0, "фургон выгружен")
+		_check(ItemAccessScript.count_near(self, van.global_position, "boards") >= 1,
+			"выгруженные доски остались физически у фургона")
+		_world.quest_flags.erase("van_built")
+		_world.quest_flags.erase("sawmill_engine_spawned")
+	for engine in engines:
+		if is_instance_valid(engine):
+			engine.free()
+
 	# Парник: до стройки скрыт, после craft_machine("greenhouse") виден и ускоряет рожь.
 	var plot_script: GDScript = load("res://stations/milling/plot_interactable.gd")
 	var greenhouse := _node("GreenhouseProp")
