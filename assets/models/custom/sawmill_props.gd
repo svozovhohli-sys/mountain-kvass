@@ -393,11 +393,14 @@ static func build_van_wreck() -> Node3D:
 			Vector2(0.113, 0.113), Vector2(0.113, 0.113), 10, WOOD_DARK)
 
 	# --- Ржавчина и потёртости -----------------------------------------------
-	# Тонкие пятна-«декали» вровень с бортом (0.005 по Z), а не наросты.
-	P._ellipsoid_smooth(st, Vector3(-1.10, 1.12, 0.871), Vector3(0.21, 0.10, 0.005), 10, 5, rust)
-	P._ellipsoid_smooth(st, Vector3(-0.72, 1.00, -0.871), Vector3(0.17, 0.07, 0.005), 10, 5, rust)
-	P._ellipsoid_smooth(st, Vector3(-1.32, 1.03, -0.871), Vector3(0.10, 0.06, 0.004), 8, 4, rust.darkened(0.1))
-	P._ellipsoid_smooth(st, Vector3(-0.84, 1.14, 0.871), Vector3(0.08, 0.04, 0.004), 8, 4, rust.darkened(0.15))
+	# Плоские полосы ржавчины у нижней кромки дверей: тонкие коробки вплотную к
+	# борту (выступ 5 мм), без выпуклых пятен-«наростов» на двери.
+	var zr := 0.8725
+	P._box(st, Vector3(-1.02, 0.885, zr), Vector3(0.30, 0.030, 0.006), rust.darkened(0.22))
+	P._box(st, Vector3(-0.74, 0.905, zr), Vector3(0.12, 0.020, 0.006), rust.darkened(0.28))
+	P._box(st, Vector3(-0.62, 1.02, zr), Vector3(0.05, 0.10, 0.006), rust.darkened(0.30))
+	P._box(st, Vector3(-0.96, 0.90, -zr), Vector3(0.24, 0.026, 0.006), rust.darkened(0.24))
+	P._box(st, Vector3(-1.30, 0.96, -zr), Vector3(0.07, 0.07, 0.006), rust.darkened(0.30))
 	return P._finish(st, "VanWreck")
 
 

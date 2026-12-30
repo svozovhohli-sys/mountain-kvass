@@ -127,7 +127,7 @@ func _creditor_shots() -> Array[Dictionary]:
 			"look_from": at + fwd * 9.0 + up * 1.2,
 			"look_to": at + up * 1.6,
 			"duration": 4.6,
-			"caption": "Ты даёшь в долг\nКамера выходит из тела",
+			"caption": "Ты даёшь в долг\nНе под проценты и не с распиской",
 		},
 		{
 			"from": at - fwd * 4.4 + up * 4.6,
