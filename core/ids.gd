@@ -59,6 +59,11 @@ func make_contract_id(season: int, index: int) -> String:
 	return "c_s%d_%02d" % [maxi(season, 1), maxi(index, 1)]
 
 
+## id экспортного заказа (ExportOrders): "e_s<день>_<номер>".
+func make_export_id(season: int, index: int) -> String:
+	return "e_s%d_%02d" % [maxi(season, 1), maxi(index, 1)]
+
+
 func is_valid_id(candidate: String) -> bool:
 	if candidate.is_empty() or candidate.length() > MAX_ID_LENGTH:
 		return false

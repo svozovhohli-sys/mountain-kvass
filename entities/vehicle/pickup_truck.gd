@@ -145,6 +145,11 @@ const CAMERA_PIVOT := Vector3(0.0, 1.70, 0.0)
 ## Границы, за которые машина не выпускает игрока (поляна/дорога/двор долины).
 const DRIVE_MIN_X := -62.0
 const DRIVE_MAX_X := 62.0
+## После act2_done (проём к лесопилке открыт) можно доехать до завала: он
+## лежит на x = -140 (брёвна до ~-135.6), поэтому граница -134. После расчистки
+## (sawmill_cleared) открыт весь двор лесопилки до x = -226.
+const SAWMILL_DRIVE_MIN_BLOCKED_X := -134.0
+const SAWMILL_DRIVE_MIN_X := -226.0
 ## После заправки канистрой (pickup_fueled) открывается дорога в город до x = 520.
 const CITY_DRIVE_MAX_X := 520.0
 const CANISTER_ID := "canister"
@@ -309,6 +314,16 @@ func is_fueled() -> bool:
 ## Восточная граница езды: до заправки — долина, после — дорога до города.
 func drive_max_x() -> float:
 	return CITY_DRIVE_MAX_X if is_fueled() else DRIVE_MAX_X
+
+
+## Западная граница езды: долина → проём лесопилки после act2_done (до завала)
+## → весь двор лесопилки после расчистки завала (sawmill_cleared).
+func drive_min_x() -> float:
+	if bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)):
+		return SAWMILL_DRIVE_MIN_X
+	if bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)):
+		return SAWMILL_DRIVE_MIN_BLOCKED_X
+	return DRIVE_MIN_X
 
 
 ## Можно ли заправить [E]: игрок рядом, в руках канистра, машина ещё не заправлена.
@@ -490,8 +505,8 @@ func _move(yaw_step: float, delta: float) -> void:
 	var step := forward * _speed * delta
 	var next := here + step
 
-	# Границы долины: мягко упираемся, а не телепортируемся.
-	var clamped_x := clampf(next.x, DRIVE_MIN_X, drive_max_x())
+	# Границы езды: мягко упираемся, а не телепортируемся.
+	var clamped_x := clampf(next.x, drive_min_x(), drive_max_x())
 	var clamped_z := clampf(next.z, DRIVE_MIN_Z, DRIVE_MAX_Z)
 	if not is_equal_approx(clamped_x, next.x) or not is_equal_approx(clamped_z, next.z):
 		_speed *= 0.4
@@ -641,6 +656,10 @@ func _wheel_ground(origin: Vector3, forward: Vector3, right: Vector3, local: Vec
 ## terrain_height из ValleyBuilder. Ищем вверх по дереву, кэшируем: Valley может
 ## быть и current_scene, и просто дочерним узлом теста.
 func _ground_height(x: float, z: float) -> float:
+	# Западный портал (x < -118): земля лесопилки — плоская плита SawmillZone
+	# (y = 0), рельеф долины туда не продолжается.
+	if x < -118.0:
+		return 0.0
 	if _builder == null or not is_instance_valid(_builder):
 		_builder = _find_builder()
 	if _builder == null:

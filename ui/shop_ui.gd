@@ -45,6 +45,7 @@ extends MinigameBase
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
+const ExportOrdersScript := preload("res://core/export_orders.gd")
 ## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
 ## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
@@ -158,6 +159,16 @@ var _infusion_box: VBoxContainer
 var _equipment_box: VBoxContainer
 var _status_label: Label
 var _supply_grid: GridContainer = null
+## Магазин города: секция «Улучшения» (Пахарь, тиры станков, конвейер) —
+## открывается расчисткой лесопилки (sawmill_cleared) и строится только в
+## режиме city_supply.
+var _upgrades_box: VBoxContainer = null
+var _upgrades_flow: HFlowContainer = null
+## Лавка города (city_sales): секция «Экспортные заказы» — открывается
+## расчисткой лесопилки (sawmill_cleared), сдаётся здесь же.
+var _export_box: VBoxContainer = null
+var _export_flow: HFlowContainer = null
+var _export_title: Label = null
 ## Настройки окна: задаются до добавления в дерево (город/долина).
 var shop_point: Vector3 = SHOP_POINT
 var title := "Лавка у дороги"
@@ -712,6 +723,17 @@ func _build_ui() -> void:
 		_sell_flow = _make_flow()
 		content.add_child(_sell_flow)
 
+	# Лавка города: экспортные заказы (крупные партии ×3), видны после лесопилки.
+	if mode == "city_sales":
+		_export_box = _make_section_box(content)
+		_export_title = _add_section(
+			_export_box,
+			"Экспортные заказы (×3)",
+			"Крупные партии для города: платят втрое против обычной цены. Открыты расчисткой лесопилки."
+		)
+		_export_flow = _make_flow()
+		_export_box.add_child(_export_flow)
+
 	if mode == "valley":
 		# Обычные заказы — только в лавке долины: в городе их нет (экспортные
 		# заказы сдаются в лавке города, их добавит волна лесопилки).
@@ -772,6 +794,16 @@ func _build_ui() -> void:
 		_supply_grid.add_theme_constant_override("h_separation", CARD_SEPARATION)
 		_supply_grid.add_theme_constant_override("v_separation", CARD_SEPARATION)
 		content.add_child(_supply_grid)
+
+		# Улучшения (Пахарь, тиры станков, конвейер): видны после лесопилки.
+		_upgrades_box = _make_section_box(content)
+		_add_section(
+			_upgrades_box,
+			"Улучшения станков и Пахаря",
+			"Открываются расчисткой лесопилки: доски — с пилорамы, деньги — с продаж."
+		)
+		_upgrades_flow = _make_flow()
+		_upgrades_box.add_child(_upgrades_flow)
 
 	_status_label = _make_label("", STATUS_FONT_SIZE, Color(0.82, 0.88, 0.74), true)
 	box.add_child(_status_label)
@@ -854,6 +886,8 @@ func _rebuild() -> void:
 	_clear_children(_supply_grid)
 	_clear_children(_infusion_flow)
 	_clear_children(_equipment_flow)
+	_clear_children(_upgrades_flow)
+	_clear_children(_export_flow)
 
 	# Сюжетные секции: видны только после своей точки открытия (см. шапку).
 	if _orders_box != null:
@@ -864,6 +898,10 @@ func _rebuild() -> void:
 		_infusion_box.visible = _act2_open()
 	if _equipment_box != null:
 		_equipment_box.visible = _act2_open()
+	if _upgrades_box != null:
+		_upgrades_box.visible = _upgrades_open()
+	if _export_box != null:
+		_export_box.visible = _export_open()
 
 	# Источники рядом — только подсказка: без игрока в группе вернётся "Нет доступа".
 	var near_sources := ItemAccess.describe_sources_near(ItemAccess.get_player(get_tree()) as Node3D)
@@ -941,6 +979,8 @@ func _rebuild() -> void:
 
 	if _orders_box != null and _orders_open():
 		_render_contracts()
+	if _export_box != null and _export_open():
+		_render_export_orders()
 
 	if _forest_flow != null:
 		for good in ShopCatalogScript.SELL_GOODS:
@@ -949,6 +989,9 @@ func _rebuild() -> void:
 	if _supply_grid != null:
 		for good in ShopCatalogScript.SUPPLY_GOODS:
 			_add_supply_card(good)
+
+	if _upgrades_box != null and _upgrades_open():
+		_render_upgrades()
 
 	if _infusion_flow != null:
 		for kind in INFUSIONS:
@@ -1081,6 +1124,93 @@ func _add_contract_card(contract: Dictionary) -> void:
 	row.add_child(deliver)
 
 	_contracts_flow.add_child(card)
+
+
+# ---------------------------------------------------------------------------
+# Экспортные заказы (лавка города, после расчистки лесопилки)
+# ---------------------------------------------------------------------------
+
+## Секция экспортных заказов открывается расчисткой лесопилки.
+func _export_open() -> bool:
+	return bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false))
+
+
+## Секция «Экспортные заказы»: добрать заказы на сегодня и нарисовать карточки.
+func _render_export_orders() -> void:
+	if _export_flow == null:
+		return
+	var orders: Array = ExportOrdersScript.ensure_daily(WorldState.day)
+	if _export_title != null:
+		_export_title.text = "Экспортные заказы (×3) · доступно: %d" % orders.size()
+	if orders.is_empty():
+		_export_flow.add_child(_make_label(
+			"На сегодня экспортных заказов нет — город пришлёт новые завтра.",
+			12,
+			Color(0.7, 0.73, 0.67),
+			true
+		))
+		return
+	for order in orders:
+		_add_export_card(order)
+
+
+## Карточка экспортного заказа: город, что нужно, награда ×3 и срок.
+func _add_export_card(order: Dictionary) -> void:
+	var item_id := String(order.get("item_id", ""))
+	var qty := int(order.get("qty", 1))
+	var have := _have(item_id)
+	var reward := int(order.get("reward", 0))
+	var deadline := int(order.get("deadline_day", WorldState.day))
+	var ready := have >= qty
+
+	var card := _make_card(SELL_ACCENT if ready else MARKET_ACCENT)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	row.add_child(_make_icon(String(order.get("icon", "jar"))))
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+	info.add_child(_make_label(
+		"%s — %s" % [String(order.get("title", "Экспорт")), String(order.get("customer", "город"))],
+		14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(String(order.get("note", "")), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(
+		"Нужно: %s ×%d · у вас: %d" % [_item_name(item_id), qty, have],
+		12, Color(0.88, 0.92, 0.66)))
+	info.add_child(_make_label(
+		"Награда ×3: %d ₽ · срок: день %d (осталось %d дн.)" % [
+			reward, deadline, ExportOrdersScript.days_left(order)],
+		11, Color(0.86, 0.8, 0.52)))
+
+	var deliver := _make_button("Сдать", Vector2(110, 30))
+	deliver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	deliver.disabled = not ready
+	deliver.pressed.connect(deliver_export_order.bind(String(order.get("id", ""))))
+	row.add_child(deliver)
+	_export_flow.add_child(card)
+
+
+## Публичная: сдать экспортный заказ (деньги ×3 и списание — в ExportOrders).
+func deliver_export_order(order_id: String) -> bool:
+	if _haggle != null:
+		return false
+	var result: Dictionary = ExportOrdersScript.deliver(order_id, get_tree(), shop_point)
+	if not bool(result.get("ok", false)):
+		match String(result.get("error", "")):
+			"not_enough":
+				_set_status("Не хватает товара для экспортного заказа")
+			"not_active":
+				_set_status("Экспортный заказ уже закрыт или просрочен")
+			_:
+				_set_status("Такого экспортного заказа уже нет")
+		_rebuild()
+		return false
+	_set_status("Экспорт сдан: +%d ₽ (×3)" % int(result.get("reward", 0)))
+	_rebuild()
+	return true
 
 
 ## Карточка скупки лесного дара: две кнопки — поштучно и «всё, что есть».
@@ -1267,6 +1397,125 @@ func _used_by_text(item_id: String) -> String:
 	return "Нужно на: " + ", ".join(names)
 
 
+# ---------------------------------------------------------------------------
+# Улучшения магазина города (Пахарь, тиры станков, конвейер)
+# ---------------------------------------------------------------------------
+
+## Секция улучшений открывается расчисткой лесопилки (sawmill_cleared).
+func _upgrades_open() -> bool:
+	return bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false))
+
+
+## Текущий тир Пахаря (0 — не куплен, 1..3) из WorldState.stations.
+func _harvester_tier() -> int:
+	var station_id := String(ShopCatalogScript.HARVESTER["station_id"])
+	return clampi(int(WorldState.get_station(station_id).get("tier", 0)), 0, 3)
+
+
+## Карточки улучшений: пока только Пахарь (тиры станков и конвейер — волна 4).
+func _render_upgrades() -> void:
+	if _upgrades_flow == null:
+		return
+	var data: Dictionary = ShopCatalogScript.HARVESTER
+	var current := _harvester_tier()
+	var entry: Dictionary = ShopCatalogScript.harvester_tier(current + 1)
+	var icon := String(data.get("icon", "seeds"))
+	if entry.is_empty():
+		_add_upgrade_card(icon, "Пахарь · тир %d из 3 — всё готово" % current,
+			"Сеет, поливает и собирает рожь сам.", "Куплено", false, "", Callable())
+		return
+	var price := int(entry["price"])
+	var boards := int(entry["boards"])
+	var fine := int(entry["fine_boards"])
+	var have_boards := _have("boards")
+	var have_fine := _have("fine_boards")
+	var cost_parts: Array[String] = ["%d ₽" % price]
+	if boards > 0:
+		cost_parts.append("доски %d/%d" % [have_boards, boards])
+	if fine > 0:
+		cost_parts.append("улучшенные доски %d/%d" % [have_fine, fine])
+	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
+	_add_upgrade_card(icon, String(entry["title"]), String(entry["description"]),
+		"Тир %d из 3 · %s" % [current + 1, " · ".join(cost_parts)],
+		true, "Купить", buy_harvester_tier, affordable)
+
+
+## Покупка следующего тира Пахаря: деньги + доски/улучшенные доски у прилавка.
+## Публичная — её же зовут тесты.
+func buy_harvester_tier() -> bool:
+	if not _upgrades_open():
+		_set_status("Улучшения открываются расчисткой лесопилки")
+		_rebuild()
+		return false
+	var station_id := String(ShopCatalogScript.HARVESTER["station_id"])
+	var current := _harvester_tier()
+	var entry: Dictionary = ShopCatalogScript.harvester_tier(current + 1)
+	if entry.is_empty():
+		return false
+	var price := int(entry["price"])
+	var boards := int(entry["boards"])
+	var fine := int(entry["fine_boards"])
+	if WorldState.money < price:
+		_set_status("Не хватает денег: нужно %d ₽" % price)
+		_rebuild()
+		return false
+	var tree := get_tree()
+	if boards > 0 and ItemAccess.count_near(tree, shop_point, "boards") < boards:
+		_set_status("Нужны доски с пилорамы: %d шт. у прилавка" % boards)
+		_rebuild()
+		return false
+	if fine > 0 and ItemAccess.count_near(tree, shop_point, "fine_boards") < fine:
+		_set_status("Нужны улучшенные доски: %d шт. у прилавка" % fine)
+		_rebuild()
+		return false
+	# Всё проверено — списываем: доски, потом деньги, потом тир.
+	if boards > 0 and ItemAccess.consume_near(tree, shop_point, "boards", boards) < boards:
+		_set_status("Доски не списались — покупка отменена")
+		_rebuild()
+		return false
+	if fine > 0 and ItemAccess.consume_near(tree, shop_point, "fine_boards", fine) < fine:
+		_set_status("Улучшенные доски не списались — покупка отменена")
+		_rebuild()
+		return false
+	WorldState.apply_intent({"action": "add_money", "amount": -price})
+	WorldState.apply_intent({
+		"action": "set_station", "station_id": station_id,
+		"data": {"tier": current + 1},
+	})
+	_set_status("Пахарь: тир %d куплен" % (current + 1))
+	_rebuild()
+	return true
+
+
+## Карточка улучшения: иконка, название, описание, цена и кнопка покупки.
+## action.invalid() — карточка-итог без кнопки; affordable=false — кнопка серая.
+func _add_upgrade_card(icon_kind: String, title: String, description: String,
+		cost_text: String, has_button: bool, button_text: String,
+		action: Callable, affordable: bool = false) -> void:
+	var accent := MARKET_ACCENT if (affordable or not action.is_valid()) else DISABLED_ACCENT
+	if not has_button:
+		accent = SELL_ACCENT
+	var card := _make_card(accent)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	card.add_child(row)
+	row.add_child(_make_icon(icon_kind))
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 2)
+	row.add_child(info)
+	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(description, 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(cost_text, 12, Color(0.88, 0.92, 0.66)))
+	if has_button and action.is_valid():
+		var buy := _make_button(button_text, Vector2(110, 30))
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.disabled = not affordable
+		buy.pressed.connect(action)
+		row.add_child(buy)
+	_upgrades_flow.add_child(card)
+
+
 func _make_card(accent: Color) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1387,7 +1636,8 @@ func _apply_ui_scale(_factor: float) -> void:
 		# так на 720p окно целиком влезает, а на большом экране список выше.
 		var room := maxf(_scaled(160.0), _available_size().y - _scaled(NON_SCROLL_HEIGHT))
 		_scroll.custom_minimum_size = Vector2(0.0, minf(_scaled(SCROLL_MIN_HEIGHT), room))
-	for flow in [_sell_flow, _contracts_flow, _forest_flow, _infusion_flow, _equipment_flow]:
+	for flow in [_sell_flow, _contracts_flow, _forest_flow, _infusion_flow, _equipment_flow,
+			_upgrades_flow, _export_flow]:
 		var container := flow as HFlowContainer
 		if container != null:
 			container.add_theme_constant_override("h_separation", _scaled_int(CARD_SEPARATION))
@@ -1397,7 +1647,7 @@ func _apply_ui_scale(_factor: float) -> void:
 		_supply_grid.add_theme_constant_override("v_separation", _scaled_int(CARD_SEPARATION))
 		var two_columns := _content_width() >= _card_width() * 2.0 + _scaled(CARD_SEPARATION)
 		_supply_grid.columns = 2 if two_columns else 1
-	for box in [_orders_box, _forest_box, _infusion_box, _equipment_box]:
+	for box in [_orders_box, _forest_box, _infusion_box, _equipment_box, _export_box]:
 		var section := box as VBoxContainer
 		if section != null:
 			section.add_theme_constant_override("separation", _scaled_int(BOX_SEPARATION))

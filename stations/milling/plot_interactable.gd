@@ -116,6 +116,8 @@ var _weed_player: Node = null
 
 func _ready() -> void:
 	super._ready()
+	# Пахарь (HarvesterProp) обходит грядки по группе "plots".
+	add_to_group("plots")
 	_build_visual()
 	# Свой сдвиг фазы у каждой грядки: шесть грядок не качаются синхронно.
 	_sway_time = float(absi(hash(plot_id)) % 628) * 0.01

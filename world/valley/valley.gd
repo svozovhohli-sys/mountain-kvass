@@ -60,6 +60,10 @@ const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
 const NotebookPageScript := preload("res://world/landmarks/notebook_page.gd")
 const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
 ## Парник теперь на лесопилке (SawmillZone, GREENHOUSE_POS): у дороги на въезде.
+## Пахарь — станок у огорода (3 тира, покупаются в магазине города): западнее
+## грядок, где раньше стоял парник.
+const HarvesterPropScript := preload("res://world/landmarks/harvester_prop.gd")
+const HARVESTER_POSITION := Vector3(-15.2, 0.0, 0.0)
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -306,6 +310,7 @@ func _ready() -> void:
 	_ensure_mailbox()
 	_ensure_notebook_page()
 	_ensure_handcart_prop()
+	_ensure_harvester_prop()
 	_ensure_sawmill()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
@@ -491,6 +496,17 @@ func _ensure_handcart_prop() -> void:
 	# Колёса и ножка стоят на земле, поэтому подъём нулевой: лишний сантиметр
 	# оставил бы тачку висеть над травой.
 	cart.global_position = _carry_ground_point(HANDCART_PROP_POSITION, 0.0)
+
+
+## Пахарь у огорода (станок с 3 тирами): узел сам прячется по тиру 0 и
+## показывает детали тиров 2–3 по WorldState.stations (см. harvester_prop.gd).
+func _ensure_harvester_prop() -> void:
+	if get_node_or_null("HarvesterProp") != null:
+		return
+	var harvester: Node3D = HarvesterPropScript.new()
+	harvester.name = "HarvesterProp"
+	add_child(harvester)
+	harvester.global_position = _carry_ground_point(HARVESTER_POSITION, 0.0)
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.

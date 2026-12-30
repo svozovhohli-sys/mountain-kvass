@@ -66,6 +66,8 @@ func _init() -> void:
 
 	_test_scene()
 	_test_sawmill()
+	await _test_harvester()
+	await _test_export_orders()
 	await _test_cycle()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -305,9 +307,254 @@ func _test_sawmill() -> void:
 		(_world.machines_built as Array).erase("greenhouse")
 		(_world.blueprints_known as Array).erase("greenhouse")
 		_world.apply_intent({"action": "set_quest_step", "step_id": String(_world.quest_step), "text": ""})
+	# Пикап: после act2_done проезд через тоннель до завала, после расчистки —
+	# весь двор лесопилки; земля за западным порталом плоская (y = 0).
+	var truck := get_first_node_in_group("pickup_truck")
+	_check(truck != null, "пикап есть в сцене (группа pickup_truck)")
+	if truck != null:
+		_check_eq(float(truck.call("drive_min_x")), -226.0,
+			"после расчистки пикап едет до двора лесопилки (-226)")
+		_world.quest_flags.erase("sawmill_cleared")
+		_world.quest_flags["act2_done"] = true
+		_check_eq(float(truck.call("drive_min_x")), -134.0,
+			"с act2_done пикап едет до завала (-134)")
+		_world.quest_flags.erase("act2_done")
+		_check_eq(float(truck.call("drive_min_x")), -62.0,
+			"без act2_done пикап не едет западнее -62")
+		_check(is_equal_approx(float(truck.call("_ground_height", -160.0, 59.0)), 0.0),
+			"земля лесопилки под колёсами пикапа плоская (0)")
 	_world.quest_flags.erase("sawmill_cleared")
 	_world.quest_flags.erase("sawmill_stack_logs")
 	stack.call("_refresh")
+
+
+# ---------------------------------------------------------------------------
+# Пахарь: 3 тира у огорода (покупка в магазине города после лесопилки)
+# ---------------------------------------------------------------------------
+
+func _test_harvester() -> void:
+	print("\n[Пахарь: 3 тира у огорода]")
+	_world.reset_new_game()
+	await process_frame
+	var harvester := _node("HarvesterProp")
+	_check(harvester != null, "HarvesterProp создан в долине")
+	if harvester == null:
+		return
+	var plot1 := _node("Stations/Plot01")
+	_check(plot1 != null and plot1.is_in_group("plots"), "грядки в группе plots")
+	_check_eq(int(harvester.call("get_tier")), 0, "сначала Пахарь не куплен (тир 0)")
+	_check(not bool(harvester.get("_visual").visible), "некупленный Пахарь не виден")
+	_check(harvester.global_position.distance_to(plot1.global_position) < 12.0,
+		"Пахарь стоит у огорода")
+
+	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var supply_ui = load("res://ui/shop_ui.gd").new()
+	supply_ui.name = "HarvesterShopUi"
+	supply_ui.mode = "city_supply"
+	supply_ui.shop_point = shop_point
+	_valley.get_node("MinigameLayer").add_child(supply_ui)
+	await process_frame
+	supply_ui.call("open", {})
+	await process_frame
+	_check(not bool(supply_ui.call("_upgrades_open")), "улучшения магазина закрыты до лесопилки")
+	_check(not bool(supply_ui.call("buy_harvester_tier")), "без лесопилки Пахарь не покупается")
+	_world.quest_flags["sawmill_cleared"] = true
+	_world.apply_intent({"action": "add_money", "amount": 200000})
+	supply_ui.call("_rebuild")
+	await process_frame
+	_check(bool(supply_ui.call("_upgrades_open")), "после расчистки лесопилки улучшения открыты")
+	var harvester_cards: Array = []
+	for node in supply_ui.find_children("*", "Label", true, false):
+		var label := node as Label
+		if label != null and label.text.begins_with("Пахарь"):
+			harvester_cards.append(label.text)
+	_check(not harvester_cards.is_empty(), "в магазине есть карточка Пахаря")
+	var money_before := int(_world.money)
+	_check(bool(supply_ui.call("buy_harvester_tier")), "тир 1 Пахаря куплен")
+	_check_eq(money_before - int(_world.money), 25000, "тир 1 Пахаря стоит 25 000 ₽")
+	_check_eq(int(harvester.call("get_tier")), 1, "тир Пахаря = 1")
+	_check(bool(harvester.get("_visual").visible), "Пахарь виден после покупки")
+	_check(not bool(harvester.get("_water_parts").visible), "тир 1: бочки-поливалки ещё нет")
+
+	# Тир 1: сеет пустые грядки семенами из рук (plot_01 — первая по кругу).
+	_carry.call("pick_up", "rye_seeds")
+	for i in 8:
+		harvester.call("tick_once")
+		if String(_world.get_plot("plot_01").get("crop", "")) == "rye":
+			break
+	_check_eq(String(_world.get_plot("plot_01").get("crop", "")), "rye",
+		"тир 1 засевает пустую грядку семенами из рук")
+	_check(not bool(_carry.call("is_carrying")), "семя списано из рук")
+	_check(not bool(_world.get_plot("plot_01").get("watered", false)),
+		"тир 1 не поливает — грядка сухая")
+	# Пока пустых грядок с семенами нет, Пахарь просто пропускает шаги.
+	harvester.call("tick_once")
+
+	# Тир 2: 60 000 ₽ + 4 доски у прилавка; поливает без ведра.
+	_check(not bool(supply_ui.call("buy_harvester_tier")),
+		"тир 2 без досок у прилавка не покупается")
+	_check_eq(int(harvester.call("get_tier")), 1, "тир остался 1 без досок")
+	ItemAccessScript.give_near(self, shop_point, "boards", 4, true)
+	await process_frame
+	var money2 := int(_world.money)
+	_check(bool(supply_ui.call("buy_harvester_tier")), "тир 2 Пахаря куплен (деньги + 4 доски)")
+	_check_eq(money2 - int(_world.money), 60000, "тир 2 Пахаря стоит 60 000 ₽")
+	_check_eq(int(harvester.call("get_tier")), 2, "тир Пахаря = 2")
+	_check(bool(harvester.get("_water_parts").visible), "тир 2: бочка с водой видна")
+	for i in 8:
+		harvester.call("tick_once")
+		if bool(_world.get_plot("plot_01").get("watered", false)):
+			break
+	_check(bool(_world.get_plot("plot_01").get("watered", false)),
+		"тир 2 поливает растущую рожь без ведра")
+	_check(String(_world.get_plot("plot_01").get("crop", "")) == "rye",
+		"после полива рожь на месте")
+
+	# Тир 3: 120 000 ₽ + 4 улучшенные доски; собирает урожай и сеет заново.
+	_check(not bool(supply_ui.call("buy_harvester_tier")),
+		"тир 3 без улучшенных досок не покупается")
+	ItemAccessScript.give_near(self, shop_point, "fine_boards", 4, true)
+	_world.apply_intent({"action": "add_money", "amount": 100000})
+	await process_frame
+	var money3 := int(_world.money)
+	_check(bool(supply_ui.call("buy_harvester_tier")), "тир 3 Пахаря куплен (деньги + 4 улучш. доски)")
+	_check_eq(money3 - int(_world.money), 120000, "тир 3 Пахаря стоит 120 000 ₽")
+	_check_eq(int(harvester.call("get_tier")), 3, "тир Пахаря = 3")
+	_check(bool(harvester.get("_harvest_parts").visible), "тир 3: ящик урожая и серп видны")
+	_world.apply_intent({"action": "set_plot", "plot_id": "plot_01", "data": {"growth": 1.0}})
+	var grains_before := ItemAccessScript.count_near(self, plot1.global_position, "rye_grain")
+	for i in 8:
+		harvester.call("tick_once")
+		if String(_world.get_plot("plot_01").get("crop", "")).is_empty():
+			break
+	_check(String(_world.get_plot("plot_01").get("crop", "")).is_empty(),
+		"тир 3 собирает созревшую рожь")
+	_check(ItemAccessScript.count_near(self, plot1.global_position, "rye_grain") > grains_before,
+		"собранное зерно упало у грядки")
+	# Семена снова в руках — через круг Пахарь засеет освободившуюся грядку
+	# (первую пустую по кругу: это может быть и соседняя plot_02).
+	_check(bool(_carry.call("pick_up", "rye_seeds")), "семена снова в руках для пересева")
+	var replanted := false
+	for i in 12:
+		harvester.call("tick_once")
+		if not bool(_carry.call("is_carrying")):
+			replanted = true
+			break
+	_check(replanted, "тир 3 засевает освободившуюся грядку заново")
+	var any_rye := false
+	for pid in ["plot_01", "plot_02", "plot_03", "plot_04", "plot_05", "plot_06"]:
+		if String(_world.get_plot(pid).get("crop", "")) == "rye":
+			any_rye = true
+	_check(any_rye, "после пересева есть засеянная грядка")
+
+	supply_ui.call("cancel")
+	supply_ui.queue_free()
+	await process_frame
+	_world.quest_flags.erase("sawmill_cleared")
+	_world.stations.erase("garden_harvester_01")
+	_world.apply_intent({"action": "set_plot", "plot_id": "plot_01",
+		"data": {"crop": "", "growth": 0.0, "watered": false, "quality": 1.0}})
+	_world.apply_intent({"action": "set_quest_step", "step_id": String(_world.quest_step), "text": ""})
+
+
+# ---------------------------------------------------------------------------
+# Экспортные заказы города (×3, после расчистки лесопилки)
+# ---------------------------------------------------------------------------
+
+func _test_export_orders() -> void:
+	print("\n[Экспортные заказы города (×3)]")
+	_world.reset_new_game()
+	await process_frame
+	var export_script: GDScript = load("res://core/export_orders.gd")
+	_check((export_script.call("ensure_daily", 1) as Array).is_empty(),
+		"без лесопилки экспортных заказов нет")
+	_check(not (export_script.call("active") as Array).size() > 0, "активных заказов без лесопилки нет")
+	_world.quest_flags["sawmill_cleared"] = true
+	var orders: Array = export_script.call("ensure_daily", 1)
+	_check(orders.size() >= 1 and orders.size() <= 2, "после лесопилки на день 1–2 экспортных заказа")
+	if orders.is_empty():
+		return
+	var order: Dictionary = orders[0]
+	_check(String(order.get("id", "")).begins_with("e_s1_"), "id экспортного заказа e_s1_..")
+	_check_eq(int(order.get("multiplier", 0)), 3, "множитель экспорта ×3")
+	_check_eq(int(order.get("reward", 0)),
+		int(round(float(order["base_price"]) * float(order["qty"]) * 3.0)),
+		"награда = базовая цена × кол-во × 3")
+	_check((export_script.call("active") as Array).size() == orders.size(),
+		"все заказы дня активны")
+	_check((export_script.call("ensure_daily", 1) as Array).size() == orders.size(),
+		"повторный ensure_daily в тот же день не плодит заказы")
+	# Детерминированность: тот же день — тот же набор.
+	var first_ids: Array = []
+	for entry in orders:
+		first_ids.append(String(entry.get("id", "")))
+
+	# В лавке города (city_sales) секция появилась и заказ сдаётся.
+	var city_point := Vector3(150.0, 0.0, 59.0)
+	var sales_ui = load("res://ui/shop_ui.gd").new()
+	sales_ui.name = "ExportShopUi"
+	sales_ui.mode = "city_sales"
+	sales_ui.shop_point = city_point
+	_valley.get_node("MinigameLayer").add_child(sales_ui)
+	await process_frame
+	sales_ui.call("open", {})
+	await process_frame
+	var texts: Array = []
+	for node in sales_ui.find_children("*", "Label", true, false):
+		texts.append(String((node as Label).text))
+	var has_export := false
+	for text in texts:
+		if text.begins_with("Экспортные заказы"):
+			has_export = true
+	_check(has_export, "city_sales: секция экспортных заказов видна после лесопилки")
+	_check(bool(sales_ui.call("_export_open")), "секция экспорта открыта флагом лесопилки")
+
+	var item_id := String(order["item_id"])
+	var qty := int(order["qty"])
+	ItemAccessScript.give_near(self, city_point, item_id, qty, true)
+	await process_frame
+	var money_before := int(_world.money)
+	_check(not bool(sales_ui.call("deliver_export_order", "e_s1_99")), "несуществующий заказ не сдаётся")
+	var delivered := bool(sales_ui.call("deliver_export_order", String(order["id"])))
+	_check(delivered, "экспортный заказ сдан в лавке города")
+	_check_eq(int(_world.money) - money_before, int(order["reward"]), "выплачена награда ×3")
+	_check_eq(String(order.get("status", "")), "done", "заказ помечен выполненным")
+	_check_eq(ItemAccessScript.count_near(self, city_point, item_id), 0, "товар списан у прилавка")
+	_check_eq(int(_world.quest_flags.get("export_completed", 0)), 1,
+		"счётчик сданных экспортных заказов = 1")
+	_check(not bool(sales_ui.call("deliver_export_order", String(order["id"]))),
+		"повторно сданный заказ не сдаётся")
+
+	# Просрочка: активный заказ с истёкшим сроком гаснет при ensure_daily.
+	for entry in _world.export_orders:
+		if entry is Dictionary and String(entry.get("status", "")) == "active":
+			entry["deadline_day"] = 2
+	var day_two_orders: Array = export_script.call("ensure_daily", 3)
+	_check(day_two_orders.size() >= 1 and day_two_orders.size() <= 2, "на день 3 город прислал новые заказы")
+	var all_expired := true
+	for entry in _world.export_orders:
+		if entry is Dictionary and String(entry.get("id", "")) in first_ids \
+				and String(entry.get("status", "")) == "active":
+			all_expired = false
+	_check(all_expired, "старые активные заказы с истёкшим сроком погашены")
+	_check_eq(String(order.get("status", "")), "done", "сданный заказ остался done")
+
+	# Сохранение/загрузка: export_orders уезжает в сейв и возвращается.
+	var saved: Dictionary = _world.to_dict()
+	_check(saved.has("export_orders") and (saved["export_orders"] as Array).size() >= 2,
+		"to_dict содержит export_orders")
+	var saved_count := (saved["export_orders"] as Array).size()
+	_world.export_orders.clear()
+	_check(_world.from_dict(saved), "from_dict принял сейв с export_orders")
+	_check_eq(_world.export_orders.size(), saved_count, "from_dict восстановил export_orders")
+	_check_eq(String((_world.export_orders[0] as Dictionary).get("id", "")), String(first_ids[0]),
+		"id первого экспортного заказа сохранился")
+	_check(bool(export_script.call("is_open")), "экспорт открыт после загрузки (флаг лесопилки в сейве)")
+
+	sales_ui.call("cancel")
+	sales_ui.queue_free()
+	await process_frame
+	_world.quest_flags.erase("sawmill_cleared")
 
 
 # ---------------------------------------------------------------------------

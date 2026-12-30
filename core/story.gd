@@ -104,6 +104,7 @@ const MAIN_MACHINES: Array[String] = [
 
 ## Явный preload: не зависим от кэша class_name (headless-прогоны и свежие клоны).
 const ValleyContractsScript := preload("res://core/contracts.gd")
+const ExportOrdersScript := preload("res://core/export_orders.gd")
 
 ## Станки, которые закрывают веху автоматизации (Фаза 2.2).
 const AUTOMATION_MACHINES: Array[String] = [
@@ -418,6 +419,8 @@ func refresh() -> void:
 	_ending_offered = false
 	# Заказы долины: на новом дне их стоит добрать даже без захода в лавку.
 	ValleyContractsScript.ensure_daily(WorldState.day)
+	# Экспортные заказы города (после лесопилки) — так же по дням.
+	ExportOrdersScript.ensure_daily(WorldState.day)
 	# Страховка для старых сейвов: рожь уже собрана, а веха застряла на grow_rye.
 	if String(WorldState.quest_step) == STEP_GROW_RYE \
 			and bool(WorldState.quest_flags.get(FLAG_RYE_HARVESTED, false)):
@@ -524,6 +527,7 @@ func _on_money_changed(_money: int, _debt: int) -> void:
 ## (WorldState.quest_flags["contracts_day"]), поэтому refresh() не дублирует заказы.
 func _on_day_changed(day: int, _time_of_day: float) -> void:
 	ValleyContractsScript.ensure_daily(day)
+	ExportOrdersScript.ensure_daily(day)
 	check_act1_finale()
 
 

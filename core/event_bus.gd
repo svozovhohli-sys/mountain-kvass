@@ -19,6 +19,8 @@ signal notification(text: String)
 signal contracts_changed()
 ## Заказ сдан: id и выплаченная награда. Сюжет благодарит за первый заказ.
 signal contract_completed(contract_id: String, reward: int)
+## Экспортные заказы города обновились: сгенерированы, сданы или истекли.
+signal export_changed()
 ## Долг закрыт и ждёт финального выбора (HUD открывает экран концовок).
 signal ending_ready()
 ## Игрок выбрал концовку и остался в долине (freeplay) или начал заново.

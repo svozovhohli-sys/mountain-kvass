@@ -56,6 +56,8 @@ var containers: Dictionary = {}
 ## Заказы долины (ValleyContracts): массив словарей, у каждого есть `id`.
 ## Массив, а не словарь, — ровно та форма, в которой заказы уезжают в JSON-сейв.
 var contracts: Array = []
+## Экспортные заказы города (ExportOrders): та же форма массива словарей с `id`.
+var export_orders: Array = []
 var blueprints_known: Array[String] = []
 var machines_built: Array[String] = []
 var radio: Dictionary = {"on": false, "track_index": 0}
@@ -93,6 +95,7 @@ func reset_new_game() -> void:
 		inventory[String(item_id)] = int(STARTER_INVENTORY[item_id])
 	containers.clear()
 	contracts.clear()
+	export_orders.clear()
 	blueprints_known = []
 	machines_built = []
 	radio = {"on": false, "track_index": 0}
@@ -533,6 +536,7 @@ func to_dict() -> Dictionary:
 		"inventory": inventory.duplicate(),
 		"containers": containers.duplicate(true),
 		"contracts": contract_list,
+		"export_orders": export_orders.duplicate(true),
 		"blueprints_known": blueprints_known.duplicate(),
 		"machines_built": machines_built.duplicate(),
 		"quest_flags": quest_flags.duplicate(true),
@@ -585,6 +589,13 @@ func from_dict(data: Dictionary) -> bool:
 				var payload: Dictionary = (contracts_data[contract_id] as Dictionary).duplicate(true)
 				payload["id"] = String(contract_id)
 				contracts.append(payload)
+
+	export_orders = []
+	var export_data: Variant = data.get("export_orders", null)
+	if export_data is Array:
+		for entry in export_data:
+			if entry is Dictionary and entry.has("id"):
+				export_orders.append((entry as Dictionary).duplicate(true))
 
 	blueprints_known = _to_string_array(data.get("blueprints_known", []))
 	machines_built = _to_string_array(data.get("machines_built", []))
