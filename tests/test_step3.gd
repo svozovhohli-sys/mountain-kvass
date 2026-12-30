@@ -869,8 +869,16 @@ func _test_journal() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Чит «Все улучшения сразу» (dev-меню паузы): только доступное по сюжету
+# Чит «Все улучшения сразу» (debug-сборка, клавиша F10): только доступное по сюжету
 # ---------------------------------------------------------------------------
+
+func _f10_event(pressed: bool = true) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_F10
+	ev.physical_keycode = KEY_F10
+	ev.pressed = pressed
+	return ev
+
 
 func _test_cheat_all_upgrades() -> void:
 	print("\n[Чит «Все улучшения сразу»]")
@@ -880,11 +888,16 @@ func _test_cheat_all_upgrades() -> void:
 	_check(pause != null, "меню паузы есть в долине")
 	if pause == null:
 		return
-	_check(pause.get_node_or_null("Panel/Margin/VBox/CheatAllButton") != null,
-		"в меню паузы есть кнопка «Все улучшения сразу»")
+	_check(pause.get_node_or_null("Panel/Margin/VBox/CheatAllButton") == null
+		and pause.get_node_or_null("Panel/Margin/VBox/CheatTitle") == null,
+		"в меню паузы нет кнопки и раздела читов")
+	# Отпускание F10 чит не запускает.
+	pause.call("_unhandled_input", _f10_event(false))
+	_check(not (_world.machines_built as Array).has("handcart"),
+		"отпускание F10 чит не запускает")
 	# На старте доступна только тачка (чертёж в сарае с самого начала).
-	pause.call("apply_all_upgrades_now")
-	_check((_world.machines_built as Array).has("handcart"), "на старте чит собирает тачку")
+	pause.call("_unhandled_input", _f10_event())
+	_check((_world.machines_built as Array).has("handcart"), "F10 на старте собирает тачку")
 	_check(not (_world.machines_built as Array).has("auto_bottler"),
 		"до Акта I разливочный станок читом не открывается")
 	_check_eq(int(_world.get_station("stepan_oven_01").get("tier", 0)), 0,
@@ -896,7 +909,7 @@ func _test_cheat_all_upgrades() -> void:
 	_world.quest_flags["act1_done"] = true
 	_world.quest_flags["act2_done"] = true
 	_world.quest_flags["sawmill_cleared"] = true
-	pause.call("apply_all_upgrades_now")
+	pause.call("_unhandled_input", _f10_event())
 	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter",
 			"auto_bottler", "greenhouse"]:
 		_check((_world.machines_built as Array).has(machine_id),

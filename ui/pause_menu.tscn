@@ -100,16 +100,6 @@ text = "Ультра"
 layout_mode = 2
 text = "VSync: Выкл"
 
-[node name="CheatTitle" type="Label" parent="Panel/Margin/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.8, 0.82, 0.86, 1)
-theme_override_font_sizes/font_size = 13
-text = "Читы (dev)"
-
-[node name="CheatAllButton" type="Button" parent="Panel/Margin/VBox"]
-layout_mode = 2
-text = "Все улучшения сразу"
-
 [node name="Spacer" type="Control" parent="Panel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 10)
 layout_mode = 2

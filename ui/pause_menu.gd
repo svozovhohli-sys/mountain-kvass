@@ -13,8 +13,6 @@ extends Control
 @onready var ultra_button: Button = $Panel/Margin/VBox/PresetRow/UltraButton
 @onready var vsync_button: Button = $Panel/Margin/VBox/VsyncButton
 @onready var quit_button: Button = $Panel/Margin/VBox/QuitButton
-@onready var cheat_title: Label = $Panel/Margin/VBox/CheatTitle
-@onready var cheat_all_button: Button = $Panel/Margin/VBox/CheatAllButton
 
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 
@@ -35,19 +33,17 @@ func _ready() -> void:
 	ultra_button.pressed.connect(_on_preset_pressed.bind("ultra"))
 	vsync_button.pressed.connect(_on_vsync_pressed)
 	quit_button.pressed.connect(_on_quit_pressed)
-	# Читы — только в debug-сборке (релизному игроку кнопка не нужна).
-	var debug_build := OS.is_debug_build()
-	cheat_title.visible = debug_build
-	cheat_all_button.visible = debug_build
-	cheat_all_button.pressed.connect(apply_all_upgrades_now)
 	hide()
 
 
-## Чит «Все улучшения сразу»: открывает и собирает всё, что уже доступно по
-## сюжету на текущий момент (чертежи и станки по флагам, тиры станков 2–3,
-## Пахарь и конвейер после расчистки лесопилки, касса лавки после Акта II).
+## Чит «Все улучшения сразу» (только debug-сборка, клавиша F10 — в меню паузы
+## его нет): открывает и собирает всё, что уже доступно по сюжету на текущий
+## момент (чертежи и станки по флагам, тиры станков 2–3, Пахарь и конвейер
+## после расчистки лесопилки, касса лавки после Акта II).
 ## Возвращает число применённых улучшений (для теста/лога).
 func apply_all_upgrades_now() -> int:
+	if not OS.is_debug_build():
+		return 0
 	var flags: Dictionary = WorldState.quest_flags
 	var applied := 0
 	# 1. Крафтовые станки тира 1: что уже можно было открыть и собрать.
@@ -113,6 +109,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("quick_load"):
 		_quick_load()
+		get_viewport().set_input_as_handled()
+	elif OS.is_debug_build() and event is InputEventKey and event.pressed \
+			and not event.echo \
+			and (event.keycode == KEY_F10 or event.physical_keycode == KEY_F10):
+		apply_all_upgrades_now()
 		get_viewport().set_input_as_handled()
 
 
