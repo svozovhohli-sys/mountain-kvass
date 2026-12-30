@@ -19,6 +19,7 @@ const TEST_LABEL_ID := "step3_lbl"
 
 const ItemAccessScript := preload("res://core/item_access.gd")
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
+const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 
 const PLAYER_START := Vector3(0.0, 0.2, 8.4)
 
@@ -68,6 +69,8 @@ func _init() -> void:
 	_test_sawmill()
 	await _test_harvester()
 	await _test_export_orders()
+	await _test_station_tiers()
+	await _test_conveyor()
 	await _test_cycle()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -336,6 +339,7 @@ func _test_harvester() -> void:
 	print("\n[Пахарь: 3 тира у огорода]")
 	_world.reset_new_game()
 	await process_frame
+	var props_before := _snapshot_props()
 	var harvester := _node("HarvesterProp")
 	_check(harvester != null, "HarvesterProp создан в долине")
 	if harvester == null:
@@ -455,6 +459,8 @@ func _test_harvester() -> void:
 	_world.apply_intent({"action": "set_plot", "plot_id": "plot_01",
 		"data": {"crop": "", "growth": 0.0, "watered": false, "quality": 1.0}})
 	_world.apply_intent({"action": "set_quest_step", "step_id": String(_world.quest_step), "text": ""})
+	_free_props_since(props_before)
+	await process_frame
 
 
 # ---------------------------------------------------------------------------
@@ -465,6 +471,7 @@ func _test_export_orders() -> void:
 	print("\n[Экспортные заказы города (×3)]")
 	_world.reset_new_game()
 	await process_frame
+	var props_before := _snapshot_props()
 	var export_script: GDScript = load("res://core/export_orders.gd")
 	_check((export_script.call("ensure_daily", 1) as Array).is_empty(),
 		"без лесопилки экспортных заказов нет")
@@ -555,6 +562,212 @@ func _test_export_orders() -> void:
 	sales_ui.queue_free()
 	await process_frame
 	_world.quest_flags.erase("sawmill_cleared")
+	_free_props_since(props_before)
+	await process_frame
+
+
+# ---------------------------------------------------------------------------
+# Тиры станков 2–3 (магазин города, доски с пилорамы)
+# ---------------------------------------------------------------------------
+
+func _test_station_tiers() -> void:
+	print("\n[Тиры станков 2–3 (магазин города)]")
+	_world.reset_new_game()
+	await process_frame
+	var props_before := _snapshot_props()
+	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var ui = load("res://ui/shop_ui.gd").new()
+	ui.name = "TierShopUi"
+	ui.mode = "city_supply"
+	ui.shop_point = shop_point
+	_valley.get_node("MinigameLayer").add_child(ui)
+	await process_frame
+	ui.call("open", {})
+	await process_frame
+	_world.quest_flags["sawmill_cleared"] = true
+	_world.apply_intent({"action": "add_money", "amount": 500000})
+	ui.call("_rebuild")
+	await process_frame
+	var cards: Array = []
+	for node in ui.find_children("*", "Label", true, false):
+		var label := node as Label
+		if label != null and (label.text.contains("Печь · тир") or label.text.contains("Конвейер · ур")):
+			cards.append(label.text)
+	_check(cards.size() >= 2, "в магазине есть карточки тиров печи и конвейера")
+	# Без крафтового станка тира 1 печь не улучшить.
+	_check(not bool(ui.call("buy_station_upgrade", "stepan_oven_01")),
+		"тир 2 печи без сухарорезки (тир 1) не покупается")
+	_world.apply_intent({"action": "craft_machine", "machine_id": "bread_cutter"})
+	ItemAccessScript.give_near(self, shop_point, "boards", 4, true)
+	await process_frame
+	var money := int(_world.money)
+	_check(bool(ui.call("buy_station_upgrade", "stepan_oven_01")),
+		"тир 2 печи куплен за 20 000 ₽ и 4 доски")
+	_check_eq(money - int(_world.money), 20000, "тир 2 печи стоит 20 000 ₽")
+	_check_eq(int(_world.get_station("stepan_oven_01").get("tier", 0)), 2, "печь: тир 2")
+	# Бонус тира 2: выпечка даёт +1 сухарь (1 база + 1 сухарорезка + 1 тир = 3).
+	var oven := _node("Stations/OvenStation")
+	ItemAccessScript.give_near(self, oven.global_position, "rye_grain", 1, true)
+	await process_frame
+	var rusks_before := ItemAccessScript.count_near(self, oven.global_position, "rye_rusks")
+	oven.call("roast", "medium")
+	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_rusks") - rusks_before, 3,
+		"печь тира 2 + сухарорезка: 3 сухаря с зерна")
+	# Тир 3: 45 000 ₽ + 4 улучшенные доски → 4 сухаря.
+	_check(not bool(ui.call("buy_station_upgrade", "stepan_oven_01")),
+		"тир 3 без улучшенных досок не покупается")
+	ItemAccessScript.give_near(self, shop_point, "fine_boards", 4, true)
+	await process_frame
+	money = int(_world.money)
+	_check(bool(ui.call("buy_station_upgrade", "stepan_oven_01")), "тир 3 печи куплен")
+	_check_eq(money - int(_world.money), 45000, "тир 3 печи стоит 45 000 ₽")
+	_check_eq(int(_world.get_station("stepan_oven_01").get("tier", 0)), 3, "печь: тир 3")
+	ItemAccessScript.give_near(self, oven.global_position, "rye_grain", 1, true)
+	await process_frame
+	rusks_before = ItemAccessScript.count_near(self, oven.global_position, "rye_rusks")
+	oven.call("roast", "medium")
+	_check_eq(ItemAccessScript.count_near(self, oven.global_position, "rye_rusks") - rusks_before, 4,
+		"печь тира 3 + сухарорезка: 4 сухаря с зерна")
+	_check(not bool(ui.call("buy_station_upgrade", "stepan_oven_01")),
+		"выше тира 3 печь не улучшить")
+
+	# Остальные станки: эффект тира 3 проверяем прямой установкой тира.
+	# Котёл: 1 сухари + 1 вода → 3 ведра сусла (база 1 + 2).
+	_world.apply_intent({"action": "set_station", "station_id": "stepan_boiler_01", "data": {"tier": 3}})
+	var boiler := _node("Stations/BoilerStation")
+	ItemAccessScript.give_near(self, boiler.global_position, "rye_rusks", 1, true)
+	ItemAccessScript.give_near(self, boiler.global_position, "water_bucket", 1, true)
+	await process_frame
+	var wort_before := ItemAccessScript.count_near(self, boiler.global_position, "wort_bucket")
+	boiler.call("boil", "ok", 1.0)
+	_check_eq(ItemAccessScript.count_near(self, boiler.global_position, "wort_bucket") - wort_before, 3,
+		"котёл тира 3: 3 ведра сусла с варки")
+	# Остыло (в тесте без мешалки) — бочка принимает партию.
+	_world.batch_quality.erase("wort_temp")
+	# Бочка: тир 2 → 7 порций кваса.
+	_world.apply_intent({"action": "set_station", "station_id": "stepan_barrel_01", "data": {"tier": 2}})
+	var barrel := _node("Stations/BarrelStation")
+	ItemAccessScript.give_near(self, barrel.global_position, "wort_bucket", 1, true)
+	ItemAccessScript.give_near(self, barrel.global_position, "yeast", 1, true)
+	await process_frame
+	var batch_before := ItemAccessScript.count_near(self, barrel.global_position, "fermented_kvass")
+	barrel.call("ferment", "optimal")
+	_check_eq(ItemAccessScript.count_near(self, barrel.global_position, "fermented_kvass") - batch_before, 7,
+		"бочка тира 2: 7 порций кваса")
+	# Розлив: тир 3 → 3 бутылки с порции.
+	_world.apply_intent({"action": "set_station", "station_id": "stepan_bottling_01", "data": {"tier": 3}})
+	var bottling := _node("Stations/BottlingStation")
+	ItemAccessScript.give_near(self, bottling.global_position, "empty_bottle", 1, true)
+	await process_frame
+	var bottles_before := ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_classic")
+	bottling.call("bottle", "ok", false)
+	_check_eq(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_classic") - bottles_before, 3,
+		"розлив тира 3: 3 бутылки с порции")
+	# Этикетки: тир 3 → штамп на 9 бутылок за ход.
+	_world.apply_intent({"action": "set_station", "station_id": "stepan_labels_01", "data": {"tier": 3}})
+	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
+	_world.active_label_id = "tier_test_label"
+	var label_station := _node("Stations/LabelStation")
+	ItemAccessScript.give_near(self, label_station.global_position, "bottle_kvass_classic", 9, true)
+	await process_frame
+	label_station.call("alt_interact", _player)
+	_check_eq(int(_world.get_station("stepan_labels_01").get("payload", {}).get("count", 0)), 9,
+		"штамп тира 3: 9 бутылок за ход")
+
+	ui.call("cancel")
+	ui.queue_free()
+	await process_frame
+	_world.quest_flags.erase("sawmill_cleared")
+	_free_props_since(props_before)
+	await process_frame
+
+
+# ---------------------------------------------------------------------------
+# Конвейер: покупка, магнит ленты, заедание раз в 10 предметов, толчок [E]
+# ---------------------------------------------------------------------------
+
+func _test_conveyor() -> void:
+	print("\n[Конвейер: лента, магнит, заедание]")
+	_world.reset_new_game()
+	await process_frame
+	var props_before := _snapshot_props()
+	var conveyor := _node("Conveyor")
+	_check(conveyor != null, "узел Conveyor создан в долине")
+	if conveyor == null:
+		return
+	_check_eq(int(conveyor.call("get_level")), 0, "до покупки конвейер не куплен (уровень 0)")
+	_check(not bool(conveyor.get("_visual").visible), "некупленный конвейер не виден")
+	_check_eq(String(conveyor.call("get_prompt", _player)), "", "некупленный конвейер не даёт подсказку")
+	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var ui = load("res://ui/shop_ui.gd").new()
+	ui.name = "ConveyorShopUi"
+	ui.mode = "city_supply"
+	ui.shop_point = shop_point
+	_valley.get_node("MinigameLayer").add_child(ui)
+	await process_frame
+	_world.quest_flags["sawmill_cleared"] = true
+	_world.apply_intent({"action": "add_money", "amount": 200000})
+	await process_frame
+	var money := int(_world.money)
+	_check(bool(ui.call("buy_conveyor_level")), "конвейер ур. 1 куплен")
+	_check_eq(money - int(_world.money), 10000, "первый уровень конвейера — 10 000 ₽")
+	_check_eq(int(conveyor.call("get_level")), 1, "уровень конвейера = 1")
+	_check(bool(conveyor.get("_visual").visible), "купленный конвейер виден")
+	ui.call("cancel")
+	ui.queue_free()
+	await process_frame
+	_check(ShopCatalogScript.conveyor_speed(1) < ShopCatalogScript.conveyor_speed(2)
+		and ShopCatalogScript.conveyor_speed(2) < ShopCatalogScript.conveyor_speed(3),
+		"каждый следующий уровень конвейера быстрее")
+	# Доска на ленте: магнит тянет к середине и везёт вдоль +X.
+	var start := (conveyor as Node3D).global_position
+	ItemAccessScript.give_near(self, start + Vector3(0.5, 0.0, 0.35), "boards", 1, true)
+	await process_frame
+	var board_prop: RigidBody3D = null
+	for node in get_nodes_in_group("phys_prop"):
+		if node is RigidBody3D and String(node.get("item_id")) == "boards":
+			if (node as Node3D).global_position.distance_to(start) < 3.0:
+				board_prop = node
+	_check(board_prop != null, "доска лежит у начала ленты")
+	if board_prop == null:
+		_world.quest_flags.erase("sawmill_cleared")
+		return
+	board_prop.global_position = start + Vector3(0.8, 1.0, 0.3)
+	board_prop.linear_velocity = Vector3.ZERO
+	board_prop.sleeping = false
+	for i in 150:
+		await physics_frame
+	_check(board_prop.global_position.x > start.x + 1.6, "лента везёт доску вдоль +X")
+	_check(absf(board_prop.global_position.z - start.z) < 0.25, "магнит тянет доску к середине ленты")
+	_check(board_prop.global_position.y > 0.7 and board_prop.global_position.y < 1.4,
+		"доска едет по ленте, а не проваливается")
+	# Заедание: 10-й доставленный предмет останавливает ленту; [E] — толчок.
+	_world.quest_flags["conveyor_moved"] = 9
+	board_prop.global_position = start + Vector3(8.0 - 0.25, 0.95, 0.0)
+	board_prop.linear_velocity = Vector3.ZERO
+	board_prop.sleeping = false
+	for i in 30:
+		await physics_frame
+		if bool(conveyor.call("is_jammed")):
+			break
+	_check(bool(conveyor.call("is_jammed")), "каждый 10-й предмет заедает конвейер")
+	_check_eq(int(conveyor.call("moved_count")), 10, "счётчик конвейера = 10 предметов")
+	_check(String(conveyor.call("get_prompt", _player)).contains("Толкнуть"),
+		"заевший конвейер просит толкнуть [E]")
+	conveyor.call("interact", _player)
+	_check(not bool(conveyor.call("is_jammed")), "[E] толкает конвейер — заедание снято")
+	_check(String(conveyor.call("get_prompt", _player)).begins_with("Конвейер ур. 1"),
+		"после толчка лента снова идёт")
+	# 11-й предмет после толчка не заедает (заедание — только на каждом 10-м).
+	board_prop.global_position = start + Vector3(0.8, 1.0, 0.0)
+	board_prop.linear_velocity = Vector3.ZERO
+	board_prop.sleeping = false
+	for i in 10:
+		await physics_frame
+	_check(not bool(conveyor.call("is_jammed")), "после толчка лента идёт без заедания")
+	_world.quest_flags.erase("sawmill_cleared")
+	_free_props_since(props_before)
+	await process_frame
 
 
 # ---------------------------------------------------------------------------
@@ -1291,6 +1504,23 @@ func _has_open_minigame() -> bool:
 		if child is MinigameBase and bool(child.call("is_open")):
 			return true
 	return false
+
+
+## Снимок физических пропов до теста: в конце новые пропы убираются, чтобы
+## не засорять подсчёты следующего теста (цикл считает пропы по всей долине).
+func _snapshot_props() -> Dictionary:
+	var ids := {}
+	for node in get_nodes_in_group("phys_prop"):
+		ids[node.get_instance_id()] = true
+	return ids
+
+
+func _free_props_since(before: Dictionary) -> void:
+	for node in get_nodes_in_group("phys_prop"):
+		if before.has(node.get_instance_id()):
+			continue
+		if is_instance_valid(node):
+			node.queue_free()
 
 
 func _price() -> int:

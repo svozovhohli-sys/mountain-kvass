@@ -85,7 +85,7 @@ func alt_interact(player: Node) -> void:
 	if ready <= 0:
 		EventBus.notification.emit("Нет бутылок для штамповки!")
 		return
-	var count := mini(BOTTLE_COUNT, ready)
+	var count := mini(stamp_limit(), ready)
 	_apply_label(label_id, count)
 	WorldState.apply_intent({
 		"action": "set_station",
@@ -93,6 +93,11 @@ func alt_interact(player: Node) -> void:
 		"data": {"state": "stamped", "payload": {"label_id": label_id, "count": count}},
 	})
 	EventBus.notification.emit("Штамп: этикетка размножена на %d шт." % count)
+
+
+## Сколько бутылок штампует один ход: 3 базово, тир 2–3 — 6 и 9.
+func stamp_limit() -> int:
+	return BOTTLE_COUNT + tier_bonus() * BOTTLE_COUNT
 
 
 ## Публичная: сколько готовых бутылок кваса (классика + окрошечный) ждёт этикетку.

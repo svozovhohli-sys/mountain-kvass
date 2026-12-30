@@ -64,6 +64,9 @@ const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
 ## грядок, где раньше стоял парник.
 const HarvesterPropScript := preload("res://world/landmarks/harvester_prop.gd")
 const HARVESTER_POSITION := Vector3(-15.2, 0.0, 0.0)
+## Конвейер перед мастерской: лента вдоль +X, 8 м (14.6..22.6), z = 22.6.
+const ConveyorScript := preload("res://world/valley/conveyor.gd")
+const CONVEYOR_POSITION := Vector3(14.6, 0.0, 22.6)
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -311,6 +314,7 @@ func _ready() -> void:
 	_ensure_notebook_page()
 	_ensure_handcart_prop()
 	_ensure_harvester_prop()
+	_ensure_conveyor()
 	_ensure_sawmill()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
@@ -507,6 +511,17 @@ func _ensure_harvester_prop() -> void:
 	harvester.name = "HarvesterProp"
 	add_child(harvester)
 	harvester.global_position = _carry_ground_point(HARVESTER_POSITION, 0.0)
+
+
+## Конвейер у мастерской (3 уровня в магазине города): сам прячется, пока
+## уровень 0 (WorldState.quest_flags["conveyor_level"]).
+func _ensure_conveyor() -> void:
+	if get_node_or_null("Conveyor") != null:
+		return
+	var conveyor: StaticBody3D = ConveyorScript.new()
+	conveyor.name = "Conveyor"
+	add_child(conveyor)
+	conveyor.global_position = CONVEYOR_POSITION
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.

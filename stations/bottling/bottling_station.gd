@@ -118,16 +118,18 @@ func bottle(quality: String = "ok", auto: bool = false) -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
 	})
+	# Тир 2–3 (дозатор-наполнитель): из той же порции выходит +1/+2 бутылки.
+	var out_qty := 1 + tier_bonus()
 	if auto:
-		# Автомат льёт сам: бутылка уходит в мир так же, как с рук, но без мини-игры.
-		give_output(product_for(batch))
-		EventBus.notification.emit("Бутылка закупорена")
+		# Автомат льёт сам: бутылки уходят в мир так же, как с рук, но без мини-игры.
+		give_output(product_for(batch), out_qty)
+		EventBus.notification.emit("Бутылки закупорены: +%d" % out_qty if out_qty > 1 else "Бутылка закупорена")
 		return true
 	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), иначе в тачку
 	# или кучкой у стола розлива.
 	var carry := ItemAccess.get_carry(_item_tree())
 	var to_hands := carry != null and not bool(carry.call("is_carrying"))
-	give_output(product_for(batch))
+	give_output(product_for(batch), out_qty)
 	if to_hands:
 		EventBus.notification.emit("Бутылка закупорена — в руках. Отнесите к этикеткам; [F] — на землю")
 	else:

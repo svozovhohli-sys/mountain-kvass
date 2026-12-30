@@ -206,8 +206,9 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 			"boil": quality, "wort_temp": AMBIENT_TEMP if with_stirrer else HOT_TEMP,
 		}},
 	})
-	# Сусло — физически: в руки, в тачку или кучкой у котла.
-	give_output(WORT, 1)
+	# Сусло — физически: в руки, в тачку или кучкой у котла. Тир 2–3 (медный
+	# кожух / паровая рубашка) даёт +1/+2 сусла с той же закладки.
+	give_output(WORT, 1 + tier_bonus())
 	if additive == "berry":
 		EventBus.notification.emit("Сварено ягодное сусло! %.0f °C" % wort_temp())
 	elif additive == "herbal":

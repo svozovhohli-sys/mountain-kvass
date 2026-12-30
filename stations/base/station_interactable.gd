@@ -40,6 +40,19 @@ func _build_box_collider(size: Vector3, offset_y: float) -> void:
 	add_child(collision)
 
 
+## Тир апгрейда станка из магазина города (2–3; 0 — не куплен). Живёт в
+## WorldState.stations[station_id].tier, как и штатное состояние станка.
+func upgrade_tier() -> int:
+	if not Ids.is_valid_id(station_id):
+		return 0
+	return clampi(int(WorldState.get_station(station_id).get("tier", 0)), 0, 3)
+
+
+## Бонус тира 2–3 к выходу продукции: 1 на тире 2, 2 на тире 3, 0 без апгрейда.
+func tier_bonus() -> int:
+	return clampi(upgrade_tier() - 1, 0, 2)
+
+
 func get_prompt(_player: Node) -> String:
 	if _busy:
 		return "…"

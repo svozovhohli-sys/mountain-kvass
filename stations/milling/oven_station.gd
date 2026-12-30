@@ -110,7 +110,8 @@ func roast(roast_mode: String) -> bool:
 		return false
 	var mode := roast_mode if ROAST_NAMES.has(roast_mode) else "medium"
 	WorldState.batch_quality["roast"] = mode
-	var out := RUSKS_OUT + (CUTTER_BONUS if has_bread_cutter() else 0)
+	var tier_gain := tier_bonus()
+	var out := RUSKS_OUT + (CUTTER_BONUS if has_bread_cutter() else 0) + tier_gain
 	WorldState.apply_intent({
 		"action": "set_station",
 		"station_id": station_id,
@@ -118,12 +119,12 @@ func roast(roast_mode: String) -> bool:
 	})
 	# Сухари — физически: в руки, в тачку или кучкой у печи.
 	give_output(RUSKS, out)
+	var tail := ""
 	if has_bread_cutter():
-		EventBus.notification.emit(
-			"Сухари готовы: обжарка %s — сухарорезка дала +%d" % [ROAST_NAMES[mode], CUTTER_BONUS]
-		)
-	else:
-		EventBus.notification.emit("Сухари готовы: обжарка %s" % ROAST_NAMES[mode])
+		tail += " — сухарорезка дала +%d" % CUTTER_BONUS
+	if tier_gain > 0:
+		tail += " — печь тира %d дала ещё +%d" % [upgrade_tier(), tier_gain]
+	EventBus.notification.emit("Сухари готовы: обжарка %s%s" % [ROAST_NAMES[mode], tail])
 	return true
 
 

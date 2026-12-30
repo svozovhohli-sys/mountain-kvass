@@ -1412,10 +1412,17 @@ func _harvester_tier() -> int:
 	return clampi(int(WorldState.get_station(station_id).get("tier", 0)), 0, 3)
 
 
-## Карточки улучшений: пока только Пахарь (тиры станков и конвейер — волна 4).
+## Карточки улучшений магазина города: Пахарь, тиры станков 2–3 и конвейер.
 func _render_upgrades() -> void:
 	if _upgrades_flow == null:
 		return
+	_render_harvester_upgrade()
+	for entry in ShopCatalogScript.STATION_UPGRADES:
+		_render_station_upgrade(entry)
+	_render_conveyor_upgrade()
+
+
+func _render_harvester_upgrade() -> void:
 	var data: Dictionary = ShopCatalogScript.HARVESTER
 	var current := _harvester_tier()
 	var entry: Dictionary = ShopCatalogScript.harvester_tier(current + 1)
@@ -1452,38 +1459,163 @@ func buy_harvester_tier() -> bool:
 	var entry: Dictionary = ShopCatalogScript.harvester_tier(current + 1)
 	if entry.is_empty():
 		return false
-	var price := int(entry["price"])
-	var boards := int(entry["boards"])
-	var fine := int(entry["fine_boards"])
-	if WorldState.money < price:
-		_set_status("Не хватает денег: нужно %d ₽" % price)
+	if not _pay_upgrade(int(entry["price"]), int(entry["boards"]), int(entry["fine_boards"])):
 		_rebuild()
 		return false
-	var tree := get_tree()
-	if boards > 0 and ItemAccess.count_near(tree, shop_point, "boards") < boards:
-		_set_status("Нужны доски с пилорамы: %d шт. у прилавка" % boards)
-		_rebuild()
-		return false
-	if fine > 0 and ItemAccess.count_near(tree, shop_point, "fine_boards") < fine:
-		_set_status("Нужны улучшенные доски: %d шт. у прилавка" % fine)
-		_rebuild()
-		return false
-	# Всё проверено — списываем: доски, потом деньги, потом тир.
-	if boards > 0 and ItemAccess.consume_near(tree, shop_point, "boards", boards) < boards:
-		_set_status("Доски не списались — покупка отменена")
-		_rebuild()
-		return false
-	if fine > 0 and ItemAccess.consume_near(tree, shop_point, "fine_boards", fine) < fine:
-		_set_status("Улучшенные доски не списались — покупка отменена")
-		_rebuild()
-		return false
-	WorldState.apply_intent({"action": "add_money", "amount": -price})
 	WorldState.apply_intent({
 		"action": "set_station", "station_id": station_id,
 		"data": {"tier": current + 1},
 	})
 	_set_status("Пахарь: тир %d куплен" % (current + 1))
 	_rebuild()
+	return true
+
+
+# --- Тиры станков 2–3 --------------------------------------------------------
+
+func _station_tier(station_id: String) -> int:
+	return clampi(int(WorldState.get_station(station_id).get("tier", 0)), 0, 3)
+
+
+## Карточка следующего тира станка. Пока не собран тир 1 (крафтовый станок),
+## вместо кнопки — подсказка, что сначала собрать.
+func _render_station_upgrade(entry: Dictionary) -> void:
+	var station_id := String(entry["station_id"])
+	var current := _station_tier(station_id)
+	var next: Dictionary = ShopCatalogScript.next_station_tier(entry, current)
+	var icon := String(entry.get("icon", "jar"))
+	var station_name := String(entry.get("name", "Станок"))
+	if next.is_empty():
+		_add_upgrade_card(icon, "%s · тир 3 — всё готово" % station_name,
+			"Станок улучшен до максимума.", "Куплено", false, "", Callable())
+		return
+	var machine := String(entry.get("machine", ""))
+	if current < 2 and not machine.is_empty() \
+			and not (WorldState.machines_built as Array).has(machine):
+		_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
+			"Сначала соберите станок тира 1 на верстаке", false, "", Callable())
+		return
+	var price := int(next["price"])
+	var boards := int(next["boards"])
+	var fine := int(next["fine_boards"])
+	var have_boards := _have("boards")
+	var have_fine := _have("fine_boards")
+	var cost_parts: Array[String] = ["%d ₽" % price]
+	if boards > 0:
+		cost_parts.append("доски %d/%d" % [have_boards, boards])
+	if fine > 0:
+		cost_parts.append("улучшенные доски %d/%d" % [have_fine, fine])
+	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
+	_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
+		"Тир %d из 3 · %s" % [int(next["tier"]), " · ".join(cost_parts)],
+		true, "Купить", buy_station_upgrade.bind(station_id), affordable)
+
+
+## Покупка следующего тира станка (2–3): тир 1 — крафтовый станок с верстака.
+## Публичная — её же зовут тесты.
+func buy_station_upgrade(station_id: String) -> bool:
+	if not _upgrades_open():
+		_set_status("Улучшения открываются расчисткой лесопилки")
+		_rebuild()
+		return false
+	var entry: Dictionary = ShopCatalogScript.station_upgrade(station_id)
+	if entry.is_empty():
+		return false
+	var current := _station_tier(station_id)
+	var next: Dictionary = ShopCatalogScript.next_station_tier(entry, current)
+	if next.is_empty():
+		return false
+	var machine := String(entry.get("machine", ""))
+	if current < 2 and not machine.is_empty() \
+			and not (WorldState.machines_built as Array).has(machine):
+		_set_status("Сначала соберите станок тира 1 на верстаке")
+		_rebuild()
+		return false
+	if not _pay_upgrade(int(next["price"]), int(next["boards"]), int(next["fine_boards"])):
+		_rebuild()
+		return false
+	WorldState.apply_intent({
+		"action": "set_station", "station_id": station_id,
+		"data": {"tier": int(next["tier"])},
+	})
+	_set_status("%s: тир %d куплен" % [String(entry.get("name", "Станок")), int(next["tier"])])
+	_rebuild()
+	return true
+
+
+# --- Конвейер ----------------------------------------------------------------
+
+func _conveyor_level() -> int:
+	var raw: Variant = WorldState.quest_flags.get(String(ShopCatalogScript.CONVEYOR["flag_level"]), 0)
+	return clampi(int(raw), 0, 3)
+
+
+func _render_conveyor_upgrade() -> void:
+	var data: Dictionary = ShopCatalogScript.CONVEYOR
+	var current := _conveyor_level()
+	var next: Dictionary = ShopCatalogScript.conveyor_level(current + 1)
+	var icon := String(data.get("icon", "metal"))
+	if next.is_empty():
+		_add_upgrade_card(icon, "Конвейер · ур. 3 — всё готово",
+			"Лента быстрее не бывает.", "Куплено", false, "", Callable())
+		return
+	var price := int(next["price"])
+	var boards := int(next["boards"])
+	var fine := int(next["fine_boards"])
+	var have_boards := _have("boards")
+	var have_fine := _have("fine_boards")
+	var cost_parts: Array[String] = ["%d ₽" % price]
+	if boards > 0:
+		cost_parts.append("доски %d/%d" % [have_boards, boards])
+	if fine > 0:
+		cost_parts.append("улучшенные доски %d/%d" % [have_fine, fine])
+	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
+	_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
+		"Уровень %d из 3 · %s" % [int(next["level"]), " · ".join(cost_parts)],
+		true, "Купить", buy_conveyor_level, affordable)
+
+
+## Покупка следующего уровня конвейера (1 — лента за 10 000 ₽, 2–3 — быстрее).
+func buy_conveyor_level() -> bool:
+	if not _upgrades_open():
+		_set_status("Улучшения открываются расчисткой лесопилки")
+		_rebuild()
+		return false
+	var current := _conveyor_level()
+	var next: Dictionary = ShopCatalogScript.conveyor_level(current + 1)
+	if next.is_empty():
+		return false
+	if not _pay_upgrade(int(next["price"]), int(next["boards"]), int(next["fine_boards"])):
+		_rebuild()
+		return false
+	WorldState.quest_flags[String(ShopCatalogScript.CONVEYOR["flag_level"])] = int(next["level"])
+	EventBus.state_changed.emit("conveyor_level")
+	_set_status("Конвейер: уровень %d куплен" % int(next["level"]))
+	_rebuild()
+	return true
+
+
+## Общая оплата улучшения: деньги + доски/улучшенные доски у прилавка.
+## true — списано; иначе статус уже объясняет, чего не хватает.
+func _pay_upgrade(price: int, boards: int, fine: int) -> bool:
+	if WorldState.money < price:
+		_set_status("Не хватает денег: нужно %d ₽" % price)
+		return false
+	var tree := get_tree()
+	if boards > 0 and ItemAccess.count_near(tree, shop_point, "boards") < boards:
+		_set_status("Нужны доски с пилорамы: %d шт. у прилавка" % boards)
+		return false
+	if fine > 0 and ItemAccess.count_near(tree, shop_point, "fine_boards") < fine:
+		_set_status("Нужны улучшенные доски: %d шт. у прилавка" % fine)
+		return false
+	if boards > 0 and ItemAccess.consume_near(tree, shop_point, "boards", boards) < boards:
+		_set_status("Доски не списались — покупка отменена")
+		return false
+	if fine > 0 and ItemAccess.consume_near(tree, shop_point, "fine_boards", fine) < fine:
+		_set_status("Улучшенные доски не списались — покупка отменена")
+		return false
+	if price > 0:
+		WorldState.apply_intent({"action": "add_money", "amount": -price})
 	return true
 
 

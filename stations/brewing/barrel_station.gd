@@ -78,7 +78,12 @@ func get_prompt(_player: Node) -> String:
 		return "[E] Нужно ведро сусла"
 	if not has_input(YEAST):
 		return "[E] Нужна закваска (дрожжи)"
-	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % OUTPUT_QTY
+	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % output_qty()
+
+
+## Сколько порций кваса даёт партия: 6 + бонус тира 2–3 бочки (+1/+2).
+func output_qty() -> int:
+	return OUTPUT_QTY + tier_bonus()
 
 
 ## [Shift+E] — дымок для сот, [E] — обычная закладка партии.
@@ -125,7 +130,7 @@ func _make_context(player: Node) -> Dictionary:
 	if _smoky_session:
 		return ctx
 	ctx["title"] = "Брожение в бочке"
-	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%%. Перелив — квас перекиснет. Партия — %d порций (полный ящик)." % OUTPUT_QTY
+	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%%. Перелив — квас перекиснет. Партия — %d порций (полный ящик)." % output_qty()
 	return ctx
 
 
@@ -182,10 +187,11 @@ func ferment(quality: String) -> bool:
 		"data": {"state": "done", "payload": {"ferment": mode, "sort": sort, "additive": additive}},
 	})
 	# Готовая партия идёт в мир: в руки, в тачку или кучей у бочки.
-	give_output(item, OUTPUT_QTY)
+	var out_qty := output_qty()
+	give_output(item, out_qty)
 	var additive_note := " · %s добавка" % ADDITIVE_NAMES[additive] if additive != "" else ""
 	EventBus.notification.emit(
-		"Брожение (%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, FERMENT_NAMES[mode], OUTPUT_QTY]
+		"Брожение (%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, FERMENT_NAMES[mode], out_qty]
 	)
 	return true
 

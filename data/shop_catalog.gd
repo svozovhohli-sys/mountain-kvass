@@ -31,6 +31,136 @@ const SELL_GOODS: Array = [
 	{"item_id": "wild_herbs", "price": 15, "icon": "herbs"},
 ]
 
+## Продажа «все улучшения сразу» (dev-меню): открывает и покупает всё, что уже
+## доступно по сюжету на текущий момент. Список — здесь, чтобы кнопка и тесты
+## не расходились с каталогом.
+const CONVEYOR := {
+	"name": "Конвейер",
+	"icon": "metal",
+	"max_level": 3,
+	## Заедает каждый 10-й доставленный предмет; толчок — [E] у конвейера (Q19).
+	"jam_every": 10,
+	"flag_level": "conveyor_level",
+	"flag_moved": "conveyor_moved",
+	"flag_jammed": "conveyor_jammed",
+	"levels": [
+		{
+			"level": 1, "price": 10000, "boards": 0, "fine_boards": 0, "speed": 0.55,
+			"title": "Конвейер · ур. 1 — лента",
+			"description": "Магнитит всё, что положили на ленту, и везёт к концу. Заедает раз в 10 предметов — толкнуть [E].",
+		},
+		{
+			"level": 2, "price": 25000, "boards": 4, "fine_boards": 0, "speed": 0.85,
+			"title": "Конвейер · ур. 2 — быстрая лента",
+			"description": "Скорость ленты 0.85 м/с — в полтора раза быстрее первой.",
+		},
+		{
+			"level": 3, "price": 55000, "boards": 0, "fine_boards": 4, "speed": 1.20,
+			"title": "Конвейер · ур. 3 — привод на ремне",
+			"description": "Скорость ленты 1.2 м/с — самая быстрая в долине.",
+		},
+	],
+}
+
+## Тиры станков 2–3 (после тира 1 — крафтового станка с верстака): покупаются
+## в магазине города после лесопилки за деньги и доски с пилорамы. Тир живёт в
+## WorldState.stations[station_id].tier; бонус тира — +1/+2 к выходу (см.
+## StationInteractable.tier_bonus). machine — что должно быть собрано для
+## тира 2 (пусто — станок без крафтовой автоматики, например бочка).
+const STATION_UPGRADES: Array = [
+	{
+		"station_id": "stepan_oven_01",
+		"machine": "bread_cutter",
+		"name": "Печь и сухари",
+		"icon": "jar",
+		"tiers": [
+			{
+				"tier": 2, "price": 20000, "boards": 4, "fine_boards": 0,
+				"title": "Печь · тир 2 — жаркая заслонка",
+				"description": "+1 сухарь с каждой выпечки.",
+			},
+			{
+				"tier": 3, "price": 45000, "boards": 0, "fine_boards": 4,
+				"title": "Печь · тир 3 — двойной противень",
+				"description": "Ещё +1 сухарь с выпечки (всего +2 к базовому выходу).",
+			},
+		],
+	},
+	{
+		"station_id": "stepan_boiler_01",
+		"machine": "auto_stirrer",
+		"name": "Котёл для сусла",
+		"icon": "jar",
+		"tiers": [
+			{
+				"tier": 2, "price": 25000, "boards": 4, "fine_boards": 0,
+				"title": "Котёл · тир 2 — медный кожух",
+				"description": "+1 ведро сусла с каждой варки.",
+			},
+			{
+				"tier": 3, "price": 50000, "boards": 0, "fine_boards": 4,
+				"title": "Котёл · тир 3 — паровая рубашка",
+				"description": "Ещё +1 ведро сусла с варки (всего +2).",
+			},
+		],
+	},
+	{
+		"station_id": "stepan_barrel_01",
+		"machine": "",
+		"name": "Дубовая бочка",
+		"icon": "jar",
+		"tiers": [
+			{
+				"tier": 2, "price": 18000, "boards": 4, "fine_boards": 0,
+				"title": "Бочка · тир 2 — дубовая клёпка",
+				"description": "+1 порция кваса с каждой партии брожения.",
+			},
+			{
+				"tier": 3, "price": 40000, "boards": 0, "fine_boards": 4,
+				"title": "Бочка · тир 3 — двойное дно",
+				"description": "Ещё +1 порция с партии (всего +2 к 6 базовым).",
+			},
+		],
+	},
+	{
+		"station_id": "stepan_bottling_01",
+		"machine": "auto_bottler",
+		"name": "Розлив и закупорка",
+		"icon": "bottle",
+		"tiers": [
+			{
+				"tier": 2, "price": 22000, "boards": 4, "fine_boards": 0,
+				"title": "Розлив · тир 2 — дозатор-наполнитель",
+				"description": "+1 бутылка с каждой порции кваса.",
+			},
+			{
+				"tier": 3, "price": 48000, "boards": 0, "fine_boards": 4,
+				"title": "Розлив · тир 3 — вторая линия",
+				"description": "Ещё +1 бутылка с порции (всего +2).",
+			},
+		],
+	},
+	{
+		"station_id": "stepan_labels_01",
+		"machine": "label_stamp",
+		"name": "Стол этикеток",
+		"icon": "checkout",
+		"tiers": [
+			{
+				"tier": 2, "price": 15000, "boards": 4, "fine_boards": 0,
+				"title": "Штамп · тир 2 — широкий пресс",
+				"description": "Штампует до 6 бутылок за ход вместо 3.",
+			},
+			{
+				"tier": 3, "price": 35000, "boards": 0, "fine_boards": 4,
+				"title": "Штамп · тир 3 — ленточный пресс",
+				"description": "Штампует до 9 бутылок за ход.",
+			},
+		],
+	},
+]
+
+
 ## Улучшения лавки: не предметы инвентаря, а одноразовые покупки. Ставятся
 ## флагом в WorldState.quest_flags, отдельного предмета не понадобилось.
 const SELF_CHECKOUT := {
@@ -76,6 +206,36 @@ static func harvester_tier(tier: int) -> Dictionary:
 		if int(entry["tier"]) == tier:
 			return entry
 	return {}
+
+
+## Описание станка из STATION_UPGRADES по station_id ({} — нет такого).
+static func station_upgrade(station_id: String) -> Dictionary:
+	for entry in STATION_UPGRADES:
+		if String(entry["station_id"]) == station_id:
+			return entry
+	return {}
+
+
+## Следующий тир станка после current (2 или 3); {} — уже максимум.
+static func next_station_tier(entry: Dictionary, current: int) -> Dictionary:
+	for tier in entry.get("tiers", []):
+		if int(tier["tier"]) > current:
+			return tier
+	return {}
+
+
+## Описание уровня конвейера (1..3); {} — нет такого.
+static func conveyor_level(level: int) -> Dictionary:
+	for entry in CONVEYOR["levels"]:
+		if int(entry["level"]) == level:
+			return entry
+	return {}
+
+
+## Скорость ленты конвейера по уровню (м/с); 0 — конвейер не куплен.
+static func conveyor_speed(level: int) -> float:
+	var entry := conveyor_level(level)
+	return float(entry.get("speed", 0.0))
 
 
 ## Данные скупки лесного дара. Пустой словарь — лавка такое не берёт.
