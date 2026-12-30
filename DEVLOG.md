@@ -73,3 +73,11 @@
 - **Замеры** (ANGLE, low, тест-сейв, 5 сэмплов): до → после — двор 33→45 fps (222 calls, 324k tris), огород 34→53 (136, 265k), навес 25→39 (376, 290k), сарай 35→50 (174, 273k), мостик 34→52 (137, 259k), поляна 40→59 (97, 215k), дорога у тоннеля 29→63 (82, 72k), хутор 29→65 (113, 114k), проспект 30→55 (177, 203k), западный вид 18→42 (303, 227k), площадь 29→58 (170, 171k), Ленина 29→54 (178, 203k), магазин 29→60 (141, 161k), лесопилка 48→82 (64, 22k). fps шумит ±15% между прогонами; calls/tris надёжнее.
 - **Тесты**: `test_core`, `test_step2` (136), `test_step3` (560), `test_story` (242), `test_story_extras`, `test_city_help`, `test_hutor`, `test_sorts_economy`, `test_pickup`, `test_presets`, `test_minimap` (69) — все PASS; мини-игры 259/0; `--quit-after 60` чисто.
 - **Бот-прохождение**: агент BOT (Акты II–V) остановлен/отменён на этапе отладки Акта II; без читов пройден Акт I (PASS, `dev_tools/autoplay/log_pass_act1_verbose.txt`).
+
+
+### Forward+ / Ultra: качество графики (30.12.2026, ночь)
+
+- **env_ultra.tres**: SSR (96 шагов, fade 0.15/2.0, depth_tolerance 0.25), SDFGI 6 каскадов / ячейка 0.35 / max_distance 300, объёмный туман 128 м + GI inject 0.35, SSIL; удалены несуществующие в 4.4.1 свойства SSAO.
+- **env_high.tres**: SDFGI-ячейка 0.8, объёмный туман 64 м + GI inject 0.2; удалены мёртвые свойства SSAO.
+- **GraphicsSettings**: ключи пресетов `debanding`, `anisotropic`, `mesh_lod`, `fsr_sharpness`; high — дебайнд, 8×, LOD 0.5, FSR 0.35; ultra — дебайнд, 16×, LOD 0.25; low/medium без изменений (4×, LOD 1.0). `_apply_renderer_limits` пишет их в Viewport и ProjectSettings.
+- **Проверка**: `test_presets` 128/0 (было 94; +34 проверки Forward+/Ultra, включая SubViewport); Forward+ на машине разработки не стартует (нет Vulkan/D3D12), визуал не снимался — только свойства 4.4.1 через ClassDB и тесты.

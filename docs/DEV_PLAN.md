@@ -184,3 +184,9 @@
 - **Колесо Матвея**: `WHEEL_QUEST_POSITION = Vector3(2.15, 0.0, -16.65)`; визуал — колесо Node3D (TorusMesh в XY, спицы BoxMesh по Z-повороту, CylinderMesh-ступица).
 - **Миникарта**: `_dirty`-перерисовка (см. `ui/minimap.gd::_process`).
 - **Скриншоты**: `docs/shots/valley_{house_yard,garden,workshop,shed,bridge,hutor}.png` (обновлены), `ending_choice.png` (новые кнопки), `ending_creditor.png`.
+
+
+## 30.12.2026 (ночь): Forward+ / Ultra графика
+
+- `env_ultra.tres`: SSR 96 шагов, SDFGI 6 каскадов / 0.35 м / 300 м, объёмный туман 128 м + GI inject 0.35, SSIL. `env_high.tres`: SDFGI 0.8 м, туман 64 м + GI inject 0.2.
+- `core/graphics_settings.gd`: ключи `debanding` / `anisotropic` / `mesh_lod` / `fsr_sharpness` во всех пресетах и их применение в `_apply_renderer_limits`; `tests/test_presets.gd` 128 проверок.

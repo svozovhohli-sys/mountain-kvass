@@ -33,6 +33,8 @@ const SOFT_SHADOW_SETTING := "rendering/lights_and_shadows/directional_shadow/so
 ## 4× — компромисс для всех пресетов: на «Низких» меньше «мыла» на дороге,
 ## на 2K-текстурах почти бесплатно (§3.6).
 const ANISOTROPIC_SETTING := "rendering/textures/default_filters/anisotropic_filtering_level"
+## Анизотропия по умолчанию — 4×; по пресетам ключ "anisotropic": low/medium 4×,
+## high 8×, ultra 16× (0 выкл, 1 — 2×, 2 — 4×, 3 — 8×, 4 — 16×).
 const ANISOTROPIC_LEVEL := 2
 ## TAA выключен на всех пресетах: на GL его нет, а на Forward+ он «мылит»
 ## стилизованную траву и провода (§3.6).
@@ -91,7 +93,13 @@ const ULTRA_HINTS: Array[String] = [
 ##   renderer               — "any" | "forward_plus": на каком рендере пресет
 ##                            вообще предлагается (get_available_presets);
 ##   mesh_detail            — множитель числа сегментов процедурных моделей
-##                            (1.0 — базовое, 2.0 — хай-поли, +100%).
+##                            (1.0 — базовое, 2.0 — хай-поли, +100%);
+##   debanding              — дизеринг градиентов неба/тумана (Viewport.use_debanding,
+##                            только Forward+ high/ultra): убирает ступеньки на небе;
+##   anisotropic            — анизотропная фильтрация текстур (0..4 = выкл..16×);
+##   mesh_lod               — порог переключения LOD (Viewport.mesh_lod_threshold:
+##                            меньше — дольше держится полная детализация);
+##   fsr_sharpness          — резкость FSR1 (используется на high, где scaling 0.85 + FSR).
 const PRESETS := {
 	"low": {
 		"renderer": "any",
@@ -115,6 +123,10 @@ const PRESETS := {
 		"draw_distance": 60.0,
 		"grass_density": 0.5,
 		"mesh_detail": 1.0,
+		"debanding": false,
+		"anisotropic": 2,
+		"mesh_lod": 1.0,
+		"fsr_sharpness": 0.2,
 		"glow": false,
 		"vsync": false,
 	},
@@ -142,6 +154,10 @@ const PRESETS := {
 		"draw_distance": 120.0,
 		"grass_density": 1.0,
 		"mesh_detail": 1.0,
+		"debanding": false,
+		"anisotropic": 2,
+		"mesh_lod": 1.0,
+		"fsr_sharpness": 0.2,
 		"glow": true,
 		"vsync": true,
 	},
@@ -169,6 +185,10 @@ const PRESETS := {
 		"draw_distance": 200.0,
 		"grass_density": 1.0,
 		"mesh_detail": 2.0,
+		"debanding": true,
+		"anisotropic": 3,
+		"mesh_lod": 0.5,
+		"fsr_sharpness": 0.35,
 		"glow": true,
 		"vsync": true,
 	},
@@ -201,6 +221,10 @@ const PRESETS := {
 		"draw_distance": 280.0,
 		"grass_density": 1.0,
 		"mesh_detail": 2.0,
+		"debanding": true,
+		"anisotropic": 4,
+		"mesh_lod": 0.25,
+		"fsr_sharpness": 0.2,
 		"glow": true,
 		"vsync": true,
 	},
@@ -410,6 +434,7 @@ func _apply_renderer_limits(preset: Dictionary, viewport: Viewport) -> void:
 	var shadow_atlas := int(preset.get("shadow_atlas", shadow_size))
 	var shadow_16_bits := bool(preset.get("shadow_16_bits", false))
 	var soft_shadow := int(preset.get("soft_shadow_filter", RenderingServer.SHADOW_QUALITY_SOFT_LOW))
+	var anisotropic := int(preset.get("anisotropic", ANISOTROPIC_LEVEL))
 
 	if viewport != null:
 		viewport.msaa_3d = int(preset.get("msaa_3d", Viewport.MSAA_DISABLED))
@@ -424,6 +449,12 @@ func _apply_renderer_limits(preset: Dictionary, viewport: Viewport) -> void:
 		if scaling_mode != Viewport.SCALING_3D_MODE_BILINEAR and not is_forward_plus():
 			scaling_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_mode = scaling_mode
+		# Forward+ high/ultra: дизеринг неба/тумана (нет ступенек градиента),
+		# полная детализация LOD дольше и резче FSR на high (scaling 0.85).
+		viewport.use_debanding = bool(preset.get("debanding", false))
+		viewport.mesh_lod_threshold = float(preset.get("mesh_lod", 1.0))
+		viewport.fsr_sharpness = float(preset.get("fsr_sharpness", 0.2))
+		viewport.anisotropic_filtering_level = anisotropic
 
 	# ProjectSettings — для следующего запуска (16-битная глубина и размер карты
 	# каскада выделяются при инициализации рендера), RenderingServer — сразу,
@@ -431,7 +462,7 @@ func _apply_renderer_limits(preset: Dictionary, viewport: Viewport) -> void:
 	ProjectSettings.set_setting(SHADOW_SIZE_SETTING, shadow_size)
 	ProjectSettings.set_setting(SHADOW_16_BITS_SETTING, shadow_16_bits)
 	ProjectSettings.set_setting(SOFT_SHADOW_SETTING, soft_shadow)
-	ProjectSettings.set_setting(ANISOTROPIC_SETTING, ANISOTROPIC_LEVEL)
+	ProjectSettings.set_setting(ANISOTROPIC_SETTING, anisotropic)
 	ProjectSettings.set_setting(TAA_SETTING, false)
 	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow)
 	# Атлас направленных теней: 4096 на Low/Medium/High, 8192 на Ultra.

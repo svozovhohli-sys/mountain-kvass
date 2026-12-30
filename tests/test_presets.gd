@@ -64,6 +64,7 @@ func _init() -> void:
 	_test_preset_availability()
 	_test_env_quality_flags()
 	_test_apply_preset()
+	_test_forward_plus_quality()
 	_test_detect_preset()
 	_test_mesh_detail()
 
@@ -237,19 +238,79 @@ func _test_env_quality_flags() -> void:
 	if high != null:
 		_check(bool(high.get("sdfgi_enabled")), "env_high.sdfgi_enabled == true")
 		_check(not bool(high.get("ssil_enabled")), "env_high.ssil_enabled == false")
+		_check(not bool(high.get("ssr_enabled")), "env_high.ssr_enabled == false (SSR — только Ultra)")
+		_check(bool(high.get("volumetric_fog_enabled")), "env_high.volumetric_fog_enabled == true")
+		_check(float(high.get("volumetric_fog_gi_inject")) > 0.0, "env_high: объёмный туман подсвечен GI")
+		_check(float(high.get("volumetric_fog_length")) >= 64.0, "env_high: длина объёмного тумана >= 64 м")
+		_check(float(high.get("sdfgi_min_cell_size")) <= 0.81, "env_high: ячейка SDFGI <= 0.8 м")
 
 	var ultra := _load_env("ultra")
 	_check(ultra != null, "env_ultra.tres загружен")
 	if ultra != null:
 		_check(bool(ultra.get("sdfgi_enabled")), "env_ultra.sdfgi_enabled == true")
 		_check(bool(ultra.get("ssil_enabled")), "env_ultra.ssil_enabled == true")
+		_check(bool(ultra.get("ssr_enabled")), "env_ultra.ssr_enabled == true (отражения Forward+)")
+		_check(int(ultra.get("ssr_max_steps")) >= 64, "env_ultra.ssr_max_steps >= 64")
+		_check(bool(ultra.get("volumetric_fog_enabled")), "env_ultra.volumetric_fog_enabled == true")
+		_check(float(ultra.get("volumetric_fog_gi_inject")) > 0.0, "env_ultra: объёмный туман подсвечен GI")
+		_check(float(ultra.get("volumetric_fog_length")) >= 96.0, "env_ultra: длина объёмного тумана >= 96 м")
+		_check(float(ultra.get("sdfgi_max_distance")) >= 250.0, "env_ultra: дальность SDFGI >= 250 м")
 
-	# Ultra — самый дорогой пресет: не дешевле High по SDFGI-каскадам.
+	# Ultra — самый дорогой пресет: не дешевле High по SDFGI-каскадам и детальнее по ячейке.
 	if high != null and ultra != null:
 		_check(
 			int(ultra.get("sdfgi_cascades")) >= int(high.get("sdfgi_cascades")),
 			"env_ultra.sdfgi_cascades >= env_high.sdfgi_cascades"
 		)
+		_check(int(ultra.get("sdfgi_cascades")) >= 6, "env_ultra: SDFGI-каскадов >= 6")
+		_check(
+			float(ultra.get("sdfgi_min_cell_size")) < float(high.get("sdfgi_min_cell_size")),
+			"env_ultra: ячейка SDFGI мельче, чем на High"
+		)
+
+
+## Качество Forward+ на уровне Viewport и таблицы: дизеринг, анизотропия, LOD,
+## резкость FSR. Проверяем через SubViewport и _apply_renderer_limits напрямую
+## (на GL-машине ultra в apply_preset понизился бы до low).
+func _test_forward_plus_quality() -> void:
+	print("\n[Forward+ high/ultra: Viewport и таблица]")
+	var presets: Dictionary = _graphics.PRESETS
+	var low_cfg: Dictionary = presets["low"]
+	var high_cfg: Dictionary = presets["high"]
+	var ultra_cfg: Dictionary = presets["ultra"]
+
+	_check(not bool(low_cfg.get("debanding", true)), "low: debanding выключен")
+	_check(bool(high_cfg.get("debanding", false)), "high: debanding включён")
+	_check(bool(ultra_cfg.get("debanding", false)), "ultra: debanding включён")
+	_check(int(high_cfg.get("anisotropic", 0)) >= 3, "high: анизотропия >= 8x")
+	_check(int(ultra_cfg.get("anisotropic", 0)) >= 4, "ultra: анизотропия 16x")
+	_check(float(high_cfg.get("mesh_lod", 9.0)) <= 0.5, "high: порог LOD <= 0.5")
+	_check(float(ultra_cfg.get("mesh_lod", 9.0)) <= 0.25, "ultra: порог LOD <= 0.25")
+	_check(float(high_cfg.get("fsr_sharpness", 0.0)) >= 0.3, "high: резкость FSR >= 0.3")
+
+	var vp := SubViewport.new()
+	_graphics.call("_apply_renderer_limits", low_cfg, vp)
+	_check(not vp.use_debanding, "low: Viewport.use_debanding == false")
+	_check_eq(vp.anisotropic_filtering_level, 2, "low: анизотропия 4x")
+	_check_eq(vp.mesh_lod_threshold, 1.0, "low: порог LOD 1.0")
+
+	_graphics.call("_apply_renderer_limits", high_cfg, vp)
+	_check(vp.use_debanding, "high: Viewport.use_debanding == true")
+	_check_eq(vp.anisotropic_filtering_level, 3, "high: анизотропия 8x")
+	_check_eq(vp.mesh_lod_threshold, 0.5, "high: порог LOD 0.5")
+	_check(absf(vp.fsr_sharpness - 0.35) < 0.005, "high: FSR sharpness 0.35 (получено %.3f)" % vp.fsr_sharpness)
+	_check_eq(vp.msaa_3d, Viewport.MSAA_2X, "high: MSAA 3D 2x")
+
+	_graphics.call("_apply_renderer_limits", ultra_cfg, vp)
+	_check(vp.use_debanding, "ultra: Viewport.use_debanding == true")
+	_check_eq(vp.anisotropic_filtering_level, 4, "ultra: анизотропия 16x")
+	_check_eq(vp.mesh_lod_threshold, 0.25, "ultra: порог LOD 0.25")
+	_check_eq(vp.msaa_3d, Viewport.MSAA_4X, "ultra: MSAA 3D 4x")
+	_check_eq(vp.msaa_2d, Viewport.MSAA_2X, "ultra: MSAA 2D 2x")
+
+	# Возвращаем глобальные настройки рендера к low (значения по умолчанию).
+	_graphics.call("_apply_renderer_limits", low_cfg, vp)
+	vp.free()
 
 
 # ---------------------------------------------------------------------------

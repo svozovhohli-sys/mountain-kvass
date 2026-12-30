@@ -24,10 +24,18 @@
 | draw_distance | 60 м | 120 м | 200 м | 280 м |
 | grass_density | 0.5 | 1.0 | 1.0 | 1.0 |
 | mesh_detail (`GraphicsSettings.seg`) | 1.0 | 1.0 | 2.0 | 2.0 |
+| debanding неба/тумана | — | — | да | да |
+| анизотропия текстур | 4× | 4× | 8× | 16× |
+| порог LOD (`mesh_lod_threshold`) | 1.0 | 1.0 | 0.5 | 0.25 |
+| FSR sharpness (для FSR1 на high) | — | — | 0.35 | — |
+| SSR (экранные отражения) | — | — | — | вкл, 96 шагов |
+| SDFGI | — | — | 4 каскада, ячейка 0.8 м | 6 каскадов, ячейка 0.35 м, дальность 300 м |
+| SSIL | — | — | — | вкл (radius 5.0, 0.35) |
+| объёмный туман | — | — | 64 м, GI inject 0.2 | 128 м, GI inject 0.35 |
 | glow | выкл | вкл (intensity 0.25) | вкл (0.28) | вкл (0.28) |
 | vsync | выкл | вкл | вкл | вкл |
 
-Окружение (`world/lighting/env_*.tres`): `ProceduralSkyMaterial` (background mode 2), depth fog (18–150 / 25–190 / 40–260 / 50–300), tonemap Filmic (mode 2) во всех; ambient energy 0.9 / 1.1 / 1.15 / 1.2. В `env_high` — SSAO + SDFGI + volumetric fog (glow 0.28); в `env_ultra` — дополнительно SSIL. На `gl_compatibility` SDFGI/SSAO/SSIL/volumetric движок не выполняет.
+Окружение (`world/lighting/env_*.tres`): `ProceduralSkyMaterial` (background mode 2), depth fog (18–150 / 25–190 / 40–260 / 50–300), tonemap Filmic (mode 2) во всех; ambient energy 0.9 / 1.1 / 1.15 / 1.2. В `env_high` — SSAO + SDFGI + SSIL (выкл) + volumetric fog с подсветкой от GI; в `env_ultra` — дополнительно SSIL, SSR и более плотная сетка SDFGI/тумана. На `gl_compatibility` SDFGI/SSAO/SSIL/SSR/volumetric движок не выполняет (пресеты high/ultra там недоступны и в меню не предлагаются). Свойства `ssao_fadeout_*`/`ssao_blur_passes`/`ssao_adaptive_target` из старых .tres в Godot 4.4.1 отсутствуют (появились позже) и удалены; в `env_high/ultra` используются только реальные свойства Environment 4.4.1 (проверено `ClassDB` и `tests/test_presets.gd`, 128 проверок).
 
 Пресеты переключаются в паузе (`PauseMenu`), параметры — `--preset <name>`; `GraphicsSettings.seg(base)` уменьшает детализацию процедурных мешей (стволы, кроны, звери) на низких пресетах.
 
@@ -68,3 +76,11 @@
 - **Колесо Матвея** (`wheel_quest_prop.gd`): вместо лежащего плашмя тора со спицами в другой плоскости — стоячее колесо с ободом, спицами и ступицей в одной плоскости, у юго-восточного угла мостика (2.15, −16.65), без пересечения с валунами.
 - **Замеры до → после** (ANGLE, low, тест-сейв, по одному прогону, медиана 5 сэмплов): двор 33→45 fps (calls 183→222, tris 369→324k); огород 34→53 (119→136, 375→265k); навес Степана 25→39 (467→376, 597→290k); сарай 35→50 (138→174, 343→273k); мостик 34→52 (100→137, 330→259k); поляна 40→59 (71→97, 272→215k); дорога у тоннеля 29→63 (261→82, 450→72k); хутор 29→65 (285→113, 451→114k); проспект 30→55 (178→177, 203k); западный вид 18→42 (622→303, 660→227k); площадь 29→58 (176→170, 347→171k); ул. Ленина 29→54 (178→178, 200k); магазин 29→60 (168→141, 431→161k); лесопилка 48→82 (62→64, 21k).
 - **Оговорка**: fps между прогонами шумит на ±15% (фоновая нагрузка/троттлинг); надёжнее сравнивать draw calls и треугольники (они снизились на 20–85% в зависимости от вида). Первый кадр после телепорта по-прежнему проседает (8–35 fps — компиляция пайплайнов ANGLE).
+
+
+### Forward+ / Ultra: улучшение графики (30.12.2026, ночь)
+
+- **Ultra** (`env_ultra.tres`): включены SSR (`ssr_enabled`, 96 шагов, затухание 0.15–2.0, допуск глубины 0.25) — отражения на воде/стекле; SDFGI — 6 каскадов, ячейка 0.35 м, дальность 300 м; объёмный туман — длина 128 м, `volumetric_fog_gi_inject = 0.35`; SSIL (как был). В Viewport: `use_debanding`, `mesh_lod_threshold = 0.25`, анизотропия 16×.
+- **High** (`env_high.tres`): SDFGI-ячейка 0.8 м; объёмный туман 64 м и `volumetric_fog_gi_inject = 0.2`; в Viewport: `use_debanding`, `mesh_lod_threshold = 0.5`, анизотропия 8×, `fsr_sharpness = 0.35` (high рендерит в 0.85 и апскейлит FSR1).
+- **Код** (`core/graphics_settings.gd`): новые ключи пресетов `debanding`, `anisotropic`, `mesh_lod`, `fsr_sharpness` (заполнены для всех четырёх пресетов; на low/medium — прежние значения); `_apply_renderer_limits` применяет их к Viewport и к ProjectSettings анизотропии.
+- **Оговорка**: на машине разработки Forward+ не запускается (нет Vulkan; D3D12CreateDevice — 0x887a0004), поэтому визуально Forward+/Ultra не снимались; свойства сверены с `ClassDB` Godot 4.4.1 и `tests/test_presets.gd` (128 проверок: SSR/SDFGI/туман/Viewport/дизеринг/LOD/анизотропия). Мёртвые свойства SSAO из старых .tres (`ssao_fadeout_*`, `ssao_blur_passes`, `ssao_adaptive_target`) удалены — в 4.4.1 их нет.
