@@ -477,6 +477,33 @@ func _test_valley_flow() -> void:
 	var hud: Node = valley.get_node_or_null("HUD")
 	_check(player != null and layer != null and hud != null, "долина: игрок, слой мини-игр и HUD")
 
+	# Зоны видимости рендера: в городе скрыты долина и лесопилка (гора — фон,
+	# пикап ездит с игроком), в долине всё возвращается; коллайдеры не трогаем.
+	_check(int(valley.call("_zone_for_x", 0.0)) == 0 and int(valley.call("_zone_for_x", 120.0)) == 1 \
+			and int(valley.call("_zone_for_x", -150.0)) == 2, "зоны рендера: долина / город / лесопилка")
+	if player != null and player is Node3D:
+		(player as Node3D).global_position = Vector3(200.0, 0.0, 59.0)
+		valley.call("_update_zone_culling")
+		var city_node := valley.get_node_or_null("City") as Node3D
+		var sawmill_node := valley.get_node_or_null("Sawmill") as Node3D
+		var ground_node := valley.get_node_or_null("ValleyBuilder/Ground") as Node3D
+		var mountain := valley.get_node_or_null("ValleyBuilder/MountainRing") as Node3D
+		var oven := valley.get_node_or_null("Stations/OvenStation") as Node3D
+		var truck := valley.get_node_or_null("Stations/PickupTruck") as Node3D
+		_check(city_node != null and city_node.visible, "в городе город виден")
+		_check(sawmill_node != null and not sawmill_node.visible, "в городе лесопилка скрыта")
+		_check(ground_node != null and not ground_node.visible, "в городе земля и постройки долины скрыты")
+		_check(mountain != null and mountain.visible, "гора остаётся фоном в городе")
+		_check(oven != null and not oven.visible, "в городе печь долины скрыта")
+		_check(truck != null and not truck.has_meta("zone_vis"),
+			"пикап не прячется зоной (своё visible у него по ключам/топливу)")
+		(player as Node3D).global_position = Vector3(0.0, 0.0, 8.4)
+		valley.call("_update_zone_culling")
+		_check(ground_node != null and ground_node.visible, "в долине земля и постройки снова видны")
+		_check(oven != null and oven.visible, "в долине печь снова видна")
+		_check(city_node != null and not city_node.visible, "в долине город скрыт")
+		_check(mountain != null and mountain.visible, "гора видна и в долине")
+
 	var stepan: Node = valley.get_node_or_null("Stations/Stepan")
 	var mailbox: Node = valley.get_node_or_null("Stations/Mailbox")
 	_check(stepan != null, "Степан на месте")

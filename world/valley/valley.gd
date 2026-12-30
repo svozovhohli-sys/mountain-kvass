@@ -82,7 +82,9 @@ const HERB_POSITIONS: Array[Vector3] = [
 	Vector3(27.5, 0.0, 6.0),
 ]
 const WheelQuestPropScript := preload("res://world/landmarks/wheel_quest_prop.gd")
-const WHEEL_QUEST_POSITION := Vector3(-1.6, 0.0, -17.2)
+## Колесо Матвея стоит у юго-восточного угла мостика, прислонённое к перилам
+## (вне настила, съездов и прибрежных валунов: они лежат на z ≤ −17.6).
+const WHEEL_QUEST_POSITION := Vector3(2.15, 0.0, -16.65)
 const RoadsideShopPropScript := preload("res://world/landmarks/roadside_shop_prop.gd")
 const ROADSIDE_SHOP_POSITION := Vector3(36.0, 0.0, 53.0)
 const CreditorVisitorScript := preload("res://world/landmarks/creditor_visitor.gd")
@@ -325,6 +327,24 @@ var _ambient_color_bases := {}
 var _sky_contribution_bases := {}
 var _fog_sky_bases := {}
 
+# --- Зоны видимости рендера --------------------------------------------------
+## В городе не рисуем долину и лесопилку, на лесопилке — город и долину,
+## в долине — город и лесопилку. Скрытие только визуальное (visible узлов):
+## коллизии, InteractableBase и скрипты продолжают работать как раньше.
+## Гора (MountainRing) и задники тоннелей остаются видны всегда — это фон.
+const ZONE_VALLEY := 0
+const ZONE_CITY := 1
+const ZONE_SAWMILL := 2
+## Город показываем сразу за восточным порталом (x = 70), лесопилку — за западным.
+const ZONE_CITY_MIN_X := 80.0
+const ZONE_SAWMILL_MAX_X := -80.0
+const ZONE_CULL_INTERVAL := 0.2
+const ZONE_KEEP_NAMES := ["MountainRing", "TerrainCollision", "SawmillGateBackdrop", "CityGateBackdrop"]
+## Дети ValleyBuilder, которые не относятся к долине/фону и прячутся вне её.
+const ZONE_VALLEY_NODES := ["ValleyLife", "HarvesterProp", "Wildlife", "Hutor", "StreamLife", "Conveyor"]
+var _zone_current := -1
+var _zone_timer := 0.0
+
 
 func _ready() -> void:
 	# Сначала пресет из `--preset` (замер), иначе — сохранённый выбор игрока.
@@ -384,6 +404,8 @@ func _ready() -> void:
 		EventBus.state_changed.connect(_on_state_changed_sawmill)
 
 	_update_sun(WorldState.time_of_day)
+	_zone_current = _zone_for_x(player.global_position.x if player != null else 0.0)
+	_apply_zone_culling()
 	_maybe_play_intro()
 	_maybe_play_city_intro()
 	_maybe_play_sawmill_intro()
@@ -393,6 +415,10 @@ func _process(delta: float) -> void:
 	_tick_day(delta)
 	_flow_water(delta)
 	_spin_water_wheel(delta)
+	_zone_timer -= delta
+	if _zone_timer <= 0.0:
+		_zone_timer = ZONE_CULL_INTERVAL
+		_update_zone_culling()
 
 	if not _smoke_test:
 		return
@@ -404,6 +430,76 @@ func _process(delta: float) -> void:
 
 	if _frames >= SMOKE_FRAMES + WARMUP_FRAMES:
 		_finish_smoke_test()
+
+
+# ---------------------------------------------------------------------------
+# Зоны видимости рендера (долина / город / лесопилка)
+# ---------------------------------------------------------------------------
+
+func _zone_for_x(x: float) -> int:
+	if x >= ZONE_CITY_MIN_X:
+		return ZONE_CITY
+	if x <= ZONE_SAWMILL_MAX_X:
+		return ZONE_SAWMILL
+	return ZONE_VALLEY
+
+
+func _update_zone_culling() -> void:
+	var x := player.global_position.x if player != null else 0.0
+	var zone := _zone_for_x(x)
+	if zone == _zone_current:
+		return
+	_zone_current = zone
+	_apply_zone_culling()
+
+
+## Показать/скрыть визуал узла, запомнив его собственное visible в meta
+## "zone_vis": скрипты сами прячут чертежи, травы, хутор по флагам — при
+## возврате в зону вернётся ровно то состояние, что было до скрытия.
+func _zone_show(node: Node3D, show_it: bool) -> void:
+	if node == null:
+		return
+	if show_it:
+		if node.has_meta("zone_vis"):
+			node.visible = bool(node.get_meta("zone_vis"))
+			node.remove_meta("zone_vis")
+	else:
+		if not node.has_meta("zone_vis"):
+			node.set_meta("zone_vis", node.visible)
+		node.visible = false
+
+
+func _apply_zone_culling() -> void:
+	var in_valley := _zone_current == ZONE_VALLEY
+	var in_city := _zone_current == ZONE_CITY
+	var in_sawmill := _zone_current == ZONE_SAWMILL
+	# Город и лесопилка видны только «у себя».
+	_zone_show(get_node_or_null("City") as Node3D, in_city)
+	_zone_show(get_node_or_null("Sawmill") as Node3D, in_sawmill)
+	# Долина: строитель (лес, трава, постройки, NPC), станции и грядки, звери, хутор.
+	if builder != null:
+		for ch in builder.get_children():
+			if not (ch is Node3D):
+				continue
+			var nm := String(ch.name)
+			if ZONE_KEEP_NAMES.has(nm) or ch is Marker3D:
+				continue
+			_zone_show(ch as Node3D, in_valley)
+	var stations := get_node_or_null("Stations") as Node3D
+	if stations != null:
+		for ch in stations.get_children():
+			# Пикап ездит с игроком в город и на лесопилку — его не прячем.
+			if not (ch is Node3D) or String(ch.name) == "PickupTruck":
+				continue
+			_zone_show(ch as Node3D, in_valley)
+	for nm2 in ZONE_VALLEY_NODES:
+		_zone_show(get_node_or_null(String(nm2)) as Node3D, in_valley)
+	# Хутор сам решает видимость по флагу — после возврата в долину просим
+	# перечитать состояние, чтобы восстановленное visible было актуальным.
+	if in_valley:
+		var hutor := get_node_or_null("Hutor")
+		if hutor != null and hutor.has_method("_refresh"):
+			hutor.call("_refresh")
 
 
 # ---------------------------------------------------------------------------

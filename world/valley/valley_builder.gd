@@ -2896,8 +2896,12 @@ func _build_stepan_yard() -> void:
 			var top: float = 2.62 - 0.08 + tan(deg_to_rad(4.0)) * side_z + 0.02
 			_block("wood_dark", workshop + Vector3(side_x, top * 0.5, side_z),
 				Vector3(0.2, top, 0.2), 0.0, 0.0, 0.0, true)
-	# Задняя стенка навеса (чуть уже плиты, верх уходит в кровлю на 2 см).
-	_block("wood", workshop + Vector3(0.0, 1.19, -2.6), Vector3(12.56, 2.38, 0.16), 0.0, 0.0, 0.0, true)
+	# Задняя стенка навеса — с севера, за спинами станций (станции смотрят на юг,
+	# во двор). Раньше стенка стояла на z = -2.6 со стороны двора и закрывала
+	# станции от игрока: войти к ним можно было только с западного угла, а со
+	# двора навес читался глухой коробкой. Верх стенки сходится с высокой
+	# (северной) кромкой ската кровли: 2.62 + 2.6·sin 4° − 0.08 = 2.72.
+	_block("wood", workshop + Vector3(0.0, 1.36, 2.6), Vector3(12.56, 2.72, 0.16), 0.0, 0.0, 0.0, true)
 
 	# Пять станций под навесом: Печь, Котёл, Бочка, Розлив, Стол этикеток.
 	# Шаг 2.7 м — модели станций не пересекаются (было 2.1 м).
@@ -3666,11 +3670,12 @@ func _build_forest() -> void:
 		else:
 			birches.append(transform)
 
-	# Тень включена: у каждой модели одна поверхность, то есть теневой проход
-	# стоит ровно +1 draw call на тип (раньше на это уходило четыре).
-	_add_multimesh(pine_mesh, pines, "Pines")
-	_add_multimesh(oak_mesh, oaks, "Oaks")
-	_add_multimesh(birch_mesh, birches, "Birches")
+	# Тень включена: у каждой модели одна поверхность. Лес режется на 4 чанка
+	# (квадранты по XZ): у каждого свой AABB, и камера отсекает невидимые
+	# четверти леса, а не рисует весь MultiMesh, если в кадре хоть одно дерево.
+	_add_multimesh_chunked(pine_mesh, pines, "Pines", 2)
+	_add_multimesh_chunked(oak_mesh, oaks, "Oaks", 2)
+	_add_multimesh_chunked(birch_mesh, birches, "Birches", 2)
 
 
 func _tree_blocked(position: Vector3) -> bool:
@@ -3721,6 +3726,55 @@ func _add_multimesh(mesh: Mesh, transforms: Array[Transform3D], node_name: Strin
 	else:
 		parent.add_child(instance)
 	return instance
+
+
+## Режет инстансы на пространственные чанки (сетка grid×grid по XZ) и кладёт
+## каждый чанк своим MultiMeshInstance3D «<base>_<ix>_<iz>». У чанка свой AABB:
+## камера отсекает невидимые четверти/девятые доли леса и травы, а не рисует
+## весь MultiMesh целиком, если в кадре хотя бы один инстанс. vis_range_end > 0
+## — дальность отрисовки чанка (для мелочи: трава, цветы).
+func _add_multimesh_chunked(mesh: Mesh, transforms: Array[Transform3D], base_name: String,
+		grid: int, parent: Node = null, cast_shadow := true,
+		colors: PackedColorArray = PackedColorArray(),
+		vis_range_end: float = 0.0) -> Array[MultiMeshInstance3D]:
+	var out: Array[MultiMeshInstance3D] = []
+	if transforms.is_empty():
+		return out
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+	for t in transforms:
+		min_x = minf(min_x, t.origin.x)
+		max_x = maxf(max_x, t.origin.x)
+		min_z = minf(min_z, t.origin.z)
+		max_z = maxf(max_z, t.origin.z)
+	var span_x := maxf(max_x - min_x, 0.01)
+	var span_z := maxf(max_z - min_z, 0.01)
+	var use_colors := not colors.is_empty()
+	var bins := {}
+	for i in transforms.size():
+		var t := transforms[i]
+		var ix := clampi(int((t.origin.x - min_x) / span_x * float(grid)), 0, grid - 1)
+		var iz := clampi(int((t.origin.z - min_z) / span_z * float(grid)), 0, grid - 1)
+		var key := iz * grid + ix
+		if not bins.has(key):
+			var ts: Array[Transform3D] = []
+			bins[key] = {"t": ts, "c": PackedColorArray()}
+		var bin: Dictionary = bins[key]
+		(bin["t"] as Array[Transform3D]).append(t)
+		if use_colors:
+			(bin["c"] as PackedColorArray).append(colors[i % colors.size()])
+	for key in bins:
+		var bin2: Dictionary = bins[key]
+		var node := _add_multimesh(mesh, bin2["t"], "%s_%d_%d" % [base_name, int(key) % grid, int(key) / grid],
+			parent, cast_shadow, bin2["c"])
+		if node != null:
+			if vis_range_end > 0.0:
+				node.visibility_range_end = vis_range_end
+				node.visibility_range_end_margin = 4.0
+			out.append(node)
+	return out
 
 
 # ---------------------------------------------------------------------------
@@ -3867,22 +3921,25 @@ func _build_vegetation() -> void:
 	# Трава: у каждого пучка свой лёгкий сдвиг оттенка (use_colors), а общий
 	# ShaderMaterial качает верх травинок на ветру — поле перестаёт быть
 	# однотонным «ковром» из одинаковых кустиков.
+	# Трава, цветы, кусты и камни — чанками по XZ (свой AABB на чанк → отсечение
+	# камерой); у мелочи ещё и дальность отрисовки, чтобы не жечь вершины вдали.
 	var grass_transforms := _grass_transforms(_vegetation_rng(1))
 	var grass_colors := _grass_instance_colors(_vegetation_rng(6), grass_transforms.size())
-	var grass_tufts := _add_multimesh(grass_mesh, grass_transforms,
-		"GrassTufts", holder, false, grass_colors)
-	if grass_tufts != null:
-		grass_tufts.material_override = _grass_shader_material()
-		grass_tufts.add_to_group(GRASS_FIELD_GROUP)
-	_add_multimesh(flower_mesh, _flower_transforms(_vegetation_rng(2)),
-		"WildFlowers", holder, false)
+	var grass_tufts := _add_multimesh_chunked(grass_mesh, grass_transforms,
+		"GrassTufts", 3, holder, false, grass_colors, 52.0)
+	for tuft in grass_tufts:
+		tuft.material_override = _grass_shader_material()
+		tuft.add_to_group(GRASS_FIELD_GROUP)
+	_add_multimesh_chunked(flower_mesh, _flower_transforms(_vegetation_rng(2)),
+		"WildFlowers", 2, holder, false, PackedColorArray(), 44.0)
 	var bush_transforms := _bush_transforms(_vegetation_rng(3))
-	_add_multimesh(bush_mesh, bush_transforms, "Bushes", holder, false)
+	_add_multimesh_chunked(bush_mesh, bush_transforms, "Bushes", 2, holder, false,
+		PackedColorArray(), 80.0)
 	var rock_transforms := _rock_transforms(_vegetation_rng(4))
-	_add_multimesh(rock_mesh, rock_transforms, "RiverRocks", holder, false)
+	_add_multimesh_chunked(rock_mesh, rock_transforms, "RiverRocks", 2, holder, false)
 	_rock_colliders("RiverRockColliders", rock_transforms, rock_mesh, holder)
 	var boulder_transforms := _boulder_transforms(_vegetation_rng(5))
-	_add_multimesh(stone_mesh, boulder_transforms, "MountainBoulders", holder, false)
+	_add_multimesh_chunked(stone_mesh, boulder_transforms, "MountainBoulders", 2, holder, false)
 	_rock_colliders("MountainBoulderColliders", boulder_transforms, stone_mesh, holder)
 	_ground_props.clear()
 	for xform in bush_transforms + rock_transforms + boulder_transforms:

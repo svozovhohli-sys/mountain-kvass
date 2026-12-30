@@ -40,47 +40,46 @@ func _build_visual() -> void:
 	_visual = Node3D.new()
 	_visual.name = "Visual"
 	add_child(_visual)
-	var wood := _mat(Color(0.34, 0.24, 0.15))
+	var wood := _mat(Color(0.42, 0.28, 0.16))
+	var dark := _mat(Color(0.27, 0.18, 0.10))
 	var iron := _mat(Color(0.24, 0.24, 0.26))
-	# Старое колесо лежит у берега: обод-тор и спицы.
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.62
-	ring.outer_radius = 0.78
-	ring.rings = 20
-	ring.ring_segments = 8
-	ring.material = wood
-	var wheel := MeshInstance3D.new()
-	wheel.mesh = ring
-	wheel.position = Vector3(0.0, 0.30, 0.0)
-	wheel.rotation = Vector3(0.35, 0.0, 0.25)
+	# Старое колесо Матвея стоит, прислонённое к перилам мостика: обод в
+	# вертикальной плоскости XY, спицы и ступица — в той же плоскости (раньше
+	# тор лежал плашмя, спицы торчали из другой плоскости, и колесо читалось
+	# полузакопанной в берег «железякой»).
+	var wheel := Node3D.new()
+	wheel.name = "Wheel"
+	wheel.position = Vector3(0.0, 0.69, 0.0)
+	wheel.rotation = Vector3(deg_to_rad(6.0), deg_to_rad(-28.0), deg_to_rad(13.0))
 	_visual.add_child(wheel)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.56
+	ring.outer_radius = 0.72
+	ring.rings = 24
+	ring.ring_segments = 6
+	ring.material = wood
+	var rim := MeshInstance3D.new()
+	rim.mesh = ring
+	# TorusMesh лежит в XZ — поворачиваем на 90° вокруг X, колесо встаёт в XY.
+	rim.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	wheel.add_child(rim)
 	for i in 4:
 		var spoke := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(1.35, 0.07, 0.07)
-		box.material = wood
+		box.size = Vector3(1.12, 0.07, 0.06)
+		box.material = dark
 		spoke.mesh = box
-		spoke.position = Vector3(0.0, 0.30, 0.0)
-		spoke.rotation = Vector3(0.35, 0.0, 0.25 + float(i) * PI / 4.0)
-		_visual.add_child(spoke)
+		spoke.rotation = Vector3(0.0, 0.0, float(i) * PI / 4.0)
+		wheel.add_child(spoke)
 	var hub := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.14
-	cyl.bottom_radius = 0.14
-	cyl.height = 0.22
+	cyl.top_radius = 0.12
+	cyl.bottom_radius = 0.12
+	cyl.height = 0.26
 	cyl.material = iron
 	hub.mesh = cyl
-	hub.position = Vector3(0.0, 0.32, 0.0)
-	hub.rotation = Vector3(0.35, 0.0, 0.25)
-	_visual.add_child(hub)
-	# Стойка-подпорка с воротом.
-	var post := MeshInstance3D.new()
-	var box2 := BoxMesh.new()
-	box2.size = Vector3(0.14, 1.0, 0.14)
-	box2.material = wood
-	post.mesh = box2
-	post.position = Vector3(0.72, 0.5, -0.1)
-	_visual.add_child(post)
+	hub.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	wheel.add_child(hub)
 
 
 func _on_state_changed(_topic: String) -> void:

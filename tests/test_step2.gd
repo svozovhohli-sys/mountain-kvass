@@ -92,29 +92,33 @@ func _test_scene(valley: Node) -> void:
 		_check(triangles < 30000, "треугольников статики %d (< 30000)" % triangles)
 		print("  // статика: %d батчей, %d треугольников" % [batch_count, triangles])
 
-	var multimesh_count := 0
-	var forest_meshes := 0
+	# Лес — MultiMesh-чанки Pines_ix_iz / Oaks_… / Birches_… (квадранты по XZ):
+	# у каждого одна поверхность (1 draw call на чанк), а невидимые четверти
+	# отсекаются камерой по AABB чанка.
+	var forest_chunks := 0
 	var forest_counts := {}
-	for child in valley.get_node("ValleyBuilder").get_children():
-		if child is MultiMeshInstance3D:
-			multimesh_count += 1
-	_check(multimesh_count == 3, "лес — 3 MultiMeshInstance3D (ель, дуб и берёза)")
-	# У эталонных мешей ровно одна поверхность: 1 MultiMesh = 1 draw call.
+	var forest_bad: Array[String] = []
 	for child in valley.get_node("ValleyBuilder").get_children():
 		if child is MultiMeshInstance3D and (child as MultiMeshInstance3D).multimesh != null:
-			forest_meshes += 1
-			var mesh: Mesh = (child as MultiMeshInstance3D).multimesh.mesh
-			forest_counts[String(child.name)] = (child as MultiMeshInstance3D).multimesh.instance_count
-			_check(mesh != null and mesh.get_surface_count() == 1,
-				"меш леса %s — одна поверхность" % child.name)
-	_check(forest_meshes == 3, "все лесные MultiMesh заполнены")
+			var mm := child as MultiMeshInstance3D
+			var nm := String(child.name)
+			var kind := nm.get_slice("_", 0)
+			var mesh: Mesh = mm.multimesh.mesh
+			if not ["Pines", "Oaks", "Birches"].has(kind) or mesh == null \
+					or mesh.get_surface_count() != 1:
+				forest_bad.append(nm)
+				continue
+			forest_chunks += 1
+			forest_counts[kind] = int(forest_counts.get(kind, 0)) + mm.multimesh.instance_count
+	_check(forest_chunks >= 3, "лес — MultiMesh-чанки (ель, дуб, берёза): %d шт." % forest_chunks)
+	_check(forest_bad.is_empty(), "все лесные MultiMesh — чанки Pines/Oaks/Birches с одной поверхностью %s" % str(forest_bad))
 	# Берёзы обязаны быть: без них лес остаётся из елей и дубов, а тёплой
 	# жёлто-зелёной листвы в нём нет (см. BIRCH_COUNT).
 	for kind in ["Pines", "Oaks", "Birches"]:
 		_check(int(forest_counts.get(kind, 0)) > 0, "лес: %s не пуст" % kind)
-	print("  // лес: ели %d, дубы %d, берёзы %d" % [
+	print("  // лес: ели %d, дубы %d, берёзы %d (чанков %d)" % [
 		int(forest_counts.get("Pines", 0)), int(forest_counts.get("Oaks", 0)),
-		int(forest_counts.get("Birches", 0))])
+		int(forest_counts.get("Birches", 0)), forest_chunks])
 	_check(valley.get_node_or_null("ValleyBuilder/MountainRing") is MeshInstance3D,
 		"горный хребет — цельный меш MountainRing")
 

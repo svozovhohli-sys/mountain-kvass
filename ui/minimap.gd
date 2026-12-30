@@ -198,6 +198,13 @@ var _has_pickup := false
 var _forage_points: Array[Vector3] = []
 var _legend_label: Label = null
 var _heading_labels: Array[Label] = []
+## Перерисовка только по изменениям: план в мини-режиме — это десятки 2D-вызовов
+## за кадр, в покое они не нужны (10 Гц при движении, 0 — стоя).
+var _dirty := true
+var _drawn_pos := Vector3(9999.0, 0.0, 0.0)
+var _drawn_yaw := 999.0
+var _drawn_pickup := Vector3(9999.0, 0.0, 0.0)
+var _drawn_forage := -1
 
 
 func _ready() -> void:
@@ -216,7 +223,21 @@ func _process(delta: float) -> void:
 	if _refresh_timer <= 0.0:
 		_refresh_timer = REFRESH_INTERVAL
 		_refresh_data()
-	queue_redraw()
+		if _has_player and (_drawn_pos.distance_squared_to(_player_pos) > 0.0004 \
+				or absf(wrapf(_player_yaw - _drawn_yaw, -PI, PI)) > 0.002):
+			_dirty = true
+		if _has_pickup != (_drawn_pickup.x < 9000.0) \
+				or (_has_pickup and _drawn_pickup.distance_squared_to(_pickup_pos) > 0.01):
+			_dirty = true
+		if _forage_points.size() != _drawn_forage:
+			_dirty = true
+	if _dirty:
+		_dirty = false
+		_drawn_pos = _player_pos
+		_drawn_yaw = _player_yaw
+		_drawn_pickup = _pickup_pos if _has_pickup else Vector3(9999.0, 0.0, 0.0)
+		_drawn_forage = _forage_points.size()
+		queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -362,6 +383,7 @@ func _refresh_data() -> void:
 	var area_now: int = area_for_position(_player_pos) if _has_player else Area.VALLEY
 	if area_now != _area:
 		_area = area_now
+		_dirty = true
 		if _legend_label != null:
 			_legend_label.text = _legend_text()
 

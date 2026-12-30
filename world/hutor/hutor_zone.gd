@@ -13,6 +13,8 @@ const HutorStationScript := preload("res://stations/hutor/hutor_station.gd")
 const EfimNpcScript := preload("res://world/hutor/efim_npc.gd")
 
 const RUBBLE_FLAG := "hutor_rubble_cleared"
+## Дальше этого от камеры мелкие постройки хутора не рисуются (см. _apply_render_range).
+const HUTOR_RENDER_RANGE := 46.0
 
 ## Пятно хутора и его планировка. Координаты — мировые XZ, высота — рельеф.
 const MIN_X := 36.5
@@ -62,9 +64,22 @@ func _ready() -> void:
 	_build_signs()
 	_build_stations()
 	_build_efim()
+	_apply_render_range(self)
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.game_loaded.connect(_refresh)
 	_refresh()
+
+
+## Дальность отрисовки построек хутора: со двора Степана (40–60 м) станции, ульи
+## и вывески уже не читаются глазом, но стоят ~110 draw calls; в самом хуторе
+## (до 25 м) всё в пределах дальности.
+func _apply_render_range(node: Node) -> void:
+	if node is GeometryInstance3D and node != self:
+		var geo := node as GeometryInstance3D
+		geo.visibility_range_end = HUTOR_RENDER_RANGE
+		geo.visibility_range_end_margin = 6.0
+	for ch in node.get_children():
+		_apply_render_range(ch)
 
 
 func _on_state_changed(_topic: String) -> void:

@@ -173,3 +173,14 @@
 - **Dev-инструменты**: `core/test_driver.gd` live-state + `perf` и `player.input_locked`; `dev_tools/perf_probe.py`, `dev_tools/mesh_stats.gd`, `dev_tools/minimap_shots.py` (локально, `dev_tools/` в .gitignore).
 - **Скриншоты**: `docs/shots/minimap_{valley,valley_mini,hutor,sawmill,sawmill_blocked,city}.png`, `ending_choice.png`, `ending_creditor.png`.
 - **Замеры «до»** — в DEVLOG; план оптимизации: долина и город (западный вид 622 calls / 660k tris / 18 fps), хутор (285 / 451k / 28.6), навес Степана (467 / 597k / 25.0).
+
+
+## 30.12.2026 (ночь): оптимизация рендера, правки долины, колесо у мостика
+
+- **Зоны видимости** (`world/valley/valley.gd`): `ZONE_CITY_MIN_X = 80`, `ZONE_SAWMILL_MAX_X = −80`, `_zone_show` с meta `zone_vis`; в городе скрыты ValleyBuilder-дети (кроме MountainRing/задников/маркеров), станции (кроме PickupTruck), ValleyLife/HarvesterProp/Wildlife/Hutor/StreamLife/Conveyor; в долине скрыты City и Sawmill.
+- **Чанки леса/травы** (`valley_builder.gd`): `_add_multimesh_chunked(mesh, transforms, base, grid, parent, cast_shadow, colors, vis_range_end)`; `Pines/Oaks/Birches` grid 2; `GrassTufts` grid 3, 52 м; `WildFlowers` grid 2, 44 м; `Bushes` grid 2, 80 м; `RiverRocks`/`MountainBoulders` grid 2.
+- **Хутор**: `HUTOR_RENDER_RANGE = 46.0` (`hutor_zone.gd`).
+- **Навес Степана**: задняя стенка `workshop + (0, 1.36, 2.6)` размер `12.56×2.72×0.16`.
+- **Колесо Матвея**: `WHEEL_QUEST_POSITION = Vector3(2.15, 0.0, -16.65)`; визуал — колесо Node3D (TorusMesh в XY, спицы BoxMesh по Z-повороту, CylinderMesh-ступица).
+- **Миникарта**: `_dirty`-перерисовка (см. `ui/minimap.gd::_process`).
+- **Скриншоты**: `docs/shots/valley_{house_yard,garden,workshop,shed,bridge,hutor}.png` (обновлены), `ending_choice.png` (новые кнопки), `ending_creditor.png`.
