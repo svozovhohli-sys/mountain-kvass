@@ -133,6 +133,14 @@ static func play_ending_cutscene(host: Node, on_done: Callable = Callable()) -> 
 func _process(delta: float) -> void:
 	if not _playing:
 		return
+	# Смена сцены посреди сцены (F9/новая игра) убивает временную камеру —
+	# не падаем на мёртвой ссылке, просто тихо заканчиваем.
+	if not is_instance_valid(_camera):
+		_playing = false
+		set_process(false)
+		_set_caption("")
+		queue_free()
+		return
 	_elapsed += delta
 	_shot_time += delta
 
