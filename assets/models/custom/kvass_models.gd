@@ -1902,7 +1902,10 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 			var weight := 0.5 + 0.5 * cos(PI * dist / half)
 			var push := float(recess["push"]) * weight
 			var dir := Vector3(sin(a), 0.0, cos(a))
-			for r in range(1, rows.size() - 1):
+			# all_rows — подвинуть весь столбец (включая подошвы): нужно, чтобы
+			# увести подножие хребта от города, а не только средние ряды склона.
+			var all_rows := bool(recess.get("all_rows", false))
+			for r in range(0 if all_rows else 1, rows.size() if all_rows else rows.size() - 1):
 				var v: Vector3 = grid[i][r]
 				grid[i][r] = v + dir * push
 	for i in segments:

@@ -22,14 +22,15 @@ const STEP_SECONDS_MIN := 0.10
 const STEP_SECONDS_MAX := 0.14
 ## Громкость: тихо и мягко, чтобы на длинной пробежке не надоедало.
 ## Спринт — на SPRINT_VOLUME_DB громче, плюс лёгкий случайный разброс.
-const STEP_VOLUME_DB := -13.0
-const SPRINT_VOLUME_DB := 1.5
+const STEP_VOLUME_DB := -17.0
+const SPRINT_VOLUME_DB := 1.0
 const VOLUME_JITTER_DB := 0.5
-## Разброс высоты: один и тот же семпл не звучит одинаково дважды.
-const PITCH_MIN := 0.92
-const PITCH_MAX := 1.08
-const SPRINT_PITCH_MIN := 0.96
-const SPRINT_PITCH_MAX := 1.10
+## Разброс высоты: один и тот же семпл не звучит одинаково дважды (узкий —
+## широкий разброс давал «мультяшный» писк).
+const PITCH_MIN := 0.95
+const PITCH_MAX := 1.05
+const SPRINT_PITCH_MIN := 0.98
+const SPRINT_PITCH_MAX := 1.06
 ## Пик после нормализации: запас от клиппинга даже на самом громком шаге.
 const PEAK := 0.7
 ## Хвост семпла, который гарантированно сводится в ноль (секунды).
@@ -37,22 +38,30 @@ const FADE_SECONDS := 0.012
 
 ## Профили поверхностей. thump_* — низкий удар стопы, noise_* — шорох земли
 ## (срез ФНЧ, уровень и скорость затухания). Неизвестный hint = трава.
+## Все три слоя — шумовые (без тонального синуса: он звучал как «бип»):
+##   thud_*  — глухой «топ» тела (шум через два каскада ФНЧ ~80–150 Гц);
+##   tap_*   — короткое касание носка/подошвы (ФВЧ-шум, приходит на 12–28 мс позже);
+##   scuff_* — шорох покрытия (ФНЧ-шум с более долгим хвостом).
 const SURFACES := {
 	"grass": {
-		"thump_lo": 95.0, "thump_hi": 128.0, "thump_decay": 17.0, "thump_level": 0.9,
-		"noise_cutoff": 1300.0, "noise_level": 0.5, "noise_decay": 30.0,
+		"thud_lo": 85.0, "thud_hi": 125.0, "thud_decay": 42.0, "thud_lvl": 0.8,
+		"tap_cut": 850.0, "tap_decay": 70.0, "tap_lvl": 0.3,
+		"scuff_cut": 1300.0, "scuff_decay": 20.0, "scuff_lvl": 0.85,
 	},
 	"dirt": {
-		"thump_lo": 88.0, "thump_hi": 120.0, "thump_decay": 15.0, "thump_level": 1.0,
-		"noise_cutoff": 1900.0, "noise_level": 0.55, "noise_decay": 26.0,
+		"thud_lo": 80.0, "thud_hi": 115.0, "thud_decay": 38.0, "thud_lvl": 0.9,
+		"tap_cut": 1050.0, "tap_decay": 80.0, "tap_lvl": 0.35,
+		"scuff_cut": 1700.0, "scuff_decay": 18.0, "scuff_lvl": 0.75,
 	},
 	"gravel": {
-		"thump_lo": 100.0, "thump_hi": 140.0, "thump_decay": 20.0, "thump_level": 0.7,
-		"noise_cutoff": 3200.0, "noise_level": 0.85, "noise_decay": 38.0,
+		"thud_lo": 95.0, "thud_hi": 135.0, "thud_decay": 50.0, "thud_lvl": 0.55,
+		"tap_cut": 2400.0, "tap_decay": 110.0, "tap_lvl": 0.7,
+		"scuff_cut": 3200.0, "scuff_decay": 32.0, "scuff_lvl": 0.9,
 	},
 	"wood": {
-		"thump_lo": 120.0, "thump_hi": 140.0, "thump_decay": 22.0, "thump_level": 1.0,
-		"noise_cutoff": 900.0, "noise_level": 0.35, "noise_decay": 34.0,
+		"thud_lo": 110.0, "thud_hi": 150.0, "thud_decay": 55.0, "thud_lvl": 0.95,
+		"tap_cut": 950.0, "tap_decay": 95.0, "tap_lvl": 0.5,
+		"scuff_cut": 1200.0, "scuff_decay": 34.0, "scuff_lvl": 0.35,
 	},
 }
 
@@ -129,34 +138,50 @@ func _build_step(profile: Dictionary, seed_value: int) -> AudioStreamWAV:
 	var samples := PackedFloat32Array()
 	samples.resize(count)
 
-	# Разброс внутри варианта: частота «топа», скорости затухания, яркость шороха.
-	var thump_hz := rng.randf_range(float(profile["thump_lo"]), float(profile["thump_hi"]))
-	var thump_decay := float(profile["thump_decay"]) * rng.randf_range(0.9, 1.1)
-	var thump_level := float(profile["thump_level"])
-	var noise_decay := float(profile["noise_decay"]) * rng.randf_range(0.9, 1.15)
-	var noise_level := float(profile["noise_level"]) * rng.randf_range(0.85, 1.15)
-	var noise_alpha := 1.0 - exp(-TAU * float(profile["noise_cutoff"]) / MIX_RATE)
-	# Стопа касается земли чуть позже «топа» — шорох слегка запаздывает.
-	var noise_delay := rng.randf_range(0.004, 0.012)
+	# Разброс внутри варианта: срезы фильтров, скорости затухания, уровни слоёв.
+	var thud_hz := rng.randf_range(float(profile["thud_lo"]), float(profile["thud_hi"]))
+	var thud_alpha := 1.0 - exp(-TAU * thud_hz / MIX_RATE)
+	var thud_decay := float(profile["thud_decay"]) * rng.randf_range(0.9, 1.1)
+	var thud_lvl := float(profile["thud_lvl"]) * rng.randf_range(0.85, 1.15)
+	var tap_cut := float(profile["tap_cut"]) * rng.randf_range(0.85, 1.15)
+	var tap_alpha := 1.0 - exp(-TAU * tap_cut / MIX_RATE)
+	var tap_decay := float(profile["tap_decay"]) * rng.randf_range(0.9, 1.15)
+	var tap_lvl := float(profile["tap_lvl"]) * rng.randf_range(0.8, 1.2)
+	# Носок касается чуть позже пятки — второй, более звонкий слой запаздывает.
+	var tap_delay := rng.randf_range(0.012, 0.028)
+	var scuff_cut := float(profile["scuff_cut"]) * rng.randf_range(0.85, 1.15)
+	var scuff_alpha := 1.0 - exp(-TAU * scuff_cut / MIX_RATE)
+	var scuff_decay := float(profile["scuff_decay"]) * rng.randf_range(0.9, 1.15)
+	var scuff_lvl := float(profile["scuff_lvl"]) * rng.randf_range(0.85, 1.15)
 
-	var noise_lp := 0.0
-	var phase := 0.0
+	var thud_lp1 := 0.0
+	var thud_lp2 := 0.0
+	var tap_lp := 0.0
+	var scuff_lp := 0.0
 	var peak := 0.0001
 	for index in range(count):
 		var t := float(index) / MIX_RATE
 
-		# «Топ»: частота скользит вниз за первые ~15 мс — это «плюх», а не нота.
-		var freq := thump_hz * (1.0 + 0.4 * exp(-t * 70.0))
-		phase += TAU * freq / MIX_RATE
-		var thump := sin(phase) * exp(-t * thump_decay) * _attack(t, 0.004)
-		var value := thump * thump_level
+		# «Топ» тела: шум через два каскада ФНЧ (~80–150 Гц), мягкая атака.
+		var n_thud := rng.randf_range(-1.0, 1.0)
+		thud_lp1 += (n_thud - thud_lp1) * thud_alpha
+		thud_lp2 += (thud_lp1 - thud_lp2) * thud_alpha
+		var thud := thud_lp2 * exp(-t * thud_decay) * _attack(t, 0.006) * 3.0
 
-		# Шорох земли: шум через ФНЧ (трава глуше, гравий ярче), мягкая атака.
-		noise_lp += (rng.randf_range(-1.0, 1.0) - noise_lp) * noise_alpha
-		var local := maxf(t - noise_delay, 0.0)
-		var scuff := noise_lp * exp(-local * noise_decay) * _attack(t - noise_delay, 0.008)
-		value += scuff * noise_level
+		# Касание подошвы/носка: яркий короткий шум (ФВЧ = шум минус его НЧ-часть).
+		var tap := 0.0
+		var tap_t := t - tap_delay
+		if tap_t > 0.0:
+			var n_tap := rng.randf_range(-1.0, 1.0)
+			tap_lp += (n_tap - tap_lp) * tap_alpha
+			tap = (n_tap - tap_lp) * exp(-tap_t * tap_decay) * _attack(tap_t, 0.004) * 0.55
 
+		# Шорох покрытия: глухой шум с долгим хвостом.
+		var n_scuff := rng.randf_range(-1.0, 1.0)
+		scuff_lp += (n_scuff - scuff_lp) * scuff_alpha
+		var scuff := scuff_lp * exp(-t * scuff_decay) * _attack(t, 0.02)
+
+		var value := thud * thud_lvl + tap * tap_lvl + scuff * scuff_lvl
 		samples[index] = value
 		peak = maxf(peak, absf(value))
 

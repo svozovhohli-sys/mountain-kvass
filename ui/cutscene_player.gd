@@ -40,6 +40,10 @@ var _camera: Camera3D
 var _previous_camera: Camera3D
 var _player: Node
 var _player_was_locked := false
+## HUD (часы, деньги, цель, прицел, миникарта, perf-блок) прячется на время
+## кат-сцены, чтобы интерфейс не висел поверх полос и кадра.
+var _hud: CanvasLayer = null
+var _hud_was_visible := true
 var _on_done := Callable()
 var _bar_ratio := 0.0
 var _bar_tween: Tween
@@ -86,6 +90,7 @@ func play_sequence(camera: Camera3D, shots: Array[Dictionary], on_done: Callable
 	_camera = camera
 	_previous_camera = camera.get_viewport().get_camera_3d()
 	_lock_player(true)
+	_set_hud_hidden(true)
 	_playing = true
 	_elapsed = 0.0
 	_shot_time = 0.0
@@ -219,9 +224,31 @@ func _finish() -> void:
 
 
 func _complete() -> void:
+	# Сначала возвращаем HUD (внутри него живут экраны финала/эпилога, которые
+	# on_done может показать), потом зовём on_done и удаляем плеер.
+	_set_hud_hidden(false)
 	if _on_done.is_valid():
 		_on_done.call()
 	queue_free()
+
+
+## Спрятать/вернуть HUD на время кат-сцены (группа "hud" — CanvasLayer HUD).
+func _set_hud_hidden(hidden: bool) -> void:
+	if hidden:
+		var hud := get_tree().get_first_node_in_group("hud") as CanvasLayer
+		if hud != null:
+			_hud = hud
+			_hud_was_visible = hud.visible
+			hud.visible = false
+	elif _hud != null and is_instance_valid(_hud):
+		_hud.visible = _hud_was_visible
+		_hud = null
+
+
+func _exit_tree() -> void:
+	if _hud != null and is_instance_valid(_hud):
+		_hud.visible = _hud_was_visible
+		_hud = null
 
 
 func _normalize_shot(raw: Dictionary) -> Dictionary:

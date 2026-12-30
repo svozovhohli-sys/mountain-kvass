@@ -264,6 +264,22 @@ const FOG_NIGHT_ALBEDO_DARKEN := 0.6
 ## поднимается. Значения — множители к fog_density пресета.
 const FOG_DENSITY_FACTORS := [1.00, 1.10, 1.15, 0.90, 1.05, 1.00, 1.00]
 
+## Пасмурная погода при дожде: множитель 0..1 плавно догоняет LightRain.is_raining()
+## со скоростью RAIN_OVERCAST_SPEED в секунду. Небо и солнце уходят в серое, свет
+## тускнеет — капли больше не падают с чистого синего неба.
+const RAIN_OVERCAST_SPEED := 0.25
+const RAIN_SKY_TOP := Color(0.36, 0.40, 0.45)
+const RAIN_SKY_HORIZON := Color(0.62, 0.65, 0.69)
+const RAIN_SKY_GROUND_HORIZON := Color(0.50, 0.53, 0.56)
+## Ночью пасмурное небо гаснет вместе с обычным: иначе тучи светились бы серым.
+const RAIN_NIGHT_DARKEN := 0.18
+const RAIN_AMBIENT_ENERGY := 0.82
+const RAIN_AMBIENT_COLOR := Color(0.56, 0.60, 0.64)
+const RAIN_AMBIENT_WEIGHT := 0.7
+const RAIN_SUN_ENERGY := 0.3
+const RAIN_SUN_COLOR := Color(0.72, 0.76, 0.82)
+const RAIN_SUN_COLOR_WEIGHT := 0.8
+
 @onready var world_environment: WorldEnvironment = $WorldEnvironment
 @onready var sun: DirectionalLight3D = $Sun
 @onready var player: Player = $Player
@@ -301,6 +317,8 @@ var _frame_time_sum := 0.0
 var _last_day := 1
 ## Таймер пересчёта неба/тумана/света окон (см. SKY_UPDATE_INTERVAL).
 var _sky_timer := 0.0
+## Пасмурность от дождя, 0..1 (см. RAIN_OVERCAST_SPEED и _update_sun).
+var _rain_overcast := 0.0
 var _water_material: StandardMaterial3D
 ## Водяное колесо: ссылку отдаёт ValleyBuilder (как и материал ручья).
 var _water_wheel: Node3D
@@ -1079,6 +1097,12 @@ func _spin_water_wheel(delta: float) -> void:
 
 
 func _update_sun(time_of_day: float, delta := 0.0) -> void:
+	# Пасмурность догоняем каждый кадр, до пересчёта неба: _apply_sky читает
+	# _rain_overcast, поэтому небо и туман переходят в серое вместе с облаками.
+	var raining := _light_rain != null and is_instance_valid(_light_rain) \
+			and _light_rain.has_method("is_raining") and bool(_light_rain.call("is_raining"))
+	_rain_overcast = move_toward(_rain_overcast, 1.0 if raining else 0.0, delta * RAIN_OVERCAST_SPEED)
+
 	# Небо, туман и окна пересчитываем по таймеру, а не каждый кадр: правка
 	# ProceduralSkyMaterial вынуждает движок перепекать radiance-карту неба, и на
 	# слабой карте это лучший способ уронить FPS. Солнце и ночное небо двигаются
@@ -1116,6 +1140,11 @@ func _update_sun(time_of_day: float, delta := 0.0) -> void:
 		sun.light_color = SUN_WARM
 	else:
 		sun.light_color = SUN_WARM.lerp(SUN_NIGHT, clampf(-elevation * 3.0, 0.0, 1.0))
+
+	# Дождь: солнце тускнеет и остывает до холодно-серого, как сквозь тучи.
+	if _rain_overcast > 0.0:
+		sun.light_energy *= lerpf(1.0, RAIN_SUN_ENERGY, _rain_overcast)
+		sun.light_color = sun.light_color.lerp(RAIN_SUN_COLOR, RAIN_SUN_COLOR_WEIGHT * _rain_overcast)
 
 	# Лунный свет: солнечный диск в небе ночью гаснет сам (он за горизонтом),
 	# поэтому DirectionalLight не выключаем, а держим слабым холодным светом
@@ -1185,6 +1214,15 @@ func _apply_sky(time_of_day: float) -> void:
 
 	var top := _blend_stop(SKY_TOP_COLORS, index, next, blend)
 	var horizon := _blend_stop(SKY_HORIZON_COLORS, index, next, blend)
+	var ground_horizon := _blend_stop(SKY_GROUND_HORIZON_COLORS, index, next, blend)
+	var nightness := _night_amount(time_of_day)
+	if _rain_overcast > 0.0:
+		# Пасмурная палитра подмешивается поверх суточной: днём серое небо, а
+		# ночью она темнеет вместе с обычным, чтобы тучи не светились.
+		var darken := lerpf(1.0, RAIN_NIGHT_DARKEN, nightness)
+		top = top.lerp(RAIN_SKY_TOP * darken, _rain_overcast)
+		horizon = horizon.lerp(RAIN_SKY_HORIZON * darken, _rain_overcast)
+		ground_horizon = ground_horizon.lerp(RAIN_SKY_GROUND_HORIZON * darken, _rain_overcast)
 	var sky := env.sky
 	if sky != null:
 		var material := sky.sky_material
@@ -1192,7 +1230,7 @@ func _apply_sky(time_of_day: float) -> void:
 			var procedural := material as ProceduralSkyMaterial
 			procedural.sky_top_color = top
 			procedural.sky_horizon_color = horizon
-			procedural.ground_horizon_color = _blend_stop(SKY_GROUND_HORIZON_COLORS, index, next, blend)
+			procedural.ground_horizon_color = ground_horizon
 
 	# Туман красим в цвет горизонта: сам горизонт уже меняется плавно кадр за
 	# кадром, поэтому fog_light_color едет за ним без ступенек — дальний туман на
@@ -1202,7 +1240,6 @@ func _apply_sky(time_of_day: float) -> void:
 	# днём дымка голубоватая, а ночью и на закате остаётся тёмной и тёплой.
 	# Ночью долю подмешивания приглушаем: иначе горы светятся ярко-синим из
 	# тумана, хотя небо над ними уже почти чёрное.
-	var nightness := _night_amount(time_of_day)
 	var coolness := clampf(top.b - top.r, 0.0, 1.0)
 	var haze_blend := lerpf(FOG_HAZE_BLEND, FOG_HAZE_BLEND_NIGHT, nightness)
 	env.fog_light_color = horizon.lerp(FOG_HAZE_COLOR, haze_blend * coolness)
@@ -1228,16 +1265,21 @@ func _apply_sky(time_of_day: float) -> void:
 	var ambient_factor := lerpf(
 		float(SKY_AMBIENT_FACTORS[index]), float(SKY_AMBIENT_FACTORS[next]), blend
 	)
-	env.ambient_light_energy = _ambient_base * ambient_factor
+	# Дождь тусклее: серое небо света даёт меньше, поэтому подмешиваем множитель.
+	env.ambient_light_energy = _ambient_base * ambient_factor \
+			* lerpf(1.0, RAIN_AMBIENT_ENERGY, _rain_overcast)
 
 	# Ночью небо почти не светит: доля Sky падает до 0.35, а цвет ambient
 	# сдвигается к мягкому лунному сине-серому. Вместе с ночным множителем
 	# энергии этого хватает, чтобы сруб, земля и крыша читались силуэтом, а не
-	# проваливались в чёрную дыру.
+	# проваливались в чёрную дыру. Днём под дождём ambient холоднеет и сереет.
 	env.ambient_light_sky_contribution = lerpf(
 		_base_sky_contribution(env), AMBIENT_NIGHT_SKY_CONTRIBUTION, nightness
 	)
-	env.ambient_light_color = _base_ambient_color(env).lerp(AMBIENT_NIGHT_COLOR, nightness)
+	var ambient_color := _base_ambient_color(env).lerp(AMBIENT_NIGHT_COLOR, nightness)
+	ambient_color = ambient_color.lerp(
+		RAIN_AMBIENT_COLOR, RAIN_AMBIENT_WEIGHT * _rain_overcast * (1.0 - nightness))
+	env.ambient_light_color = ambient_color
 
 
 ## Ночной «градусник»: 0 — день, 1 — глубокая ночь. Считаем по высоте солнца,

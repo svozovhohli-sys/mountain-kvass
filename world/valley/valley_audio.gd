@@ -5,15 +5,18 @@ extends Node
 ## синтезируются в AudioStreamGenerator прямо в _process — как «шум эфира»
 ## у PorchRadio.
 ##
-## Две независимые подложки — два AudioStreamPlayer с низким volume_db:
+## Три независимые подложки — три AudioStreamPlayer с низким volume_db:
 ##   StreamPlayer — бегущая вода: белый шум через полосовой фильтр (~700 Гц)
 ##                  и более тихая вторая полоса («блеск» на камнях) с
 ##                  медленными «переливами» громкости;
 ##   AirPlayer    — ветер (два каскадных однополюсных ФНЧ плюс совсем тихая
 ##                  воздушная ВЧ-полоса) с медленными порывами, поверх него —
-##                  редкие короткие трели птиц.
+##                  редкие короткие трели птиц;
+##   RainPlayer   — дождь: «шелест» двух полос (~2.4 и ~5.2 кГц) и мягкий низкий
+##                  гул (~350 Гц). Включается плавно, только пока LightRain
+##                  сообщает is_raining(); при сухой погоде молчит.
 ##
-## Оба канала получают один и тот же сэмпл: для фонового шума стерео-ширина не
+## Все каналы получают один и тот же сэмпл: для фонового шума стерео-ширина не
 ## слышна, а стоит вдвое дороже — на HD 8670M с A8-5550M это лишнее.
 ##
 ## В headless и на Dummy-драйвере звука узел не создаёт плееров, ничего не
@@ -36,6 +39,26 @@ const FADE_SECONDS := 1.8
 ## Низкая громкость плееров: ручей тише воздуха, вместе — еле слышный фон.
 const STREAM_VOLUME_DB := -22.0
 const AIR_VOLUME_DB := -18.0
+## Дождь слышен отчётливее фона, но не перекрывает ручей и ветер.
+const RAIN_VOLUME_DB := -14.0
+
+# --- Дождь ---
+## «Шелест» капель: широкая полоса ~2.4 кГц (Q 0.7) и более тихая ~5.2 кГц.
+const RAIN_HISS_FREQ := 2400.0
+const RAIN_HISS_Q := 0.7
+const RAIN_HISS_LEVEL := 0.28
+const RAIN_BRIGHT_FREQ := 5200.0
+const RAIN_BRIGHT_Q := 0.8
+const RAIN_BRIGHT_GAIN := 0.2
+## Мягкий низкий «гул» дальней пелены дождя.
+const RAIN_RUMBLE_FREQ := 350.0
+const RAIN_RUMBLE_Q := 0.8
+const RAIN_RUMBLE_LEVEL := 0.5
+## Очень медленное «дыхание» гула: раз в ~11 секунд.
+const RAIN_MOD_HZ := 0.09
+const RAIN_MOD_DEPTH := 0.16
+## Плавное появление и уход дождя (сек): не щёлкает при смене погоды.
+const RAIN_FADE_SECONDS := 2.5
 
 # --- Ручей ---
 ## Полосовой фильтр на ~700 Гц при Q 1.1 — это «журчание воды», а не шипение
@@ -133,12 +156,16 @@ class Biquad:
 
 var _stream_player: AudioStreamPlayer
 var _air_player: AudioStreamPlayer
+var _rain_player: AudioStreamPlayer
 var _stream_playback: AudioStreamGeneratorPlayback
 var _air_playback: AudioStreamGeneratorPlayback
+var _rain_playback: AudioStreamGeneratorPlayback
 var _audio_available := false
 
 ## Общий «регулятор жизни»: 0 — тишина (старт, пауза меню), 1 — полный фон.
 var _gain := 0.0
+## Громкость дождя: 0 — сухо, 1 — льёт. Догоняет погоду плавно (RAIN_FADE_SECONDS).
+var _rain_gain := 0.0
 var _day_time := 0.30
 
 ## Ручей: два полосовых биквада и фазы их медленных модуляторов. Фазы
@@ -148,6 +175,12 @@ var _stream_body := Biquad.new()
 var _stream_bright := Biquad.new()
 var _stream_phase := 0.0
 var _stream_phase2 := 0.0
+
+## Дождь: два полосовых фильтра «шелеста», полоса гула и фаза медленного дыхания.
+var _rain_hiss := Biquad.new()
+var _rain_bright := Biquad.new()
+var _rain_rumble := Biquad.new()
+var _rain_phase := 0.0
 
 ## Ветер: состояния двух каскадных ФНЧ, ВЧ-полосы и фазы порывов.
 var _wind_lp1 := 0.0
@@ -180,11 +213,15 @@ func _ready() -> void:
 
 	_stream_body.bandpass(STREAM_FREQ, STREAM_Q, MIX_RATE)
 	_stream_bright.bandpass(STREAM_BRIGHT_FREQ, STREAM_BRIGHT_Q, MIX_RATE)
+	_rain_hiss.bandpass(RAIN_HISS_FREQ, RAIN_HISS_Q, MIX_RATE)
+	_rain_bright.bandpass(RAIN_BRIGHT_FREQ, RAIN_BRIGHT_Q, MIX_RATE)
+	_rain_rumble.bandpass(RAIN_RUMBLE_FREQ, RAIN_RUMBLE_Q, MIX_RATE)
 	_wind_alpha = _one_pole_alpha(WIND_CUTOFF)
 	_air_alpha = _one_pole_alpha(AIR_CUTOFF)
 	# Случайные начальные фазы: долина «звучит» по-разному от запуска к запуску.
 	_stream_phase = randf() * TAU
 	_stream_phase2 = randf() * TAU
+	_rain_phase = randf() * TAU
 	_wind_phase = randf() * TAU
 	_wind_phase2 = randf() * TAU
 	# Первая трель возможна уже через пару секунд: долина «просыпается» сразу.
@@ -200,16 +237,24 @@ func _process(delta: float) -> void:
 	var target := 0.0 if get_tree().paused else 1.0
 	_gain = move_toward(_gain, target, delta / FADE_SECONDS)
 	_day_time = clampf(float(WorldState.time_of_day), 0.0, 1.0)
+	# Дождь звучит только при живом фоне и только пока LightRain сообщает о дожде.
+	var rain_target := 1.0 if _gain > 0.0 and _is_raining() else 0.0
+	_rain_gain = move_toward(_rain_gain, rain_target, delta / RAIN_FADE_SECONDS)
 
 	# Полностью погашенный фон не синтезируем: в паузе это чистая тишина, и
 	# буфер всё равно остаётся полным, так что после возврата в игру щелчка нет.
 	if _gain <= 0.0:
 		_push_silence(_stream_playback)
 		_push_silence(_air_playback)
+		_push_silence(_rain_playback)
 		return
 
 	_fill_stream_buffer()
 	_fill_air_buffer()
+	if _rain_gain <= 0.0:
+		_push_silence(_rain_playback)
+	else:
+		_fill_rain_buffer()
 
 
 func _exit_tree() -> void:
@@ -218,10 +263,13 @@ func _exit_tree() -> void:
 	_audio_available = false
 	_stream_playback = null
 	_air_playback = null
+	_rain_playback = null
 	if is_instance_valid(_stream_player):
 		_stream_player.stop()
 	if is_instance_valid(_air_player):
 		_air_player.stop()
+	if is_instance_valid(_rain_player):
+		_rain_player.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -238,18 +286,23 @@ func _setup_players() -> void:
 
 	_stream_player = _make_player("StreamPlayer", STREAM_VOLUME_DB)
 	_air_player = _make_player("AirPlayer", AIR_VOLUME_DB)
+	_rain_player = _make_player("RainPlayer", RAIN_VOLUME_DB)
 	_stream_player.play()
 	_air_player.play()
+	_rain_player.play()
 
 	_stream_playback = _stream_player.get_stream_playback() as AudioStreamGeneratorPlayback
 	_air_playback = _air_player.get_stream_playback() as AudioStreamGeneratorPlayback
-	if _stream_playback == null or _air_playback == null:
+	_rain_playback = _rain_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	if _stream_playback == null or _air_playback == null or _rain_playback == null:
 		# Драйвер не дал генератор — работаем молча, без ошибок в консоль.
 		_audio_available = false
 		_stream_playback = null
 		_air_playback = null
+		_rain_playback = null
 		_stream_player.stop()
 		_air_player.stop()
+		_rain_player.stop()
 		return
 
 	_audio_available = true
@@ -362,6 +415,51 @@ func _fill_air_buffer() -> void:
 	_wind_phase = phase
 	_wind_phase2 = phase2
 	_air_playback.push_buffer(buffer)
+
+
+# ---------------------------------------------------------------------------
+# Дождь
+# ---------------------------------------------------------------------------
+
+## Идёт ли дождь: LightRain — соседний узел на том же родителе (Valley).
+func _is_raining() -> bool:
+	var parent := get_parent()
+	if parent == null:
+		return false
+	var rain := parent.get_node_or_null("LightRain")
+	return rain != null and rain.has_method("is_raining") and bool(rain.call("is_raining"))
+
+
+func _fill_rain_buffer() -> void:
+	if _rain_playback == null:
+		return
+	var frames := mini(_rain_playback.get_frames_available(), MAX_FRAMES_PER_TICK)
+	if frames <= 0:
+		return
+
+	var buffer := PackedVector2Array()
+	buffer.resize(frames)
+	var step := 1.0 / MIX_RATE
+	var phase := _rain_phase
+	# Дождь гаснет и вместе с общим фоном (пауза), и своим _rain_gain.
+	var gain := _rain_gain * _gain
+
+	for index in range(frames):
+		var noise := randf_range(-1.0, 1.0)
+		var hiss := _rain_hiss.process(noise) * RAIN_HISS_LEVEL \
+				+ _rain_bright.process(noise) * RAIN_BRIGHT_GAIN
+		var rumble := _rain_rumble.process(noise) * RAIN_RUMBLE_LEVEL
+
+		phase += TAU * RAIN_MOD_HZ * step
+		if phase >= TAU:
+			phase -= TAU
+		var swell := 1.0 + sin(phase) * RAIN_MOD_DEPTH
+
+		var value := (hiss + rumble * swell) * gain
+		buffer[index] = Vector2(value, value)
+
+	_rain_phase = phase
+	_rain_playback.push_buffer(buffer)
 
 
 ## Птицы: редкие короткие трели только в утреннем и вечернем окне. Функция

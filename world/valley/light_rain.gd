@@ -40,9 +40,28 @@ const AUTO_WATER_INTERVAL := 2.0
 const FIRST_RAIN_DAY := 2
 const RAIN_DAY_STEP := 4
 
+## Крыши над головой: под ними капли не рисуем (иначе дождь идёт сквозь крышу).
+## Прямоугольники в мировых XZ [x0, z0, x1, z1]: дом героя с верандой, сарай,
+## дом и навес Степана, изба хутора, павильоны лавки и магазина в городе.
+const COVER_RECTS: Array = [
+	[-4.3, -3.6, 4.3, 6.6],
+	[8.0, -14.5, 14.0, -9.5],
+	[20.5, 9.0, 27.5, 15.0],
+	[12.2, 15.8, 24.8, 21.2],
+	[49.1, 34.15, 53.9, 37.85],
+	[143.8, 65.0, 148.2, 68.0],
+	[289.8, 65.0, 294.2, 68.0],
+]
+const COVER_CHECK_INTERVAL := 0.2
+## Луч вверх на случай других настилов/козырьков с коллайдером.
+const COVER_RAY_LENGTH := 12.0
+
 var _particles: CPUParticles3D
 var _player: Node3D
 var _rain_active := false
+## Игрок под крышей (в доме/сарае/навесе/под павильоном): капли не показываем.
+var _covered := false
+var _cover_timer := 0.0
 ## Принудительная погода (тесты/отладка): пока флаг взведён, календарь не читаем.
 var _force_active := false
 var _force_rain := false
@@ -65,6 +84,10 @@ func _process(delta: float) -> void:
 	if not _rain_active:
 		return
 	_follow_player(delta)
+	_cover_timer -= delta
+	if _cover_timer <= 0.0:
+		_cover_timer = COVER_CHECK_INTERVAL
+		_update_cover()
 	# Автополив — только под дождём: сухие дни не должны поливать грядки сами.
 	_water_timer += delta
 	if _water_timer >= AUTO_WATER_INTERVAL:
@@ -111,19 +134,52 @@ func _refresh_weather() -> void:
 	var was_active := _rain_active
 	_rain_active = _force_rain if _force_active else _natural_rain()
 
-	if _particles != null:
-		_particles.emitting = _rain_active
-		_particles.visible = _rain_active
-
 	if _rain_active and not was_active:
 		# Включаемся: сразу ставим эмиттер над игроком и прогреваем симуляцию,
 		# иначе первые 0.9 с дождь «набирается» из пустоты.
 		_water_timer = 0.0
 		_snap_to_player()
+		_cover_timer = 0.0
+		_update_cover()
 		if _particles != null:
 			_particles.restart()
 	elif not _rain_active:
 		_water_timer = 0.0
+	_apply_particles_visible()
+
+
+## Под крышей капли не рисуем (эмиттер висит над игроком и сыпал бы сквозь
+## крышу). Проверка — по прямоугольникам крыш и лучом вверх (коллайдеры-настилы).
+func _update_cover() -> void:
+	var player := _get_player()
+	if player == null:
+		return
+	var p := player.global_position
+	var covered := false
+	for raw in COVER_RECTS:
+		if p.x >= float(raw[0]) and p.x <= float(raw[2]) \
+				and p.z >= float(raw[1]) and p.z <= float(raw[3]):
+			covered = true
+			break
+	if not covered and is_inside_tree():
+		var space := get_world_3d().direct_space_state
+		if space != null:
+			var query := PhysicsRayQueryParameters3D.create(
+				p + Vector3(0.0, 1.2, 0.0), p + Vector3(0.0, COVER_RAY_LENGTH, 0.0), 1)
+			if player is CollisionObject3D:
+				query.exclude = [(player as CollisionObject3D).get_rid()]
+			covered = not space.intersect_ray(query).is_empty()
+	if covered != _covered or _particles == null:
+		_covered = covered
+		_apply_particles_visible()
+
+
+func _apply_particles_visible() -> void:
+	if _particles == null:
+		return
+	var show := _rain_active and not _covered
+	_particles.emitting = show
+	_particles.visible = show
 
 
 func _on_day_changed(_day: int, _time_of_day: float) -> void:

@@ -56,6 +56,34 @@ const CLOUD_SEED := 90210
 ## эмиссия гасится пропорционально ночи — до почти нуля в глухую ночь.
 const CLOUD_DAY_EMISSION := 0.08
 const CLOUD_NIGHT_EMISSION := 0.01
+## Базовые цвета обычного облака: днём — тёплый белый, при дожде темнеют до серого.
+const CLOUD_DAY_COLOR := Color(0.99, 0.97, 0.93)
+const CLOUD_EMISSION_COLOR := Color(0.98, 0.96, 0.92)
+const CLOUD_RAIN_COLOR := Color(0.50, 0.53, 0.57)
+## Эмиссия облаков под дождём: почти не светятся, чтобы небо не «сияло» белым.
+const CLOUD_RAIN_EMISSION := 0.02
+
+# --- Грозовые тучи ---
+## Тяжёлые тёмно-серые тучи: видны только в дождь (отдельный MultiMesh — один
+## draw call, при сухой погоде скрыт и не рисуется). Накрывают всю игровую зону:
+## долину, город и лесопилку, поэтому x уходит далеко на восток и запад.
+const STORM_CLOUD_COUNT := 24
+const STORM_MIN_X := -150.0
+const STORM_MAX_X := 350.0
+const STORM_MIN_Z := -100.0
+const STORM_MAX_Z := 110.0
+const STORM_MIN_HEIGHT := 38.0
+const STORM_MAX_HEIGHT := 56.0
+## Во сколько раз туча крупнее обычного облака.
+const STORM_MIN_GROW := 1.6
+const STORM_MAX_GROW := 2.6
+const STORM_SEED := 90211
+const STORM_COLOR := Color(0.30, 0.33, 0.38)
+const STORM_EMISSION := 0.02
+## Порог видимости туч: при затухании дождя прячутся, когда почти растворились.
+const STORM_VISIBLE_THRESHOLD := 0.02
+## Скорость плавного перехода облаков в дождевой вид и обратно (1/с).
+const RAIN_FADE_SPEED := 0.6
 
 # --- Птицы ---
 const BIRD_COUNT := 5
@@ -121,6 +149,8 @@ const SMOKE_NIGHT_EPSILON := 0.005
 
 var _clouds: MultiMeshInstance3D
 var _cloud_material: StandardMaterial3D
+var _storm_clouds: MultiMeshInstance3D
+var _storm_material: StandardMaterial3D
 var _birds: MultiMeshInstance3D
 var _stream_fireflies: CPUParticles3D
 var _garden_fireflies: CPUParticles3D
@@ -135,6 +165,16 @@ var _cloud_z: PackedFloat32Array = PackedFloat32Array()
 var _cloud_speed: PackedFloat32Array = PackedFloat32Array()
 var _cloud_yaw: PackedFloat32Array = PackedFloat32Array()
 var _cloud_scale: PackedVector3Array = PackedVector3Array()
+
+var _storm_x: PackedFloat32Array = PackedFloat32Array()
+var _storm_y: PackedFloat32Array = PackedFloat32Array()
+var _storm_z: PackedFloat32Array = PackedFloat32Array()
+var _storm_speed: PackedFloat32Array = PackedFloat32Array()
+var _storm_yaw: PackedFloat32Array = PackedFloat32Array()
+var _storm_scale: PackedVector3Array = PackedVector3Array()
+
+## 0..1 — насколько облака «дождливые»; плавно догоняет состояние LightRain.
+var _rain_amount := 0.0
 
 var _bird_angle: PackedFloat32Array = PackedFloat32Array()
 var _bird_radius: PackedFloat32Array = PackedFloat32Array()
@@ -178,7 +218,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_rain_amount = move_toward(
+		_rain_amount, 1.0 if _is_raining() else 0.0, delta * RAIN_FADE_SPEED)
 	_update_clouds(delta)
+	_update_storm_clouds(delta)
 	_update_birds(delta)
 
 	_lamp_energy = _ease_toward(_lamp_energy, _lamp_target, LAMP_RESPONSE, delta)
@@ -269,6 +312,92 @@ func _build_clouds() -> void:
 		))
 		_write_cloud_transform(index)
 
+	_build_storm_clouds()
+
+
+## Грозовые тучи: тот же меш облака, свой тёмный материал и свой MultiMesh.
+## По умолчанию скрыты — в ясную погоду не дают ни draw call'а, ни трафика.
+func _build_storm_clouds() -> void:
+	_storm_material = _make_storm_material()
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = _cloud_mesh(_storm_material)
+	multimesh.instance_count = STORM_CLOUD_COUNT
+	multimesh.custom_aabb = AABB(
+		Vector3(STORM_MIN_X - 24.0, STORM_MIN_HEIGHT - 20.0, STORM_MIN_Z - 24.0),
+		Vector3(
+			(STORM_MAX_X - STORM_MIN_X) + 48.0,
+			(STORM_MAX_HEIGHT - STORM_MIN_HEIGHT) + 40.0,
+			(STORM_MAX_Z - STORM_MIN_Z) + 48.0,
+		)
+	)
+
+	_storm_clouds = MultiMeshInstance3D.new()
+	_storm_clouds.name = "StormClouds"
+	_storm_clouds.multimesh = multimesh
+	_storm_clouds.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_storm_clouds.visible = false
+	add_child(_storm_clouds)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = STORM_SEED
+	for index in STORM_CLOUD_COUNT:
+		_storm_x.append(rng.randf_range(STORM_MIN_X, STORM_MAX_X))
+		_storm_y.append(rng.randf_range(STORM_MIN_HEIGHT, STORM_MAX_HEIGHT))
+		_storm_z.append(rng.randf_range(STORM_MIN_Z, STORM_MAX_Z))
+		_storm_speed.append(rng.randf_range(CLOUD_MIN_SPEED, CLOUD_MAX_SPEED))
+		_storm_yaw.append(rng.randf() * TAU)
+		var grow := rng.randf_range(STORM_MIN_GROW, STORM_MAX_GROW)
+		_storm_scale.append(Vector3(
+			rng.randf_range(0.80, 1.35),
+			rng.randf_range(0.75, 1.10),
+			rng.randf_range(0.85, 1.30),
+		) * grow)
+		_write_storm_transform(index)
+
+
+func _make_storm_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = STORM_COLOR
+	material.roughness = 1.0
+	material.metallic = 0.0
+	material.cull_mode = BaseMaterial3D.CULL_BACK
+	# Слабая эмиссия — только чтобы тучи не провалились в чёрный силуэт на Forward+.
+	material.emission_enabled = true
+	material.emission = STORM_COLOR
+	material.emission_energy_multiplier = STORM_EMISSION
+	material.disable_receive_shadows = true
+	return material
+
+
+func _write_storm_transform(index: int) -> void:
+	var basis := Basis(Vector3.UP, _storm_yaw[index]) * Basis.from_scale(_storm_scale[index])
+	var origin := Vector3(_storm_x[index], _storm_y[index], _storm_z[index])
+	_storm_clouds.multimesh.set_instance_transform(index, Transform3D(basis, origin))
+
+
+## Тучи дрейфуют по X, как обычные облака, но только пока видимы: в ясный день
+## незачем каждый кадр переписывать 24 матрицы.
+func _update_storm_clouds(delta: float) -> void:
+	if _storm_clouds == null or not _storm_clouds.visible:
+		return
+	for index in STORM_CLOUD_COUNT:
+		_storm_x[index] = wrapf(
+			_storm_x[index] + _storm_speed[index] * delta,
+			STORM_MIN_X,
+			STORM_MAX_X,
+		)
+		_write_storm_transform(index)
+
+
+## Идёт ли дождь: спрашиваем у LightRain (он живёт рядом, на том же родителе).
+func _is_raining() -> bool:
+	var parent := get_parent()
+	if parent == null:
+		return false
+	var rain := parent.get_node_or_null("LightRain")
+	return rain != null and rain.has_method("is_raining") and bool(rain.call("is_raining"))
+
 
 ## Одно облако = 4 сплющенных низкополигональных сферы, слитых в один меш.
 ## Все 7 облаков инстансят его через MultiMesh, поэтому материал и геометрия
@@ -301,7 +430,7 @@ func _cloud_mesh(material: Material) -> ArrayMesh:
 
 func _make_cloud_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.99, 0.97, 0.93)
+	material.albedo_color = CLOUD_DAY_COLOR
 	material.roughness = 1.0
 	material.metallic = 0.0
 	material.cull_mode = BaseMaterial3D.CULL_BACK
@@ -309,7 +438,7 @@ func _make_cloud_material() -> StandardMaterial3D:
 	# эмиссии ведёт _apply_visual_state: ночью она падает до CLOUD_NIGHT_EMISSION,
 	# иначе облака на Forward+/Ultra светятся как лампы на тёмном небе.
 	material.emission_enabled = true
-	material.emission = Color(0.98, 0.96, 0.92)
+	material.emission = CLOUD_EMISSION_COLOR
 	material.emission_energy_multiplier = CLOUD_DAY_EMISSION
 	material.disable_receive_shadows = true
 	return material
@@ -618,8 +747,16 @@ func _apply_smoke_night() -> void:
 
 func _apply_visual_state() -> void:
 	if _cloud_material != null:
-		_cloud_material.emission_energy_multiplier = lerpf(
+		var cloud_emission := lerpf(
 			CLOUD_DAY_EMISSION, CLOUD_NIGHT_EMISSION, _night_factor(_day_time))
+		# Дождь: белые облака темнеют до серых и перестают светиться. В ясную
+		# погоду (_rain_amount = 0) остаются ровно прежними день и ночь.
+		_cloud_material.albedo_color = CLOUD_DAY_COLOR.lerp(CLOUD_RAIN_COLOR, _rain_amount)
+		_cloud_material.emission = CLOUD_EMISSION_COLOR.lerp(CLOUD_RAIN_COLOR, _rain_amount)
+		_cloud_material.emission_energy_multiplier = lerpf(
+			cloud_emission, minf(cloud_emission, CLOUD_RAIN_EMISSION), _rain_amount)
+	if _storm_clouds != null:
+		_storm_clouds.visible = _rain_amount > STORM_VISIBLE_THRESHOLD
 	if _porch_light != null:
 		var porch := _porch_energy * PORCH_NIGHT_ENERGY
 		_porch_light.light_energy = porch

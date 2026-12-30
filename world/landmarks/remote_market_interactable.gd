@@ -26,6 +26,26 @@ func _ready() -> void:
 	add_to_group(MARKET_GROUP)
 	_build_visual()
 	_build_collision()
+	if EventBus.has_signal("state_changed"):
+		EventBus.state_changed.connect(_on_state_changed)
+	if EventBus.has_signal("game_loaded"):
+		EventBus.game_loaded.connect(_refresh_visibility)
+	_refresh_visibility()
+
+
+## Пока перевал закрыт (до Акта III/IV), на поляне ничего нет: ни вывески, ни
+## коллизии, ни метки на миникарте. Рынок появляется вместе с открытием
+## удалённой торговли (Story.is_remote_market_open).
+func _refresh_visibility() -> void:
+	var open := Story.is_remote_market_open()
+	visible = open
+	for child in get_children():
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).set_deferred("disabled", not open)
+
+
+func _on_state_changed(_topic: String) -> void:
+	_refresh_visibility()
 
 
 func _build_visual() -> void:

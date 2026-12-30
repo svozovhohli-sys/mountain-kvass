@@ -2601,6 +2601,89 @@ func _build_stream() -> void:
 	# Опоры колеса строятся здесь, до _commit_batches: их коробки уходят в общий
 	# батч «wood_dark», то есть новых draw calls не добавляют.
 	_water_wheel_supports()
+	# Исток ручья на западном склоне: родник в камнях и каскад к руслу.
+	_build_stream_source()
+
+
+## Исток ручья: родник в каменной горке на западном склоне (x ≈ −69, z = −20)
+## и двухступенчатый каскад, сбегающий по камням и рельефу к началу русла
+## (x = −46). Вода «течёт» тем же материалом «water» (valley.gd двигает его
+## uv1_offset.x → струя визуально бежит на восток, к мостику), камни и пена
+## уходят в общие батчи stone/stone_dark/trim — новых draw calls нет.
+func _build_stream_source() -> void:
+	var sx := -68.8
+	var sz := STREAM_Z
+	# Каменная горка-основание: крупные валуны ступенями, вершина — плоский
+	# купол под чашей родника (верх ~3.05 м).
+	_ball_block("stone", Vector3(sx - 2.4, 0.9, sz - 0.6), Vector3(3.8, 2.2, 3.4), 20.0)
+	_ball_block("stone_dark", Vector3(sx - 0.6, 0.8, sz - 2.4), Vector3(3.6, 1.9, 2.8), -15.0)
+	_ball_block("stone", Vector3(sx - 0.2, 0.85, sz + 2.4), Vector3(3.4, 2.0, 2.6), 35.0)
+	_ball_block("stone_dark", Vector3(sx + 2.2, 0.95, sz - 1.5), Vector3(3.2, 2.1, 2.6), 10.0)
+	_ball_block("stone", Vector3(sx + 2.3, 0.9, sz + 1.4), Vector3(3.0, 2.0, 2.4), -30.0)
+	_ball_block("stone", Vector3(sx - 0.1, 1.9, sz), Vector3(4.6, 2.5, 4.0), 12.0)
+	# Чаша родника: гладь воды и обрамляющие камни по краю.
+	var pool := Vector3(sx + 0.1, 3.0, sz)
+	_block("water", pool, Vector3(1.5, 0.03, 1.3))
+	_ball_block("stone_dark", pool + Vector3(-0.8, 0.05, -0.75), Vector3(0.75, 0.55, 0.65), 15.0)
+	_ball_block("stone_dark", pool + Vector3(-0.8, 0.05, 0.75), Vector3(0.7, 0.5, 0.6), -25.0)
+	_ball_block("stone", pool + Vector3(-1.0, 0.03, 0.0), Vector3(0.55, 0.45, 0.6), 40.0)
+	_ball_block("stone", pool + Vector3(-0.2, 0.04, -0.85), Vector3(0.6, 0.45, 0.5), 0.0)
+	_ball_block("stone_dark", pool + Vector3(0.5, 0.04, 0.85), Vector3(0.7, 0.5, 0.55), 30.0)
+	# Ступень-уступ под первым сливом и полка второго слива.
+	_ball_block("stone", Vector3(-66.2, 1.45, sz), Vector3(2.6, 1.3, 2.8), 8.0)
+	_block("water", Vector3(-66.05, 2.06, sz), Vector3(1.45, 0.03, 1.2))
+	# Слив 1: из чаши через край на уступ.
+	_stream_slab(-67.9, 2.93, -66.65, 2.10, 0.85)
+	# Слив 2: с уступа на нижнюю струю у подножия.
+	_stream_slab(-65.35, 2.00, -63.9, 1.42, 1.0)
+	# Пена на уступах — светлые полосы в местах удара воды.
+	_block("trim", Vector3(-66.45, 2.11, sz), Vector3(1.3, 0.02, 1.05))
+	_block("trim", Vector3(-63.75, 1.44, sz), Vector3(1.15, 0.02, 1.0))
+	# Нижний каскад по рельефу: от подножия (−63.5) до слияния с руслом (−45.6).
+	var xs: Array[float] = [-63.5, -61.8, -60.1, -58.4, -56.7, -55.0, -53.3,
+		-51.6, -49.9, -48.2, -46.6]
+	var ys: Array[float] = []
+	for x in xs:
+		ys.append(float(terrain_height(x, sz)) + 0.05)
+	# Последний отрезок вливается в плоское полотно русла (верх на −0.12).
+	xs.append(-45.6)
+	ys.append(STREAM_WATER_LEVEL + 0.015)
+	for i in range(xs.size() - 1):
+		var t := float(i) / float(xs.size() - 2)
+		var width := lerpf(1.15, 2.5, clampf(t, 0.0, 1.0))
+		_stream_slab(xs[i], ys[i], xs[i + 1], ys[i + 1], width, 0.34)
+	# Камни по берегам каскада: русло читается каменной ложбиной, а не лентой на траве.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7713
+	for i in 15:
+		var x := -63.0 + float(i) * 1.15 + rng.randf_range(-0.3, 0.3)
+		for side in [-1.0, 1.0]:
+			var size := rng.randf_range(0.32, 0.72)
+			var rz: float = sz + side * (1.35 + rng.randf_range(0.0, 0.55) + size * 0.25)
+			var ry: float = float(terrain_height(x, rz)) + size * 0.22
+			_ball_block("stone" if i % 3 != 0 else "stone_dark",
+				Vector3(x, ry, rz), Vector3(size * 1.25, size * 0.7, size), rng.randf_range(0.0, 90.0))
+	# Верхние боковые валуны у горки-истока.
+	for raw in [[-72.4, sz - 1.8, 1.9], [-72.0, sz + 1.9, 1.7], [-68.6, sz - 3.2, 1.6],
+			[-68.4, sz + 3.1, 1.5], [-64.9, sz - 2.2, 1.25], [-65.0, sz + 2.3, 1.2]]:
+		var bx := float(raw[0])
+		var bz := float(raw[1])
+		var bs := float(raw[2])
+		_ball_block("stone_dark" if int(absf(bx) * 10.0) % 2 == 0 else "stone",
+			Vector3(bx, float(terrain_height(bx, bz)) + bs * 0.28, bz),
+			Vector3(bs * 1.45, bs * 0.95, bs * 1.2), float(int(bx * 7.0) % 60))
+
+
+## Наклонная плита воды от (x0, y0) к (x1, y1) вдоль русла (z = STREAM_Z):
+## длина с запасом на перекрытие стыков, наклон — roll вокруг Z.
+func _stream_slab(x0: float, y0: float, x1: float, y1: float, width: float,
+		overlap: float = 0.28) -> void:
+	var dx := x1 - x0
+	var dy := y1 - y0
+	var length := sqrt(dx * dx + dy * dy) + overlap
+	var angle := rad_to_deg(atan2(dy, dx))
+	_block("water", Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, STREAM_Z),
+		Vector3(length, 0.035, width), 0.0, 0.0, angle)
 
 
 ## Опоры водяного колеса: две П-образные «козлы» по обе стороны от колеса вдоль
@@ -3440,6 +3523,15 @@ func _build_mountains() -> void:
 			"half_angle": 0.11,
 			"push": 8.0,
 		})
+	# Юго-западный угол Пскова (x 120..132, z 22..52) наезжал на подножие
+	# хребта: крайний южный дом стоял наполовину в горе. Локально уводим весь
+	# столбец ската на 8 м к центру долины — хребет отступает от города.
+	portal_recesses.append({
+		"angle": 1.32,
+		"half_angle": 0.20,
+		"push": -8.0,
+		"all_rows": true,
+	})
 	var instance := MeshInstance3D.new()
 	instance.name = "MountainRing"
 	instance.mesh = KvassModels.make_mountain_ring_mesh(MOUNTAIN_RING_RADIUS, portal_recesses)
@@ -3683,7 +3775,7 @@ func _tree_blocked(position: Vector3) -> bool:
 	for entry in TREE_CLEAR_CIRCLES:
 		if flat.distance_to(entry[0]) < float(entry[1]):
 			return true
-	if absf(position.z - STREAM_Z) < 4.5 and absf(position.x) < 47.0:
+	if absf(position.z - STREAM_Z) < 4.5 and position.x < 47.0 and position.x > -75.0:
 		return true
 	if absf(position.z - ROAD_Z) < 5.5:
 		return true
@@ -4172,6 +4264,9 @@ func _vegetation_blocked(point: Vector2) -> bool:
 		return true
 	if absf(point.y - STREAM_Z) < 3.6 and absf(point.x) < 47.0:
 		return true
+	# Исток ручья на западном склоне: русло каскада держим чистым от травы.
+	if absf(point.y - STREAM_Z) < 2.0 and point.x <= -45.0 and point.x > -75.0:
+		return true
 	# Ниже поверхности воды траву не сажаем (страховка на случай, если зона
 	# отбраковки и профиль ложбины когда-нибудь разойдутся).
 	if absf(point.y - STREAM_Z) < 4.8 \
@@ -4193,7 +4288,7 @@ func _bush_blocked(point: Vector2) -> bool:
 func _rock_blocked(point: Vector2) -> bool:
 	if _in_building(point):
 		return true
-	if absf(point.y - STREAM_Z) < 1.2 and absf(point.x) < 47.0:
+	if absf(point.y - STREAM_Z) < 1.2 and point.x < 47.0 and point.x > -75.0:
 		return true
 	if absf(point.y - ROAD_Z) < 2.9 and absf(point.x) < 86.0:
 		return true

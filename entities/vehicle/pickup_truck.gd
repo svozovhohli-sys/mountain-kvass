@@ -660,6 +660,11 @@ func _ground_height(x: float, z: float) -> float:
 	# (y = 0), рельеф долины туда не продолжается.
 	if x < -118.0:
 		return 0.0
+	# Город (x >= 120): ровная плита CityGround (верх на y = 0). terrain_height
+	# долины за сеткой 240×240 продолжает считать холмы, и без этой ветки машина
+	# у въезда в город взбиралась на невидимый склон (тангаж до 25°, +1–3 м).
+	if x >= 120.0:
+		return 0.0
 	if _builder == null or not is_instance_valid(_builder):
 		_builder = _find_builder()
 	if _builder == null:

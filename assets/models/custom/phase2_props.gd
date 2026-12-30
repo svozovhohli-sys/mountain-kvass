@@ -423,6 +423,66 @@ static func build_citizen(coat: Color, hat: Color, apron: Color = Color(0, 0, 0)
 	return _finish(st, "Citizen")
 
 
+## Ходячий горожанин: тело как у build_citizen, но ноги — отдельными узлами
+## LegL/LegR с осью вращения в бедре (y = 0.82), чтобы CityWalker качал их в
+## шаге. Ноги в локальных координатах оси: штанина-эллипсоид и ботинок.
+static func build_citizen_walker(coat: Color, hat: Color, apron: Color = Color(0, 0, 0)) -> Node3D:
+	var trousers := Color(0.22, 0.23, 0.28)
+	var boots := Color(0.20, 0.14, 0.10)
+	var shirt := Color(0.78, 0.73, 0.62)
+	var hair := Color(0.30, 0.21, 0.14)
+	var st := _begin()
+	# Таз под полой пальто: закрывает просвет, когда ноги расходятся в шаге.
+	_ellipsoid_smooth(st, Vector3(0.0, 0.60, 0.0), Vector3(0.19, 0.16, 0.15), 14, 8, trousers)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.220, 0.50), Vector2(0.238, 0.70), Vector2(0.226, 0.92),
+		Vector2(0.236, 1.12), Vector2(0.232, 1.32), Vector2(0.200, 1.42),
+		Vector2(0.140, 1.48), Vector2(0.088, 1.50),
+	], 22, coat, 0.86, false, true)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.24, 0.192), Vector3(0.085, 0.20, 0.035), 14, 8, shirt)
+	if apron != Color(0, 0, 0):
+		_ellipsoid_smooth(st, Vector3(0.0, 0.92, 0.205), Vector3(0.18, 0.36, 0.025), 16, 8, apron)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.525, 0.01), Vector3(0.055, 0.07, 0.055), 14, 8, SKIN.darkened(0.05))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.645, 0.01), Vector3(0.114, 0.132, 0.114), 20, 12, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.66, -0.03), Vector3(0.118, 0.09, 0.112), 18, 8, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.635, 0.110), Vector3(0.021, 0.031, 0.026), 10, 6, SKIN.darkened(0.06))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.045, 1.662, 0.104), Vector3(0.014, 0.011, 0.009), 10, 6, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.046, 1.692, 0.101), Vector3(0.023, 0.006, 0.008), 10, 6,
+			hair.darkened(0.15), Basis(Vector3.FORWARD, side * 0.16))
+	# Шапка-колпак с опушкой.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.128, 1.70), Vector2(0.126, 1.745), Vector2(0.112, 1.80),
+		Vector2(0.075, 1.84), Vector2(0.0, 1.855),
+	], 20, hat, 1.0, false, true)
+	_torus_smooth(st, Vector3(0.0, 1.71, 0.0), 0.126, 0.126, 0.024, 20, 6, shirt.darkened(0.15))
+	for side: float in [-1.0, 1.0]:
+		_tube_smooth(st, [Vector3(side * 0.232, 1.36, 0.0), Vector3(side * 0.275, 1.13, 0.03),
+			Vector3(side * 0.288, 0.94, 0.08)], [0.070, 0.064, 0.052], 12, coat)
+		_ellipsoid_smooth(st, Vector3(side * 0.29, 0.87, 0.09), Vector3(0.044, 0.056, 0.044), 12, 7, SKIN)
+	var root := Node3D.new()
+	root.name = "Citizen"
+	var body_mesh := MeshInstance3D.new()
+	body_mesh.name = "Mesh"
+	body_mesh.mesh = st.commit()
+	body_mesh.material_override = _get_material()
+	root.add_child(body_mesh)
+	for side: float in [-1.0, 1.0]:
+		var leg := Node3D.new()
+		leg.name = "LegL" if side < 0.0 else "LegR"
+		leg.position = Vector3(side * 0.105, 0.82, 0.0)
+		var lst := _begin()
+		_ellipsoid_smooth(lst, Vector3(0.0, -0.38, 0.0), Vector3(0.080, 0.40, 0.088), 12, 8, trousers)
+		_ellipsoid_smooth(lst, Vector3(0.0, -0.765, 0.06), Vector3(0.064, 0.058, 0.13), 12, 7, boots)
+		var leg_mesh := MeshInstance3D.new()
+		leg_mesh.name = "Mesh"
+		leg_mesh.mesh = lst.commit()
+		leg_mesh.material_override = _get_material()
+		leg.add_child(leg_mesh)
+		root.add_child(leg)
+	return root
+
+
 static func build_water_wheel(radius: float = 1.6) -> Node3D:
 	var st := _begin()
 	var wood := Color(0.48, 0.31, 0.17)

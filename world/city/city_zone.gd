@@ -135,6 +135,7 @@ func _ready() -> void:
 	_build_parking()
 	_build_shops()
 	_build_houses()
+	_build_fence_colliders()
 	_build_decor()
 	_build_street_props()
 	_build_fair()
@@ -976,6 +977,32 @@ func _build_houses() -> void:
 			smoke_holder.add_child(smoke)
 
 
+## Коллизии оград в разрывах домов (CityDecor.FENCES): визуал рисует CityDecor,
+## а невидимые коробки по створу — здесь, чтобы сквозь заборы и ворота нельзя
+## было пройти. Высота 1.7 м — по полотну с воротами, толщина 0.24 м.
+func _build_fence_colliders() -> void:
+	if get_node_or_null("FenceColliders") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "FenceColliders"
+	add_child(holder)
+	for raw in CityDecorScript.FENCES:
+		var x0 := float(raw[0])
+		var x1 := float(raw[1])
+		var z := float(raw[2])
+		var body := StaticBody3D.new()
+		body.name = "Fence_%d_%d" % [int(round(x0 * 10.0)), int(round(z * 10.0))]
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(x1 - x0, 1.7, 0.24)
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position = Vector3((x0 + x1) * 0.5, 0.85, z)
+		body.add_child(collider)
+		holder.add_child(body)
+
+
 ## Фонари Октябрьского проспекта и липы улицы Ленина, парка и скверов:
 ## один батч по материалам (`CityGreenery`).
 func _build_street_props() -> void:
@@ -1218,7 +1245,9 @@ func _build_walkers() -> void:
 		walker.set("waypoints", pts)
 		walker.set("speed", float(raw[2]))
 		walker.set("pause_seconds", 2.0)
-		walker.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
+		# Ходячие — с отдельными ногами-осями (LegL/LegR): CityWalker качает их
+		# при ходьбе (build_citizen лепит ноги в общий меш и не умеет шагать).
+		walker.set_body(Phase2PropsScript.build_citizen_walker(coats[index % coats.size()],
 			hats[index % hats.size()]))
 		holder.add_child(walker)
 
