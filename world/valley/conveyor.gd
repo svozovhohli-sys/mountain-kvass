@@ -248,7 +248,6 @@ func _build_visual() -> void:
 	label.outline_size = 10
 	label.outline_modulate = Color(0.10, 0.07, 0.04)
 	label.position = Vector3(LENGTH - 0.35, 1.55, 0.58)
-	label.rotation_degrees.y = 180.0
 	_visual = P._finish(st, "ConveyorBody")
 	add_child(_visual)
 	add_child(label)

@@ -103,7 +103,10 @@ func act_on_plot(plot: Node, tier: int) -> bool:
 	if String(data.get("crop", "")).is_empty():
 		if tier < 1:
 			return false
-		# plant() сам спишет 1 семечко из рук/тачки/пропов у грядки.
+		# Сеем только когда у грядки реально есть семена (иначе plant() сыпал бы
+		# «Нет семян ржи» в уведомления каждый тик). plant() спишет 1 семечко.
+		if not bool(plot.call("has_input", SEED_ITEM, 1)):
+			return false
 		var planted := bool(plot.call("plant"))
 		if planted:
 			_refresh_plot(plot)
