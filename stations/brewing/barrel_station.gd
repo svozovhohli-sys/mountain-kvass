@@ -39,9 +39,11 @@ const AMBIENT_TEMP := 18.0
 ## Сорта партии: id берём из Ids (core/ids.gd), чтобы строки не расползались.
 const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
 const SORT_OKROSHKA := Ids.FLAVOR_OKROSHKA
+const SORT_LEGEND := "legend"
 const SORT_NAMES := {
 	SORT_CLASSIC: "классический ржаной",
 	SORT_OKROSHKA: "окрошечный (без сахара, 19 ч)",
+	SORT_LEGEND: "«Легенда долины» (идеальное качество)",
 }
 
 const FERMENT_NAMES := {
@@ -72,6 +74,8 @@ func _ready() -> void:
 
 
 func get_prompt(_player: Node) -> String:
+	if is_broken():
+		return repair_prompt()
 	if is_wort_hot():
 		return "[E] Сусло горячее: %.0f °C — остудите в котле" % wort_temp()
 	if not has_input(WORT):
@@ -94,10 +98,14 @@ func interact(player: Node) -> void:
 
 ## [R] — выбрать сорт следующей партии (показываем тот, на который переключимся).
 func get_alt_prompt(_player: Node) -> String:
+	if is_broken():
+		return ""
 	return "[R] Сорт: %s" % SORT_NAMES[_next_sort()]
 
 
 func alt_interact(_player: Node) -> void:
+	if is_broken():
+		return
 	var sort := _next_sort()
 	WorldState.batch_quality["sort"] = sort
 	WorldState.apply_intent({
@@ -168,6 +176,11 @@ func ferment(quality: String) -> bool:
 		return false
 
 	var mode := quality if FERMENT_NAMES.has(quality) else "optimal"
+	# Акт III «Холодные ветра»: пока мастерская не утеплена, холод замедляет
+	# брожение — оптимум превращается в недоброд.
+	if mode == "optimal" and StoryQuestsScript.cold_season():
+		mode = "under"
+		EventBus.notification.emit("В мастерской холодно: брожение вялое. Утеплите мастерскую у сарая.")
 	var sort := current_sort()
 	# Добавку сусла запоминаем для розлива: бочка варит базовый fermented_kvass,
 	# а сорт бутылки (ягодная / травяная / классическая) выбирается на розливе.
@@ -203,6 +216,8 @@ func ferment(quality: String) -> bool:
 ## Выбранный сорт партии; неизвестное значение — классика.
 func current_sort() -> String:
 	var sort := String(WorldState.batch_quality.get("sort", SORT_CLASSIC))
+	if sort == SORT_LEGEND and not StoryQuestsScript.legend_available():
+		return SORT_CLASSIC
 	return sort if SORT_NAMES.has(sort) else SORT_CLASSIC
 
 
@@ -214,8 +229,14 @@ func is_wort_hot() -> bool:
 	return wort_temp() > PITCH_MAX_TEMP
 
 
+## Следующий сорт по кругу: классика → окрошечный → «Легенда долины» (если
+## куплен рецепт после летней ярмарки) → классика.
 func _next_sort() -> String:
-	return SORT_OKROSHKA if current_sort() == SORT_CLASSIC else SORT_CLASSIC
+	if current_sort() == SORT_CLASSIC:
+		return SORT_OKROSHKA
+	if current_sort() == SORT_OKROSHKA:
+		return SORT_LEGEND if StoryQuestsScript.legend_available() else SORT_CLASSIC
+	return SORT_CLASSIC
 
 
 ## Добавка, с которой сварили сусло: "berry" / "herbal" / "" (классика).
@@ -226,4 +247,6 @@ func batch_additive() -> String:
 
 
 func _batch_item_for(sort: String) -> String:
+	# «Легенда долины» бродит в базовом fermented_kvass: сорт помнит bottle_sort,
+	# а розлив по нему выбирает бутылку bottle_kvass_legend (идеальное качество).
 	return FERMENTED_OKROSHKA if sort == SORT_OKROSHKA else FERMENTED

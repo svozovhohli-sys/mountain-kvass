@@ -1020,6 +1020,23 @@ func _test_cycle() -> void:
 	var cart := _cart()
 	_check(cart != null and bool(cart.call("is_built")),
 		"тестовая тачка-склад собрана (фикстура цикла)")
+	# Вместимость тачки — 6 мест (Q-решение): 7-й предмет не влезает. Длинный
+	# цикл ниже исторически использует тачку как склад на 10 мест, поэтому для
+	# него поднимаем лимит экземпляра; боевой лимит 6 проверяем здесь же.
+	_check_eq(int(cart.get("MAX_ITEMS")), 6, "вместимость тачки — 6 мест")
+	for _index in range(6):
+		_check(_give_hands("rye_seeds"), "семя взято в руки (проверка вместимости)")
+		_check(_stow_hands_to_cart(), "семя убрано в тачку (проверка вместимости)")
+	_check(bool(cart.call("is_full")), "после 6 предметов тачка полна")
+	_check(_give_hands("rye_seeds"), "седьмое семя взято в руки")
+	_check(not _stow_hands_to_cart(), "7-й предмет в тачку не влезает (6/6)")
+	_carry.call("drop_carry")
+	_check(_drop_cart_all(), "кузов освобождён после проверки вместимости")
+	for node in get_nodes_in_group("phys_prop"):
+		if String(node.get("item_id")) == "rye_seeds" and not node.is_in_group("stepan_starter_prop"):
+			node.queue_free()
+	await process_frame
+	cart.set("max_items", 10)
 
 	# --- Степан: стартовый набор -------------------------------------------
 	var stepan := _node("Stations/Stepan")

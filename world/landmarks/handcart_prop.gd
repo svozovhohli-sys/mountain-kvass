@@ -32,8 +32,10 @@ const CART_GROUP := "handcart"
 ## id станка в WorldState.machines_built (data/machines/handcart.tres).
 const HANDCART_MACHINE_ID := "handcart"
 
-## Сколько предметов влезает в кузов.
-const MAX_ITEMS := 10
+## Сколько предметов влезает в кузов (Q-решение: 6 мест).
+const MAX_ITEMS := 6
+## Вместимость кузова этого экземпляра (по умолчанию MAX_ITEMS = 6).
+var max_items: int = MAX_ITEMS
 
 ## Слой земли/пропов: по нему игрок и физика видят тачку.
 const PHYS_LAYER := 1
@@ -90,9 +92,9 @@ const PUSH_FOLLOW := 9.0
 ## 1/с: скорость доворота кузова по курсу игрока.
 const PUSH_TURN := 9.0
 
-## Груз в кузове: две колонки по пять слотов (10 = MAX_ITEMS).
+## Груз в кузове: две колонки по три слота (6 = MAX_ITEMS).
 const CARGO_SLOT_XS: Array[float] = [-0.18, 0.18]
-const CARGO_SLOT_ZS: Array[float] = [-0.34, -0.17, 0.0, 0.17, 0.34]
+const CARGO_SLOT_ZS: Array[float] = [-0.24, 0.0, 0.24]
 ## Верх настила дна: на него встают коробки и бутылки.
 const CARGO_FLOOR_Y := 0.465
 ## Бутылка — цилиндр радиусом 0.5 и высотой 1, масштабируется до 10×24 см.
@@ -215,7 +217,7 @@ func cargo_total() -> int:
 
 
 func is_full() -> bool:
-	return items.size() >= MAX_ITEMS
+	return items.size() >= max_items
 
 
 ## Сводка для подсказки: «бутылка кваса ×6, земляника ×2 …» (не больше трёх видов).
@@ -246,7 +248,7 @@ func cargo_summary() -> String:
 func get_prompt(player: Node) -> String:
 	if not is_built():
 		return ""
-	var count := "%d/%d" % [items.size(), MAX_ITEMS]
+	var count := "%d/%d" % [items.size(), max_items]
 	if _is_pushing(player):
 		return "[E] Отпустить тачку"
 	if _is_carrying(player):
@@ -302,15 +304,15 @@ func _store_held_item(player: Node) -> void:
 	if carry == null or not bool(carry.call("is_carrying")):
 		return
 	if is_full():
-		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), MAX_ITEMS])
+		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), max_items])
 		return
 	var held := String(carry.get("carried_item_id"))
 	if not add_item(held):
-		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), MAX_ITEMS])
+		EventBus.notification.emit("Тачка полна (%d/%d)" % [items.size(), max_items])
 		return
 	carry.call("consume_carried")
 	EventBus.notification.emit("В тачку: %s (%d/%d)" % [
-		_item_name(held), items.size(), MAX_ITEMS,
+		_item_name(held), items.size(), max_items,
 	])
 
 

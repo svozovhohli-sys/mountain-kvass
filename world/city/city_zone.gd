@@ -1,11 +1,43 @@
 extends Node3D
 ## Город за восточным порталом дороги (x +70): плоская земля, дорога за
-## пределами сетки ландшафта долины (она кончается на x = ±120) и два
-## кирпично-каменных павильона у обочины: «Лавка города» и «Магазин товаров».
-## Геометрия павильонов — процедурная, собрана в батчи по материалам
-## (1 материал = 1 draw call) поверх коробки-основы Stall.
+## пределами сетки ландшафта долины (она кончается на x = ±120), два
+## кирпично-каменных павильона у обочины («Лавка города» и «Магазин товаров»),
+## жилые дома с жителями, фонари и ярмарка на перевале (Акт IV).
+## Геометрия процедурная, собрана в батчи по материалам (1 материал = 1 draw call).
 
 const ShopInteractableScript := preload("res://world/landmarks/shop_interactable.gd")
+const FairInteractableScript := preload("res://world/landmarks/fair_interactable.gd")
+const Phase2PropsScript := preload("res://assets/models/custom/phase2_props.gd")
+const AmbientNpcScript := preload("res://entities/npc/ambient_npc.gd")
+const HouseKitScript := preload("res://world/city/house_kit.gd")
+## 20 домов города четырьмя пакетами по 5 (см. docs/CITY_MAP.md):
+## house_batch_1 — дома 01–05, batch_2 — 06–10, batch_3 — 11–15, batch_4 — 16–20.
+const HOUSE_BATCHES: Array = [
+	preload("res://world/city/houses/house_batch_1.gd"),
+	preload("res://world/city/houses/house_batch_2.gd"),
+	preload("res://world/city/houses/house_batch_3.gd"),
+	preload("res://world/city/houses/house_batch_4.gd"),
+]
+
+## Точка ярмарки на перевале: южная сторона дороги, между домами.
+const FAIR_POINT := Vector3(315.0, 0.0, 47.0)
+## Парковки у магазинов: прямоугольники на южной стороне дороги напротив лавки
+## города (x=150) и магазина товаров (x=480). Центр по X = прилавок, z-центр 50:
+## боксы стоят у южного края (z 45..50), проезд к дороге — z 50..55.5.
+const PARKING_LOTS: Array[Vector3] = [Vector3(150.0, 0.0, 50.0), Vector3(480.0, 0.0, 50.0)]
+const PARKING_HALF_W := 13.0
+const PARKING_DEPTH := 11.0
+## Горожане: [имя узла, подпись, позиция, поворот, реплики].
+const RESIDENTS: Array = [
+	["CitizenFyodor", "Горожанин Фёдор", Vector3(146.0, 0.0, 63.6), 180.0,
+		["Слышал, ты квас с гор привёз? Лавка города берёт охотно — народ у нас придирчивый.", "Главное — не вези порошок. У нас тут всё настоящее любят."]],
+	["CitizenMarya", "Купчиха Марья", Vector3(474.0, 0.0, 63.6), 180.0,
+		["В магазине товаров и рецепты кваса продают. Купишь рецепт — сваришь сорт, не дожидаясь ярмарки.", "Доски с лесопилки у нас в цене: город строится."]],
+	["CitizenProkhor", "Почтальон Прохор", Vector3(262.0, 0.0, 53.6), 0.0,
+		["Письма из города доходят быстро. А вот в горы — как повезёт.", "Кредитор твой, говорят, сам в город захаживает. Хмурый, а квас хвалит."]],
+	["CitizenEgor", "Староста Егор", Vector3(308.0, 0.0, 54.5), 0.0,
+		["Ярмарка на перевале — три раза в год: весной, летом и осенью. Судьи строгие, но справедливые.", "Сдашь партию к столу — глядишь, и золотой знак получишь."]],
+]
 
 const START_X := 120.0
 const END_X := 520.0
@@ -35,12 +67,16 @@ var _prims := {}
 func _ready() -> void:
 	_build_ground()
 	_build_road()
+	_build_parking()
 	_build_shops()
+	_build_houses()
+	_build_street_props()
+	_build_fair()
+	_build_residents()
 
 
 ## Две точки города: лавка города (продажа кваса) и магазин товаров
 ## (расходники). Между ними ~30 с на пикапе (см. CITY_SALES_POINT).
-## shortcut: город — два павильона у обочины, без домов и жителей; upgrade: полноценный город, когда появятся дома и NPC
 func _build_shops() -> void:
 	_add_shop(
 		make_shop("CitySalesShop", "shop_city_sales", "city_sales",
@@ -789,6 +825,218 @@ func _shop_facade_supply(geo: Dictionary) -> void:
 	# Пара бутылок на подоконнике.
 	_bottle(geo, Vector3(0.44, 0.98, -1.69), 0.27)
 	_bottle(geo, Vector3(0.58, 0.98, -1.69), 0.27)
+
+
+# ---------------------------------------------------------------------------
+# Дома, фонари, деревья, ярмарка и жители города
+# ---------------------------------------------------------------------------
+
+func _house_mat(color: Color, roughness: float = 0.9, emission: Color = Color(0, 0, 0)) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	if emission != Color(0, 0, 0):
+		material.emission_enabled = true
+		material.emission = emission
+		material.emission_energy_multiplier = 0.8
+	return material
+
+
+func _gbox(geo: Dictionary, mat: String, pos: Vector3, size: Vector3, rot := Vector3.ZERO) -> void:
+	_geo_put(geo, mat, Transform3D.IDENTITY, pos, size, rot, "box")
+
+
+func _gcyl(geo: Dictionary, mat: String, pos: Vector3, radius: float, height: float,
+		rot := Vector3.ZERO, prim := "cyl") -> void:
+	_geo_put(geo, mat, Transform3D.IDENTITY, pos, Vector3(radius, height, radius), rot, prim)
+
+
+## 20 жилых домов (4 пакета по 5, см. world/city/houses/): общий батч по
+## материалам `CityHouses` + коробка-коллайдер `HouseBody_HouseNN` на дом.
+func _build_houses() -> void:
+	var geo: Dictionary = HouseKitScript.new_geo()
+	var colliders: Array = []
+	for batch in HOUSE_BATCHES:
+		colliders.append_array(batch.build(geo))
+	HouseKitScript.finish(geo, self, "CityHouses")
+	for raw in colliders:
+		var entry: Dictionary = raw
+		var body := StaticBody3D.new()
+		body.name = "HouseBody_%s" % String(entry.get("name", "House"))
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var shape := BoxShape3D.new()
+		shape.size = entry.get("size", Vector3(4.0, 4.0, 4.0))
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position = entry.get("pos", Vector3.ZERO)
+		body.add_child(collider)
+		add_child(body)
+
+
+## Фонари вдоль дороги и деревья за домами: один батч по материалам (`CityGreenery`).
+func _build_street_props() -> void:
+	var geo := {"tools": {}, "mats": {}, "extra": []}
+	var mats := {
+		"lamp": _house_mat(Color(1.0, 0.86, 0.52), 0.3, Color(1.0, 0.70, 0.34)),
+		"metal": _house_mat(Color(0.16, 0.17, 0.19), 0.5),
+		"foliage": _house_mat(Color(0.24, 0.38, 0.19)),
+		"trunk": _house_mat(Color(0.36, 0.26, 0.17)),
+	}
+	for key in mats:
+		geo["mats"][key] = mats[key]
+
+	# Фонари вдоль дороги с обеих сторон.
+	var lamp_x := 132.0
+	while lamp_x <= 505.0:
+		for side: float in [-1.0, 1.0]:
+			var lz := ROAD_Z + side * 4.0
+			_gcyl(geo, "metal", Vector3(lamp_x, 1.65, lz), 0.065, 3.3)
+			_gbox(geo, "metal", Vector3(lamp_x, 3.30, lz), Vector3(0.42, 0.06, 0.06))
+			_gcyl(geo, "lamp", Vector3(lamp_x, 3.12, lz), 0.15, 0.28, Vector3.ZERO, "lantern")
+			_gcyl(geo, "metal", Vector3(lamp_x, 3.32, lz), 0.21, 0.12, Vector3.ZERO, "cone")
+		lamp_x += 46.0
+
+	# Деревья за домами и у обочин (юг и север).
+	var trees: Array = [
+		[168.0, 27.0, 1.0], [214.0, 25.0, 1.15], [268.0, 26.0, 0.95],
+		[330.0, 25.0, 1.1], [398.0, 27.0, 1.0], [444.0, 26.0, 1.2],
+		[498.0, 28.0, 0.95], [176.0, 88.0, 1.1], [228.0, 90.0, 1.0],
+		[282.0, 88.0, 1.2], [326.0, 90.0, 0.95], [382.0, 88.0, 1.1],
+		[432.0, 90.0, 1.0], [470.0, 88.0, 1.15], [126.0, 90.0, 1.0],
+		[126.0, 26.0, 0.95], [510.0, 84.0, 1.05], [508.0, 30.0, 1.0],
+	]
+	for raw in trees:
+		var tx := float(raw[0])
+		var tz := float(raw[1])
+		var ts := float(raw[2])
+		_gcyl(geo, "trunk", Vector3(tx, 1.25 * ts, tz), 0.17 * ts, 2.5 * ts)
+		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx, 3.3 * ts, tz),
+			Vector3(1.55 * ts, 1.95 * ts, 1.55 * ts), Vector3.ZERO, "ball")
+		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx + 0.55 * ts, 2.7 * ts, tz + 0.2 * ts),
+			Vector3(1.05 * ts, 1.25 * ts, 1.05 * ts), Vector3.ZERO, "ball")
+
+	_finish_geo(geo, self, "CityGreenery")
+
+
+## Парковки у магазинов: асфальт, бордюр, разметка на 8 боксов, колёсные
+## упоры, вывеска «ПАРКОВКА» и синий знак «P». Батч по материалам (CityParking).
+func _build_parking() -> void:
+	if get_node_or_null("CityParking") != null:
+		return
+	var geo := {"tools": {}, "mats": {}, "extra": []}
+	var mats := {
+		"asphalt": _house_mat(Color(0.25, 0.26, 0.27), 0.96),
+		"line": _house_mat(Color(0.90, 0.88, 0.78), 0.9),
+		"kerb": _house_mat(Color(0.62, 0.60, 0.56)),
+		"post": _house_mat(Color(0.24, 0.18, 0.12)),
+		"sign": _house_mat(Color(0.16, 0.34, 0.62), 0.7),
+		"stop": _house_mat(Color(0.45, 0.44, 0.42)),
+	}
+	for key in mats:
+		geo["mats"][key] = mats[key]
+	var signs := Node3D.new()
+	signs.name = "ParkingSigns"
+	add_child(signs)
+	for center in PARKING_LOTS:
+		var cx := center.x
+		var cz := center.z
+		var half_w := PARKING_HALF_W
+		var depth := PARKING_DEPTH
+		# асфальт (верх на y = 0.03) и бордюр по периметру.
+		_gbox(geo, "asphalt", Vector3(cx, 0.0, cz), Vector3(half_w * 2.0, 0.06, depth))
+		for sz: float in [-1.0, 1.0]:
+			_gbox(geo, "kerb", Vector3(cx, 0.09, cz + sz * (depth * 0.5 - 0.10)),
+				Vector3(half_w * 2.0 + 0.3, 0.18, 0.22))
+		for sx: float in [-1.0, 1.0]:
+			_gbox(geo, "kerb", Vector3(cx + sx * (half_w - 0.05), 0.09, cz),
+				Vector3(0.22, 0.18, depth))
+		# разметка: 8 боксов 3.0 м у южного края (z 45.2..50.0), проезд к дороге.
+		var bays := 8
+		var bay_w := (half_w * 2.0 - 2.0) / float(bays)
+		var row_z := cz - 2.45
+		for i in bays + 1:
+			var lx := cx - half_w + 1.0 + bay_w * float(i)
+			_gbox(geo, "line", Vector3(lx, 0.036, row_z), Vector3(0.12, 0.012, 4.8))
+		_gbox(geo, "line", Vector3(cx, 0.036, row_z + 2.44), Vector3(half_w * 2.0 - 2.0, 0.012, 0.12))
+		# колёсные упоры у дальнего края боксов.
+		for i in bays:
+			var bx := cx - half_w + 1.0 + bay_w * (float(i) + 0.5)
+			_gbox(geo, "stop", Vector3(bx, 0.085, row_z - 2.05), Vector3(1.4, 0.12, 0.20))
+		# знак «ПАРКОВКА» у въезда с дороги (стойки + синий щит).
+		var sx_sign := cx + half_w - 2.0
+		var sz_sign := cz + depth * 0.5 - 0.7
+		for side: float in [-1.0, 1.0]:
+			_gbox(geo, "post", Vector3(sx_sign + side * 0.95, 1.15, sz_sign), Vector3(0.10, 2.3, 0.10))
+		_gbox(geo, "sign", Vector3(sx_sign, 2.05, sz_sign), Vector3(2.3, 0.64, 0.08))
+		var label := Label3D.new()
+		label.name = "ParkingSign_%d" % int(cx)
+		label.text = "ПАРКОВКА"
+		label.font_size = 64
+		label.pixel_size = 0.0030
+		label.modulate = Color(1.0, 0.96, 0.86)
+		label.outline_size = 8
+		label.outline_modulate = Color(0.08, 0.10, 0.16)
+		label.double_sided = true
+		label.position = Vector3(sx_sign, 2.05, sz_sign + 0.06)
+		signs.add_child(label)
+		# Синий знак «P» на столбе у левого края въезда.
+		var px_sign := cx - half_w + 1.4
+		var pz_sign := cz + depth * 0.5 - 0.6
+		_gbox(geo, "post", Vector3(px_sign, 1.25, pz_sign), Vector3(0.10, 2.5, 0.10))
+		_gbox(geo, "sign", Vector3(px_sign, 2.35, pz_sign), Vector3(0.74, 0.74, 0.07))
+		var p_label := Label3D.new()
+		p_label.name = "ParkingP_%d" % int(cx)
+		p_label.text = "P"
+		p_label.font_size = 96
+		p_label.pixel_size = 0.0042
+		p_label.modulate = Color(1.0, 0.97, 0.88)
+		p_label.outline_size = 12
+		p_label.outline_modulate = Color(0.10, 0.12, 0.20)
+		p_label.double_sided = true
+		p_label.position = Vector3(px_sign, 2.35, pz_sign + 0.05)
+		signs.add_child(p_label)
+	_finish_geo(geo, self, "CityParking")
+
+
+## Ярмарка на перевале (Акт IV): интерактивная точка у южной обочины.
+func _build_fair() -> void:
+	if get_node_or_null("Fair") != null:
+		return
+	var fair: Node3D = FairInteractableScript.new()
+	fair.name = "Fair"
+	add_child(fair)
+	fair.position = FAIR_POINT
+
+
+## Жители города: короткие реплики, без сюжетных флагов и наград.
+func _build_residents() -> void:
+	if get_node_or_null("Residents") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "Residents"
+	add_child(holder)
+	var coats := [Color(0.40, 0.30, 0.20), Color(0.38, 0.22, 0.32),
+		Color(0.26, 0.32, 0.42), Color(0.26, 0.36, 0.24)]
+	var hats := [Color(0.22, 0.18, 0.14), Color(0.34, 0.18, 0.22),
+		Color(0.18, 0.20, 0.26), Color(0.20, 0.24, 0.16)]
+	for index in RESIDENTS.size():
+		var raw: Array = RESIDENTS[index]
+		var npc := AmbientNpcScript.new()
+		npc.name = String(raw[0])
+		npc.speaker = String(raw[1])
+		npc.prompt = "[E] Поговорить: %s" % String(raw[1])
+		var lines: Array[String] = []
+		for line in (raw[4] as Array):
+			lines.append(String(line))
+		npc.lines = lines
+		npc.collider_radius = 0.45
+		npc.collider_height = 1.82
+		npc.position = raw[2] as Vector3
+		npc.rotation_degrees.y = float(raw[3])
+		npc.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
+			hats[index % hats.size()]))
+		holder.add_child(npc)
 
 
 # ---------------------------------------------------------------------------

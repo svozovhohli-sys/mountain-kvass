@@ -26,6 +26,7 @@ const BOTTLE_COLORS := {
 	"bottle_kvass_okroshka": [Color(0.52, 0.30, 0.12), Color(0.86, 0.90, 0.74)],
 	"bottle_kvass_berry": [Color(0.38, 0.10, 0.18), Color(0.95, 0.83, 0.85)],
 	"bottle_kvass_herbal": [Color(0.24, 0.36, 0.15), Color(0.88, 0.92, 0.70)],
+	"bottle_kvass_legend": [Color(0.56, 0.36, 0.10), Color(0.96, 0.88, 0.60)],
 	"vinegar_kvass": [Color(0.72, 0.76, 0.66), Color(0.90, 0.90, 0.86)],
 	"empty_bottle": [Color(0.74, 0.78, 0.72), Color(0.90, 0.90, 0.86)],
 }

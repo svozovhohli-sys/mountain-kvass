@@ -79,6 +79,8 @@ func _flue_mesh(height: float) -> Mesh:
 
 
 func get_prompt(_player: Node) -> String:
+	if is_broken():
+		return repair_prompt()
 	if not has_input(GRAIN, GRAIN_COST):
 		return "[E] Нужно зерно: %d (в руках или рядом)" % GRAIN_COST
 	return super.get_prompt(_player)

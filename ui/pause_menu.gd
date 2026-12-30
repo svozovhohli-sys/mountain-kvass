@@ -87,6 +87,15 @@ func apply_all_upgrades_now() -> int:
 	if bool(flags.get("act2_done", false)) and not bool(flags.get("has_self_checkout", false)):
 		flags["has_self_checkout"] = true
 		applied += 1
+	# 4. Рецепты кваса из магазина города (после лесопилки).
+	if bool(flags.get("sawmill_cleared", false)):
+		for recipe_id in ["recipe_okroshka", "recipe_berry", "recipe_herbal"]:
+			if not bool(flags.get(recipe_id, false)):
+				flags[recipe_id] = true
+				applied += 1
+		if bool(flags.get("legend_recipe_unlocked", false)) and not bool(flags.get("recipe_legend", false)):
+			flags["recipe_legend"] = true
+			applied += 1
 	EventBus.notification.emit("Чит: все доступные улучшения открыты (%d)" % applied)
 	if visible:
 		_sync_buttons()

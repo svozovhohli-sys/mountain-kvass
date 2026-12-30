@@ -151,6 +151,8 @@ const IGNAT_FREEPLAY_LINES: Array[String] = [
 	"Теперь живи как хочешь: хоть в город, хоть здесь. Только пикап не бросай на морозе.",
 ]
 
+const StoryQuestsScript := preload("res://core/story_quests.gd")
+
 var _dialog: MinigameBase = null
 
 
@@ -173,6 +175,15 @@ func interact(_player: Node) -> void:
 	# Повторный [E] не должен открывать второй диалог поверх первого.
 	if _dialog != null:
 		return
+	# Шторм (Акт IV): соседи бесплатно латают сломанные станки.
+	if StoryQuestsScript.storm_active():
+		var fixed := StoryQuestsScript.help_repair_station()
+		if not fixed.is_empty():
+			var line := "Слышала, буря станки повалила? Я верёвкой да тряпкой подлатала. Счёт? Убери."
+			if name == IGNAT_NODE:
+				line = "Да что там чинить! Ремень подтянул, вал смазал. Счёт? Убери."
+			_open_dialog([line])
+			return
 	_show_dialog()
 
 
@@ -218,12 +229,23 @@ func _show_dialog() -> void:
 	if dialog_lines.is_empty():
 		dialog_lines.append(_idle_line())
 
+	_open_dialog(dialog_lines, dialog)
+
+
+## Открыть уже созданный DialogUi с готовыми репликами.
+func _open_dialog(lines: Array, dialog: DialogUi = null) -> void:
+	if dialog == null:
+		dialog = DialogUi.new()
+		dialog.name = "%sDialog" % name
+		dialog.finished.connect(_on_dialog_finished)
+		dialog.cancelled.connect(_on_dialog_finished)
+		_dialog = dialog
 	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
 	if layer != null:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": speaker, "lines": dialog_lines})
+	dialog.open({"title": speaker, "lines": lines})
 
 
 ## Первый разговор: есть флаг знакомства и он ещё не взведён.
@@ -265,10 +287,8 @@ func _nina_lesson() -> Array:
 	if not _flag(Story.FLAG_CONTRACTS_LESSON) and Story.is_payment_open():
 		WorldState.quest_flags[Story.FLAG_CONTRACTS_LESSON] = true
 		out.append(CONTRACTS_NOTE)
-	if not _flag(Story.FLAG_NINA_QUEST_DONE) and (lesson_seen or _has_forage()):
-		WorldState.quest_flags[Story.FLAG_NINA_QUEST_DONE] = true
-		Story.refresh_school_unlock()
-		EventBus.notification.emit("Баба Нина: лесные дары — твой квас")
+	# Личный квест Нины (nina_quest_done) теперь закрывается в Акте III —
+	# «Редкий горный сбор» (см. _nina_story_lines).
 	return out
 
 
@@ -283,10 +303,8 @@ func _ignat_lesson() -> Array:
 			out.append_array(IGNAT_TRUCK_LINES)
 		else:
 			out.append_array(IGNAT_HANDCART_LINES)
-	if not _flag(Story.FLAG_IGNAT_QUEST_DONE) and _flag(Story.FLAG_TRUCK_UNLOCKED) and _has_stirrer():
-		WorldState.quest_flags[Story.FLAG_IGNAT_QUEST_DONE] = true
-		Story.refresh_school_unlock()
-		EventBus.notification.emit("Мастер Игнат: мешалка и пикап — хозяйство на ходу")
+	# Личный квест Игната (ignat_quest_done) теперь закрывается в Акте III —
+	# «Кеговая установка» (см. _ignat_personal_lines).
 	return out
 
 
@@ -338,6 +356,31 @@ func _nina_story_lines() -> Array:
 		return NINA_RAIN_LINES.duplicate()
 	if _flag(Story.FLAG_NINA_QUEST_DONE):
 		return NINA_QUEST_DONE_LINES.duplicate()
+	if StoryQuestsScript.nina_quest_ready():
+		return _nina_personal_lines()
+	return []
+
+
+## Личный квест Нины «Редкий горный сбор» (Акт III).
+func _nina_personal_lines() -> Array:
+	if StoryQuestsScript.nina_quest_stage() < 1:
+		StoryQuestsScript.nina_quest_start()
+		return [
+			"Охрипла я что-то, внучок. Есть у меня горный сбор, я его двенадцать лет не брала: чабрец, золотой корень да душица.",
+			"Собери их, пока снег не лёг: чабрец — за огородом, золотой корень — у старой пасеки за сараем, душица — на склоне за домом Степана. Потом приходи.",
+		]
+	if StoryQuestsScript.nina_herbs_count() < StoryQuestsScript.NINA_HERBS.size():
+		var left: Array[String] = []
+		for herb in StoryQuestsScript.NINA_HERBS:
+			if not bool(WorldState.quest_flags.get(String(herb["flag"]), false)):
+				left.append(String(herb["title"]))
+		return ["Сбор ещё не полон. Осталось найти: %s. Ищи по меткам в долине." % ", ".join(left)]
+	var result: Dictionary = StoryQuestsScript.nina_turn_in()
+	if bool(result.get("ok", false)):
+		return [
+			"Вот он, сбор. Заварим — и душа отойдёт. А это тебе: страница 2/3. Он сказал: «Отдашь, когда внук наклонится за травой сам».",
+			"Заваривай в тени, не пересушивай. И заходи почаще, внучок.",
+		]
 	return []
 
 
@@ -359,7 +402,29 @@ func _ignat_story_lines() -> Array:
 		return IGNAT_TRUCK_NOTE_LINES.duplicate()
 	if _flag(Story.FLAG_IGNAT_QUEST_DONE):
 		return IGNAT_QUEST_DONE_LINES.duplicate()
+	if StoryQuestsScript.ignat_quest_ready():
+		return _ignat_personal_lines()
 	return []
+
+
+## Личный квест Игната «Кеговая установка» (Акт III).
+func _ignat_personal_lines() -> Array:
+	if StoryQuestsScript.ignat_quest_stage() < 1:
+		StoryQuestsScript.ignat_quest_start()
+		return [
+			"Кузница холодная, а руки «не те». Задумал я кеговую установку — последнюю, двенадцатую.",
+			"Нужны 4 улучшенные доски, 6 лома и 2 верёвки. Принеси — соберём вместе.",
+		]
+	var tree := get_tree() if is_inside_tree() else null
+	var origin := global_position if is_inside_tree() else Vector3.ZERO
+	var result: Dictionary = StoryQuestsScript.ignat_turn_in(tree, origin)
+	if bool(result.get("ok", false)):
+		return [
+			"Готово. Кеговая установка — двенадцать. Он на двенадцатом и встал.",
+			"Держи, сосед: мастер без ученика — как ворот без ремня. Может, и учить кого придётся.",
+		]
+	var missing := StoryQuestsScript.missing_text(tree, origin, StoryQuestsScript.IGNAT_COST)
+	return ["Для кеговой установки не хватает: %s. Принеси — соберём." % missing]
 
 
 ## Идёт ли дождь: узел LightRain живёт в долине, но NPC может оказаться и в

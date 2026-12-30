@@ -1,0 +1,396 @@
+extends RefCounted
+## Общий конструктор домов города (Empire of Kvass).
+##
+## Геометрия города собирается в батчи по материалам: один SurfaceTool на
+## материал на все дома района (1 материал = 1 draw call). Палитра и ключи
+## материалов фиксированы здесь, чтобы 20 разных домов выглядели в одной
+## стилистике (тёплый камень, кирпич, штукатурка, черепица, дерево).
+##
+## Дома строятся пакетами `world/city/houses/house_batch_N.gd`:
+##   static func build(geo: Dictionary) -> Array
+## Каждый дом добавляет примитивы в `geo` и возвращает запись коллайдера:
+##   {"name": "House01", "pos": Vector3(x, y_center, z), "size": Vector3(w, h, d)}
+##
+## Координаты мировые (как в city_zone.gd): дорога z = 59 (полоса 56..62),
+## северный ряд домов z ≈ 79–80 (фасад смотрит на юг, front = -1.0),
+## южный ряд z ≈ 34–35 (фасад смотрит на север, front = +1.0).
+## `fz = z + front * (d * 0.5 + 0.04)` — плоскость фасада.
+
+const PALETTE := {
+	# Стены
+	"brick_red": Color(0.56, 0.27, 0.19),
+	"brick_brown": Color(0.44, 0.25, 0.17),
+	"brick_ochre": Color(0.60, 0.42, 0.24),
+	"plaster_cream": Color(0.84, 0.78, 0.64),
+	"plaster_ochre": Color(0.78, 0.63, 0.36),
+	"plaster_rose": Color(0.80, 0.62, 0.56),
+	"plaster_sage": Color(0.60, 0.66, 0.52),
+	"plaster_white": Color(0.90, 0.88, 0.82),
+	"timber": Color(0.47, 0.33, 0.20),
+	"timber_honey": Color(0.62, 0.45, 0.26),
+	"timber_dark": Color(0.30, 0.21, 0.13),
+	# Камень
+	"stone": Color(0.66, 0.64, 0.58),
+	"stone_dark": Color(0.50, 0.50, 0.47),
+	"stone_warm": Color(0.72, 0.66, 0.54),
+	"cream": Color(0.90, 0.88, 0.80),
+	"white_trim": Color(0.94, 0.92, 0.86),
+	# Крыши
+	"roof_red": Color(0.60, 0.29, 0.18),
+	"roof_brown": Color(0.40, 0.26, 0.18),
+	"roof_slate": Color(0.34, 0.37, 0.44),
+	"roof_green": Color(0.24, 0.38, 0.28),
+	"roof_dark": Color(0.24, 0.22, 0.22),
+	# Дерево и металл
+	"wood": Color(0.33, 0.22, 0.13),
+	"wood_light": Color(0.58, 0.42, 0.24),
+	"wood_dark": Color(0.24, 0.16, 0.10),
+	"metal": Color(0.16, 0.17, 0.19),
+	"brass": Color(0.76, 0.59, 0.28),
+	"iron": Color(0.13, 0.14, 0.16),
+	"lamp": Color(1.0, 0.84, 0.50),
+	# Окна и двери
+	"glass": Color(0.12, 0.18, 0.24),
+	"glass_warm": Color(0.58, 0.44, 0.24),
+	"door_red": Color(0.45, 0.16, 0.13),
+	"door_green": Color(0.20, 0.36, 0.22),
+	"door_blue": Color(0.20, 0.30, 0.44),
+	"door_brown": Color(0.36, 0.24, 0.14),
+	"shutter_green": Color(0.24, 0.42, 0.26),
+	"shutter_blue": Color(0.26, 0.38, 0.50),
+	"shutter_red": Color(0.50, 0.22, 0.18),
+	# Навесы, цветы, зелень
+	"awning_red": Color(0.66, 0.24, 0.20),
+	"awning_green": Color(0.20, 0.44, 0.28),
+	"awning_blue": Color(0.22, 0.36, 0.56),
+	"flowers": Color(0.76, 0.30, 0.36),
+	"flowers_yellow": Color(0.86, 0.72, 0.28),
+	"foliage": Color(0.24, 0.40, 0.20),
+}
+
+## Материалы с особой настройкой (блеск/эмиссия).
+const ROUGH := {
+	"glass": 0.15, "glass_warm": 0.25, "lamp": 0.3, "brass": 0.35, "metal": 0.45,
+	"iron": 0.5, "roof_red": 0.8, "roof_brown": 0.85, "roof_slate": 0.75,
+	"roof_green": 0.75, "wood": 0.9, "wood_light": 0.9, "wood_dark": 0.9,
+}
+const EMISSIVE := {
+	"lamp": Color(1.0, 0.70, 0.34),
+	"glass_warm": Color(0.45, 0.32, 0.16),
+}
+
+static var _prims: Dictionary = {}
+
+
+## Новая пустая заготовка батча: {tools: {mat: SurfaceTool}, mats: {mat: Material}, extra: []}.
+static func new_geo() -> Dictionary:
+	return {"tools": {}, "mats": {}, "extra": []}
+
+
+static func ensure_materials(geo: Dictionary) -> void:
+	var mats: Dictionary = geo["mats"]
+	for key in PALETTE:
+		if mats.has(key):
+			continue
+		var material := StandardMaterial3D.new()
+		material.albedo_color = PALETTE[key]
+		material.roughness = float(ROUGH.get(key, 0.9))
+		# Двусторонние материалы: ручные пирамиды крыш и тонкие панели видны
+		# с любой стороны и не зависят от порядка обхода вершин.
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if EMISSIVE.has(key):
+			material.emission_enabled = true
+			material.emission = EMISSIVE[key]
+			material.emission_energy_multiplier = 0.9
+		mats[key] = material
+
+
+static func _prim(key: String) -> PrimitiveMesh:
+	if _prims.has(key):
+		return _prims[key]
+	var mesh: PrimitiveMesh
+	match key:
+		"prism":
+			var prism := PrismMesh.new()
+			prism.size = Vector3.ONE
+			mesh = prism
+		"cyl":
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 1.0
+			cyl.bottom_radius = 1.0
+			cyl.height = 1.0
+			cyl.radial_segments = 16
+			cyl.rings = 1
+			mesh = cyl
+		"cyl8":
+			var thin := CylinderMesh.new()
+			thin.top_radius = 1.0
+			thin.bottom_radius = 1.0
+			thin.height = 1.0
+			thin.radial_segments = 8
+			thin.rings = 1
+			mesh = thin
+		"cone":
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.02
+			cone.bottom_radius = 1.0
+			cone.height = 1.0
+			cone.radial_segments = 16
+			cone.rings = 1
+			mesh = cone
+		"ball":
+			var ball := SphereMesh.new()
+			ball.radius = 1.0
+			ball.height = 2.0
+			ball.radial_segments = 12
+			ball.rings = 6
+			mesh = ball
+		"torus":
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.9
+			torus.outer_radius = 1.0
+			torus.rings = 16
+			torus.ring_segments = 6
+			mesh = torus
+		_:
+			var box := BoxMesh.new()
+			box.size = Vector3.ONE
+			mesh = box
+	_prims[key] = mesh
+	return mesh
+
+
+static func _tool(geo: Dictionary, mat: String) -> SurfaceTool:
+	var tools: Dictionary = geo["tools"]
+	if tools.has(mat):
+		return tools[mat]
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tools[mat] = tool
+	return tool
+
+
+## Базовый примитив: prim — box / prism / cyl / cyl8 / cone / ball / torus.
+## rot — углы Эйлера в радианах (X, Y, Z), size — габарит в осях примитива.
+static func put(geo: Dictionary, mat: String, pos: Vector3, size: Vector3,
+		rot := Vector3.ZERO, prim := "box") -> void:
+	ensure_materials(geo)
+	if not (geo["mats"] as Dictionary).has(mat):
+		push_warning("CityHouseKit: неизвестный материал '%s'" % mat)
+		return
+	var xf := Transform3D(Basis.from_euler(rot) * Basis.from_scale(size), pos)
+	_tool(geo, mat).append_from(_prim(prim), 0, xf)
+
+
+static func box(geo: Dictionary, mat: String, pos: Vector3, size: Vector3,
+		rot := Vector3.ZERO) -> void:
+	put(geo, mat, pos, size, rot, "box")
+
+
+static func prism(geo: Dictionary, mat: String, pos: Vector3, size: Vector3) -> void:
+	put(geo, mat, pos, size, Vector3.ZERO, "prism")
+
+
+static func cyl(geo: Dictionary, mat: String, pos: Vector3, radius: float, height: float,
+		rot := Vector3.ZERO, prim := "cyl") -> void:
+	put(geo, mat, pos, Vector3(radius, height, radius), rot, prim)
+
+
+static func cone(geo: Dictionary, mat: String, pos: Vector3, radius: float, height: float,
+		rot := Vector3.ZERO) -> void:
+	put(geo, mat, pos, Vector3(radius, height, radius), rot, "cone")
+
+
+static func ball(geo: Dictionary, mat: String, pos: Vector3, radii: Vector3) -> void:
+	put(geo, mat, pos, radii, Vector3.ZERO, "ball")
+
+
+static func torus(geo: Dictionary, mat: String, pos: Vector3, ring: float, tube: float,
+		rot := Vector3.ZERO) -> void:
+	put(geo, mat, pos, Vector3(ring / 0.95, tube / 0.05, ring / 0.95), rot, "torus")
+
+
+# ---------------------------------------------------------------------------
+# Готовые узлы дома (все координаты — мировые)
+# ---------------------------------------------------------------------------
+
+## Двускатная крыша: конёк вдоль Z, фронтоны-треугольники смотрят на дорогу.
+## wall_top — верх стен; roof_h — высота конька; overhang — свес по краям.
+static func gable_roof(geo: Dictionary, mat: String, x: float, z: float, w: float,
+		d: float, wall_top: float, roof_h: float, overhang: float = 0.45) -> void:
+	prism(geo, mat, Vector3(x, wall_top + roof_h * 0.5, z),
+		Vector3(w + overhang * 2.0, roof_h, d + overhang * 2.0))
+
+
+## Четырёхскатная (вальмовая) крыша: пирамида с прямоугольным основанием.
+static func hip_roof(geo: Dictionary, mat: String, x: float, z: float, w: float,
+		d: float, wall_top: float, roof_h: float, overhang: float = 0.5) -> void:
+	ensure_materials(geo)
+	var hx := (w + overhang * 2.0) * 0.5
+	var hz := (d + overhang * 2.0) * 0.5
+	var a := Vector3(x - hx, wall_top, z - hz)
+	var b := Vector3(x + hx, wall_top, z - hz)
+	var c := Vector3(x + hx, wall_top, z + hz)
+	var e := Vector3(x - hx, wall_top, z + hz)
+	var apex := Vector3(x, wall_top + roof_h, z)
+	var tmp := SurfaceTool.new()
+	tmp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for tri in [[a, b, apex], [b, c, apex], [c, e, apex], [e, a, apex]]:
+		tmp.add_vertex(tri[0])
+		tmp.add_vertex(tri[1])
+		tmp.add_vertex(tri[2])
+	tmp.generate_normals()
+	var mesh := tmp.commit()
+	_tool(geo, mat).append_from(mesh, 0, Transform3D.IDENTITY)
+
+
+## Печная труба: кирпичный столб с каменной шапкой.
+static func chimney(geo: Dictionary, x: float, y_base: float, z: float, height: float,
+		mat: String = "brick_red") -> void:
+	box(geo, mat, Vector3(x, y_base + height * 0.5, z), Vector3(0.55, height, 0.55))
+	box(geo, "stone_dark", Vector3(x, y_base + height + 0.05, z), Vector3(0.70, 0.12, 0.70))
+
+
+## Окно на фасаде (front = -1.0 северный ряд / +1.0 южный ряд).
+## Ставит стекло, раму (наличники), подоконник, ставни и ящик с цветами.
+static func window_front(geo: Dictionary, x: float, y: float, z: float, front: float,
+		w: float = 0.85, h: float = 1.0, trim: String = "white_trim",
+		shutter: String = "", glass_mat: String = "glass", flowers: String = "") -> void:
+	var fz := z + front * 0.03
+	box(geo, glass_mat, Vector3(x, y, fz), Vector3(w, h, 0.08))
+	# Рама: верх, низ, бока и переплёт.
+	box(geo, trim, Vector3(x, y + h * 0.5 + 0.05, fz + front * 0.02), Vector3(w + 0.22, 0.10, 0.14))
+	box(geo, trim, Vector3(x, y - h * 0.5 - 0.04, fz + front * 0.05), Vector3(w + 0.30, 0.10, 0.24))
+	box(geo, trim, Vector3(x, y, fz + front * 0.02), Vector3(0.05, h, 0.10))
+	box(geo, trim, Vector3(x, y, fz + front * 0.02), Vector3(w, 0.05, 0.10))
+	for side: float in [-1.0, 1.0]:
+		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.05), y, fz + front * 0.02),
+			Vector3(0.10, h + 0.10, 0.14))
+		if not shutter.is_empty():
+			box(geo, shutter, Vector3(x + side * (w * 0.5 + 0.26), y, fz + front * 0.035),
+				Vector3(0.32, h + 0.04, 0.06))
+	if not flowers.is_empty():
+		box(geo, "wood", Vector3(x, y - h * 0.5 - 0.17, z + front * 0.16), Vector3(w + 0.12, 0.14, 0.20))
+		ball(geo, "foliage", Vector3(x, y - h * 0.5 - 0.06, z + front * 0.16), Vector3(w * 0.42, 0.07, 0.09))
+		for i in 3:
+			ball(geo, flowers, Vector3(x - w * 0.30 + float(i) * w * 0.30, y - h * 0.5 + 0.0, z + front * 0.20),
+				Vector3(0.07, 0.07, 0.07))
+
+
+## Окно на боковой стене (side = -1.0 левая / +1.0 правая сторона по X).
+static func window_side(geo: Dictionary, x: float, y: float, z: float, side: float,
+		w: float = 0.85, h: float = 1.0, trim: String = "white_trim",
+		shutter: String = "", glass_mat: String = "glass") -> void:
+	var sx := x + side * 0.03
+	box(geo, glass_mat, Vector3(sx, y, z), Vector3(0.08, h, w))
+	box(geo, trim, Vector3(sx + side * 0.02, y + h * 0.5 + 0.05, z), Vector3(0.14, 0.10, w + 0.22))
+	box(geo, trim, Vector3(sx + side * 0.05, y - h * 0.5 - 0.04, z), Vector3(0.24, 0.10, w + 0.30))
+	box(geo, trim, Vector3(sx + side * 0.02, y, z), Vector3(0.10, h, 0.05))
+	box(geo, trim, Vector3(sx + side * 0.02, y, z), Vector3(0.10, 0.05, w))
+	for k: float in [-1.0, 1.0]:
+		box(geo, trim, Vector3(sx + side * 0.02, y, z + k * (w * 0.5 + 0.05)),
+			Vector3(0.14, h + 0.10, 0.10))
+		if not shutter.is_empty():
+			box(geo, shutter, Vector3(sx + side * 0.035, y, z + k * (w * 0.5 + 0.26)),
+				Vector3(0.06, h + 0.04, 0.32))
+
+
+## Дверь на фасаде: полотно, косяки, порог-ступень, ручка; canopy — козырёк.
+static func door_front(geo: Dictionary, x: float, z: float, front: float,
+		w: float = 1.0, h: float = 2.0, door_mat: String = "door_brown",
+		trim: String = "stone", canopy: bool = true, step: bool = true,
+		arch: bool = false) -> void:
+	var fz := z + front * 0.04
+	box(geo, door_mat, Vector3(x, h * 0.5 + 0.06, fz), Vector3(w, h, 0.10))
+	if arch:
+		# Арочное завершение: каменная дуга сзади и полотно-дуга спереди.
+		put(geo, trim, Vector3(x, h + 0.04, fz + front * 0.015),
+			Vector3(w * 0.5 + 0.20, 0.44, 0.18), Vector3.ZERO, "ball")
+		put(geo, door_mat, Vector3(x, h - 0.02, fz + front * 0.075),
+			Vector3(w * 0.5 - 0.01, 0.32, 0.06), Vector3.ZERO, "ball")
+	for side: float in [-1.0, 1.0]:
+		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.07), h * 0.5 + 0.12, fz + front * 0.02),
+			Vector3(0.14, h + 0.24, 0.18))
+	if not arch:
+		box(geo, trim, Vector3(x, h + 0.16, fz + front * 0.02), Vector3(w + 0.36, 0.16, 0.20))
+	# Филенки двери и латунная ручка.
+	box(geo, "wood_dark", Vector3(x, h * 0.60, fz + front * 0.055), Vector3(w * 0.62, h * 0.26, 0.03))
+	box(geo, "wood_dark", Vector3(x, h * 0.28, fz + front * 0.055), Vector3(w * 0.62, h * 0.24, 0.03))
+	ball(geo, "brass", Vector3(x + w * 0.30, h * 0.46, fz + front * 0.08), Vector3(0.045, 0.045, 0.045))
+	if step:
+		box(geo, "stone", Vector3(x, 0.10, z + front * 0.42), Vector3(w + 0.50, 0.20, 0.72))
+	if canopy:
+		if arch:
+			box(geo, "roof_brown", Vector3(x, h + 0.62, z + front * 0.42), Vector3(w + 0.70, 0.08, 0.86),
+				Vector3(front * 0.20, 0.0, 0.0))
+		else:
+			box(geo, "roof_brown", Vector3(x, h + 0.42, z + front * 0.42), Vector3(w + 0.70, 0.08, 0.86),
+				Vector3(front * 0.20, 0.0, 0.0))
+
+
+## Полосатый навес-маркиза над витриной/крыльцом.
+static func awning(geo: Dictionary, x: float, y: float, z: float, front: float,
+		w: float, mat: String, stripes: int = 5, depth: float = 0.95) -> void:
+	var z_out := z + front * depth
+	var tilt := front * 0.30
+	var stripe_w := w / float(maxi(stripes, 1))
+	for i in stripes:
+		var smat := mat if i % 2 == 0 else "cream"
+		var sx := x - w * 0.5 + stripe_w * (float(i) + 0.5)
+		box(geo, smat, Vector3(sx, y - 0.14, z + front * depth * 0.5),
+			Vector3(stripe_w + 0.005, 0.06, depth * 1.06), Vector3(tilt, 0.0, 0.0))
+		box(geo, smat, Vector3(sx, y - 0.30, z_out), Vector3(stripe_w + 0.005, 0.24, 0.05))
+	box(geo, "metal", Vector3(x, y - 0.40, z_out), Vector3(w + 0.06, 0.035, 0.035))
+
+
+## Балкон с перилами (front — сторона фасада).
+static func balcony(geo: Dictionary, x: float, y: float, z: float, front: float,
+		w: float, depth: float = 0.85, rail_mat: String = "iron", deck_mat: String = "wood") -> void:
+	box(geo, deck_mat, Vector3(x, y, z + front * depth * 0.5), Vector3(w, 0.10, depth))
+	box(geo, rail_mat, Vector3(x, y + 0.92, z + front * (depth - 0.04)), Vector3(w, 0.06, 0.06))
+	for side: float in [-1.0, 1.0]:
+		box(geo, rail_mat, Vector3(x + side * w * 0.5, y + 0.50, z + front * (depth - 0.04)),
+			Vector3(0.06, 0.90, 0.06))
+		box(geo, rail_mat, Vector3(x + side * w * 0.5, y + 0.92, z + front * depth * 0.5),
+			Vector3(0.06, 0.06, depth))
+	for i in 5:
+		var bx := x - w * 0.5 + w * float(i) / 4.0
+		box(geo, rail_mat, Vector3(bx, y + 0.50, z + front * (depth - 0.04)),
+			Vector3(0.035, 0.84, 0.035))
+
+
+## Крыльцо с навесом на столбах и ступенькой.
+static func porch(geo: Dictionary, x: float, z: float, front: float, w: float,
+		depth: float = 1.5, roof_mat: String = "roof_brown", post_mat: String = "wood",
+		deck_mat: String = "wood_light", roof_y: float = 2.55) -> void:
+	box(geo, deck_mat, Vector3(x, 0.16, z + front * depth * 0.5), Vector3(w, 0.28, depth))
+	box(geo, "wood_dark", Vector3(x, 0.08, z + front * (depth + 0.22)), Vector3(w * 0.72, 0.16, 0.42))
+	for side: float in [-1.0, 1.0]:
+		box(geo, post_mat, Vector3(x + side * (w * 0.5 - 0.10), roof_y * 0.5 + 0.14, z + front * (depth - 0.12)),
+			Vector3(0.12, roof_y, 0.12))
+	box(geo, roof_mat, Vector3(x, roof_y + 0.12, z + front * depth * 0.5), Vector3(w + 0.45, 0.10, depth + 0.45),
+		Vector3(front * 0.18, 0.0, 0.0))
+
+
+## Фонарь на кронштейне у двери.
+static func lantern(geo: Dictionary, x: float, y: float, z: float, front: float) -> void:
+	box(geo, "metal", Vector3(x, y + 0.22, z + front * 0.08), Vector3(0.06, 0.06, 0.22))
+	box(geo, "lamp", Vector3(x, y, z + front * 0.20), Vector3(0.17, 0.24, 0.17))
+	cone(geo, "metal", Vector3(x, y + 0.20, z + front * 0.20), 0.16, 0.14)
+
+
+## Финальная сборка: один MeshInstance3D на материал под узлом-держателем.
+static func finish(geo: Dictionary, parent: Node, node_name: String) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = node_name
+	parent.add_child(holder)
+	var mats: Dictionary = geo["mats"]
+	var tools: Dictionary = geo["tools"]
+	for key in tools:
+		var tool: SurfaceTool = tools[key]
+		tool.set_material(mats[key])
+		var instance := MeshInstance3D.new()
+		instance.name = String(key).to_pascal_case()
+		instance.mesh = tool.commit()
+		holder.add_child(instance)
+	return holder

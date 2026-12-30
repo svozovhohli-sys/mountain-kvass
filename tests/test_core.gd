@@ -14,7 +14,8 @@ const EXPECTED_COUNTS := {
 	# −1 предмет kvass_crate (переносной ящик вырезан из игры).
 	# +2 предмета boards/fine_boards (лесопилка, волна 3), +1 engine (фургон)
 	# и +1 sawmill_log (длинные брёвна завала).
-	"items": 30,
+	# +1 предмет bottle_kvass_legend («Легенда долины», Акт IV).
+	"items": 31,
 	"recipes": 7,
 	# +1 чертёж и +1 станок greenhouse (парник, лесопилка, волна 3).
 	"blueprints": 6,
@@ -101,7 +102,7 @@ func _test_registry() -> void:
 		"bottle_kvass_classic", "firewood", "birch_wood",
 		"pine_wood", "scrap_metal", "cloth", "rope", "yeast",
 		"fermented_kvass_okroshka", "bottle_kvass_okroshka",
-		"boards", "fine_boards", "engine", "sawmill_log",
+		"boards", "fine_boards", "engine", "sawmill_log", "bottle_kvass_legend",
 	]:
 		_check(_registry.get_item(item_id) != null, "get_item(%s)" % item_id)
 

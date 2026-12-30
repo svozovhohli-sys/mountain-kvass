@@ -175,6 +175,39 @@ const STATION_UPGRADES: Array = [
 
 
 
+## Рецепты кваса (магазин товаров города): разовая покупка-флаг. Открывают
+## сорта раньше сюжетных актов, а «Легенда долины» — только по рецепту после
+## летней ярмарки (requires — флаг-условие, пусто — без условия).
+const RECIPES: Array = [
+	{
+		"id": "recipe_okroshka", "flag": "recipe_okroshka",
+		"name": "Рецепт окрошечного кваса", "price": 8000, "icon": "bottle_okroshka",
+		"requires": "",
+		"description": "Открывает окрошечный сорт в бочке [R] и в продаже — не дожидаясь Акта II.",
+	},
+	{
+		"id": "recipe_berry", "flag": "recipe_berry",
+		"name": "Рецепт ягодного настоя", "price": 15000, "icon": "berries",
+		"requires": "",
+		"description": "Ягодный настой в лавке долины и ягодный сорт в продаже — не дожидаясь Акта III.",
+	},
+	{
+		"id": "recipe_herbal", "flag": "recipe_herbal",
+		"name": "Рецепт травяного настоя", "price": 15000, "icon": "herbs",
+		"requires": "",
+		"description": "Травяной настой в лавке долины и травяной сорт в продаже — не дожидаясь Акта III.",
+	},
+	{
+		"id": "recipe_legend", "flag": "recipe_legend",
+		"name": "Рецепт «Легенды долины»", "price": 40000, "icon": "bottle_berry",
+		"requires": "legend_recipe_unlocked",
+		"description": "Особый сорт «Легенда долины» в бочке: идеальное качество, 420 ₽ за бутылку. Открывается после летней ярмарки.",
+	},
+]
+
+## Цена бутылки «Легенды долины» (фиксированная, качество идеальное).
+const LEGEND_PRICE := 420
+
 ## Улучшения лавки: не предметы инвентаря, а одноразовые покупки. Ставятся
 ## флагом в WorldState.quest_flags, отдельного предмета не понадобилось.
 const SELF_CHECKOUT := {
@@ -212,6 +245,14 @@ const HARVESTER := {
 		},
 	],
 }
+
+
+## Рецепт кваса по id ({} — нет такого).
+static func recipe_entry(recipe_id: String) -> Dictionary:
+	for entry in RECIPES:
+		if String(entry["id"]) == recipe_id:
+			return entry
+	return {}
 
 
 ## Запись тира Пахаря по номеру (1..3). Пустой словарь — такого тира нет.

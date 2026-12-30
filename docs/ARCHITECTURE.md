@@ -16,6 +16,7 @@ res://
 │   ├── item_access.gd     # ItemAccess: руки→тачка→пикап→фургон→пропы
 │   ├── contracts.gd       # ValleyContracts: заказы долины
 │   ├── export_orders.gd   # ExportOrders: экспортные заказы города (×3)
+│   ├── story_quests.gd    # StoryQuests: механики Актов III–V (холод, Лыков, личные квесты, ярмарка, шторм, своя лавка, кредитор, рецепты)
 │   ├── save_manager.gd    # SaveManager: user://saves/slot_N.json, версии/миграции
 │   ├── label_store.gd     # LabelStore: PNG этикеток в user://labels/
 │   ├── graphics_settings.gd # GraphicsSettings: пресеты low/medium/high/ultra
@@ -27,9 +28,13 @@ res://
 │   ├── valley/            # valley.tscn/gd (главная сцена), valley_builder.gd (процедурная долина),
 │   │                      # quest_guide.gd (маркер цели), conveyor.gd, wildlife/valley_life/audio/погода
 │   ├── city/city_zone.gd, city_intro.gd
+│   │   ├── house_kit.gd   # CityHouseKit: палитра, материалы, примитивы и узлы домов (батч по материалам)
+│   │   └── houses/        # house_parts.gd + house_batch_1..4.gd — 20 домов по 5 в пакете (build(geo) -> коллайдеры)
 │   ├── sawmill/           # sawmill_zone.gd, sawmill_stack.gd, sawmill_machine.gd, sawmill_van.gd, sawmill_intro.gd
 │   ├── landmarks/         # sawmill_gate.gd, city_gate.gd, greenhouse_prop.gd, harvester_prop.gd,
-│   │                      # handcart_prop.gd, friend_visitor.gd, shop_interactable.gd, notebook_page.gd, …
+│   │                      # handcart_prop.gd, friend_visitor.gd, shop_interactable.gd, notebook_page.gd,
+│   │                      # cold_prep_prop.gd, merchant_npc.gd, rare_herb_pickup.gd, wheel_quest_prop.gd,
+│   │                      # fair_interactable.gd, roadside_shop_prop.gd, creditor_visitor.gd, …
 │   ├── story_cutscenes.gd # кат-сцены этапов долга 250k/500k
 │   └── lighting/          # env_low/medium/high/ultra.tres
 ├── stations/              # станции: base/, milling/ (печь, грядка), brewing/ (котёл, бочка),
@@ -103,7 +108,8 @@ radio{on, track_index}, quest_step, quest_flags{}, active_label_id, labels{}, ba
 ## 6. Мир
 
 - **Долина** (`world/valley/valley.gd` + `valley_builder.gd`): процедурная геометрия (террейн, дом, мастерская, сарай, огород, ручей, лес, дороги, порталы тоннелей), `QuestGuide` (маркер цели + линия-подсказка), `ValleyLife` (облака, птицы, светлячки, свет), `Wildlife`, погода (`light_rain`), ночное небо, аудио. В `_ready` создаются узлы: `GreenhouseProp`/`HarvesterProp`/`Conveyor`/`StoryCutscenes` (в `Sawmill` — `GreenhouseProp`, `SawmillVan`, штабель, пилорама, `Blockage`), `City` (CityZone), `SawmillGate`.
-- **Город** (`world/city/city_zone.gd`): земля, дорога, два павильона (`CitySalesShop` mode `city_sales`, `CitySupplyShop` mode `city_supply`), `CitySalesShop`/`CitySupplyShop` — `ShopInteractable`. `city_intro.gd` — кат-сцена после `act1_done`.
+- **Город** (`world/city/city_zone.gd`, карта — `docs/CITY_MAP.md`): земля (x 120…520, z 19…99), дорога (z 56…62), два павильона (`CitySalesShop` mode `city_sales` x=150, `CitySupplyShop` mode `city_supply` x=480) — `ShopInteractable`; **`_build_parking()`** — две парковки у магазинов (`CityParking`, `ParkingSigns`: асфальт, бордюр, 8 боксов, упоры, знак «ПАРКОВКА» и «P»); **`_build_houses()`** — 20 домов четырёх пакетов (`HouseKitScript.new_geo()` → `house_batch_1..4.build(geo)` → `CityHouses`, батч по материалам; коллайдеры `HouseBody_HouseNN`); **`_build_street_props()`** — фонари и деревья (`CityGreenery`); **`_build_fair()`** — `Fair` (`FairInteractable`, x=315, z=47); **`_build_residents()`** — 4 горожанина (`AmbientNpc` + `Phase2Props.build_citizen`: `CitizenFyodor`, `CitizenMarya`, `CitizenProkhor`, `CitizenEgor`). `city_intro.gd` — кат-сцена после `act1_done`.
+- **Акты III–V в долине** (`valley._ensure_late_story_props()`): `ColdPrepProp` (8, −8.8), `MerchantNpc` (1.5, 52.6), `RareHerb1..3`, `WheelQuestProp` (−1.6, −17.2), `RoadsideShopProp` (36, 53), `CreditorVisitor` (10.8, 52.8). Каждый узел сам решает видимость по флагам (`StoryQuests`), слушая `EventBus.state_changed`/`game_loaded`. Логика — `core/story_quests.gd` (`StoryQuests`, статические функции: `cold_season`, `merchant_deliver`, `clean_well`, `fix_wheel`, `nina_*`, `ignat_turn_in`, `fair_deliver`, `maybe_start_storm`, `repair_station`, `help_repair_station`, `build_roadside`, `sale_price`, `complete_creditor_visit`, `has_recipe`…); сценарии NPC — `stepan_npc.gd` (личный квест + помощь при шторме), `ambient_npc.gd` (личные квесты Нины и Игната + шторм). Станции при шторме — `StationInteractable.is_broken()/repair_prompt()/repair_broken()` (`payload.broken`). В бочке — сорт `legend` (`bottle_kvass_legend`), холодный штраф `under`.
 - **Лесопилка** (`world/sawmill/`): `sawmill_zone.gd` (земля, дорога, двор `SawmillProps.build_yard()`, лес-MultiMesh, завал 16 `sawmill_log`, `SawmillStack`, `SawmillMachine`, `SawmillVan` + визуал `VanWreck`, `GreenhouseProp`, двигатель-проп); `sawmill_gate.gd` (ворота западного тоннеля: каменный завал из процедурных валунов, кат-сцена `sawmill_intro.gd`).
 - **Пикап** (`entities/vehicle/pickup_truck.gd`): езда (`drive_min_x()`: −62 → −134 после `act2_done` → −226 после `sawmill_cleared`; `drive_max_x()`: 62 → 520 после заправки), кузов 24 места, доставка в лавку `deliver_to_shop` (опт +10%), удалённый рынок `deliver_to_market` (+20%).
 - **Фургон** (`world/sawmill/sawmill_van.gd`): кузов 48 мест (`van_storage`), починка двигателем (`van_built`).
@@ -129,7 +135,8 @@ radio{on, track_index}, quest_step, quest_flags{}, active_label_id, labels{}, ba
 - `data/blueprints/*.tres` (6): `id, machine_id, display_name, source_landmark, required_resources{}, tier, description`.
 - `data/machines/*.tres` (6): `id, display_name, tier, branch, throughput, power_source`.
 - `data/recipes/*.tres` (7), `data/flavors/*.tres` (2: classic_rye, okroshka).
-- `data/shop_catalog.gd`: `SUPPLY_GOODS`, `SELL_GOODS`, `SELF_CHECKOUT`, `HARVESTER` (3 тира), `STATION_UPGRADES` (6 станков, включая парник), `CONVEYOR` (3 уровня, `jam_every=10`) + хелперы `harvester_tier`, `station_upgrade`, `next_station_tier`, `conveyor_level`, `conveyor_speed`.
+- `data/shop_catalog.gd`: `SUPPLY_GOODS`, `SELL_GOODS`, `SELF_CHECKOUT`, `HARVESTER` (3 тира), `STATION_UPGRADES` (6 станков, включая парник), `CONVEYOR` (3 уровня, `jam_every=10`), `RECIPES` (4 рецепта кваса: `recipe_okroshka`, `recipe_berry`, `recipe_herbal`, `recipe_legend` с условием `legend_recipe_unlocked`), `LEGEND_PRICE = 420` + хелперы `harvester_tier`, `station_upgrade`, `next_station_tier`, `conveyor_level`, `conveyor_speed`, `recipe_entry`.
+- `data/items/` — 31 предмет (включая `bottle_kvass_legend`).
 
 ## 10. Графика
 
@@ -140,14 +147,15 @@ radio{on, track_index}, quest_step, quest_flags{}, active_label_id, labels{}, ba
 ## 11. Тесты и сборка
 
 Headless-тесты (`tests/`, запуск `godot --headless --path . --script tests/<name>.gd`, не параллелить):
-- `test_core.gd` — реестр (счётчики items 30, blueprints 6, machines 6, recipes 7…), InputMap (включая `journal` = Enter), сейв-раундтрип, ID.
-- `test_step2.gd` — станции/мини-игры/физический слой предметов/радио.
-- `test_step3.gd` — сцена, лесопилка (завал, штабель, пилорама, фургон, парник, пикап-границы), Пахарь (3 тира), экспортные заказы, тиры станков 2–3 и автопосадка парника, конвейер (лента/заедание/толчок), журнал, чит «Все улучшения сразу» по F10 (и отсутствие кнопки чита в паузе), кат-сцены этапов/финал, полный цикл до крафта.
-- `test_story.gd` — сюжет, письма, этапы, ending UI, акты/школа.
-- `test_pickup.gd` — пикап (погрузка/рейс/езда/рынок/заправка).
-- `test_presets.gd` — пресеты графики.
+- `test_core.gd` (165) — реестр (счётчики items 31, blueprints 6, machines 6, recipes 7…), InputMap (включая `journal` = Enter), сейв-раундтрип, ID.
+- `test_step2.gd` (139) — станции/мини-игры/физический слой предметов/радио.
+- `test_step3.gd` (560) — сцена, лесопилка (завал, штабель, пилорама, фургон, парник, пикап-границы), Пахарь (3 тира), экспортные заказы, тиры станков 2–3 и автопосадка парника, конвейер (лента/заедание/толчок), журнал, чит по F10 (и отсутствие кнопки чита в паузе), вместимость тачки 6 мест (в длинном цикле — тестовая фикстура на 10), кат-сцены этапов/финал, полный цикл до крафта.
+- `test_story.gd` (219) — сюжет, письма, этапы, ending UI, акты/школа; **акты III–V в живой долине и городе**: 20 домов + парковки + горожане + ярмарка, рецепты и покупка, холод и утепление, 4 заказа Лыкова, личные квесты Степана/Нины/Игната и школа, три этапа ярмарки, шторм и починка (доски/лом + помощь соседа), «Легенда долины» (рецепт, сорт, бутылка, продажа 504 ₽), своя лавка и наценки, визит кредитора.
+- `test_pickup.gd` (103) — пикап (погрузка/рейс/езда/рынок/заправка).
+- `test_presets.gd` (94) — пресеты графики.
 - `run_all_minigames.gd -- --strict` — 259 проверок мини-игр.
 - `--quit-after 60` — smoke-запуск без ошибок.
+- Живые проверки (live-пульт `dev_tools/play.py`, ANGLE): город (дома, парковки, ярмарка, лавка/магазин), кат-сцены 250k/500k, приезд друга, экран выбора, отъезд в город (`celebrity`) и эпилог — скриншоты в `docs/shots/` (дев-артефакты, не в релизе).
 
 Сборка: `.github/workflows/release.yml` по тегу `v*` экспортирует `Windows Forward+` и `Windows GL Compatibility` (`export_presets.cfg`: `exclude_filter="tests/*,dev_tools/*"`). `dev_tools/` в `.gitignore` (локальный live-пульт и вспомогательные скрипты, в репозиторий и сборку не попадают).
 

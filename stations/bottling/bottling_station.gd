@@ -29,6 +29,9 @@ const PRODUCT_BERRY := "bottle_kvass_berry"
 const PRODUCT_HERBAL := "bottle_kvass_herbal"
 ## additive (ключ партии от котла) → сорт бутылки.
 const PRODUCT_BY_ADDITIVE := {"berry": PRODUCT_BERRY, "herbal": PRODUCT_HERBAL}
+## «Легенда долины» (Акт IV): сорт bottle_sort = "legend" даёт свою бутылку.
+const PRODUCT_LEGEND := "bottle_kvass_legend"
+const SORT_LEGEND := "legend"
 
 ## Сорта берём из Ids (core/ids.gd): строки не расползаются по коду.
 const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
@@ -62,6 +65,9 @@ func get_prompt(_player: Node) -> String:
 ## Автомат работает без мини-игры: [E] сразу наливает и закупоривает бутылку.
 ## Без станка — ручной розлив ведром (PouringMinigame).
 func interact(player: Node) -> void:
+	if is_broken():
+		repair_broken()
+		return
 	if not has_auto_bottler():
 		super.interact(player)
 		return
@@ -157,6 +163,9 @@ func batch_item() -> String:
 func product_for(item_id: String) -> String:
 	if item_id == OKROSHKA_KVASS:
 		return PRODUCT_OKROSHKA
+	# «Легенда долины»: базовый fermented_kvass, сорт последней партии — legend.
+	if item_id == KVASS and String(WorldState.batch_quality.get("bottle_sort", SORT_CLASSIC)) == SORT_LEGEND:
+		return PRODUCT_LEGEND
 	# Партия с добавкой сусла даёт свой сорт бутылки, а не классику.
 	var additive := batch_additive()
 	if PRODUCT_BY_ADDITIVE.has(additive):

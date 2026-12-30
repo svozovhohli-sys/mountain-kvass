@@ -69,6 +69,24 @@ const ConveyorScript := preload("res://world/valley/conveyor.gd")
 const CONVEYOR_POSITION := Vector3(14.6, 0.0, 22.6)
 ## Кат-сцены этапов долга 250k/500k (50k — лесопилка, 1M — финал в EndingUi).
 const StoryCutscenesScript := preload("res://world/story_cutscenes.gd")
+## Акт III–V (сюжет полностью): утепление мастерской, купец Лыков, редкие
+## сборы Нины, колесо Матвея, своя лавка у дороги и визит кредитора.
+const ColdPrepPropScript := preload("res://world/landmarks/cold_prep_prop.gd")
+const COLD_PREP_POSITION := Vector3(8.0, 0.0, -8.8)
+const MerchantNpcScript := preload("res://world/landmarks/merchant_npc.gd")
+const MERCHANT_POSITION := Vector3(1.5, 0.0, 52.6)
+const RareHerbPickupScript := preload("res://world/landmarks/rare_herb_pickup.gd")
+const HERB_POSITIONS: Array[Vector3] = [
+	Vector3(-13.5, 0.0, 6.8),
+	Vector3(3.2, 0.0, -16.8),
+	Vector3(27.5, 0.0, 6.0),
+]
+const WheelQuestPropScript := preload("res://world/landmarks/wheel_quest_prop.gd")
+const WHEEL_QUEST_POSITION := Vector3(-1.6, 0.0, -17.2)
+const RoadsideShopPropScript := preload("res://world/landmarks/roadside_shop_prop.gd")
+const ROADSIDE_SHOP_POSITION := Vector3(36.0, 0.0, 53.0)
+const CreditorVisitorScript := preload("res://world/landmarks/creditor_visitor.gd")
+const CREDITOR_POSITION := Vector3(10.8, 0.0, 52.8)
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -318,6 +336,7 @@ func _ready() -> void:
 	_ensure_harvester_prop()
 	_ensure_conveyor()
 	_ensure_story_cutscenes()
+	_ensure_late_story_props()
 	_ensure_sawmill()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
@@ -535,6 +554,52 @@ func _ensure_story_cutscenes() -> void:
 	var cutscenes: Node = StoryCutscenesScript.new()
 	cutscenes.name = "StoryCutscenes"
 	add_child(cutscenes)
+
+
+## Узлы актов III–V: утепление мастерской, купец Лыков, редкие сборы Нины,
+## колесо Матвея, своя лавка и кредитор. Каждый сам решает, когда ему быть
+## видимым (по флагам WorldState), поэтому создаются один раз при старте.
+func _ensure_late_story_props() -> void:
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	if get_node_or_null("ColdPrepProp") == null:
+		var cold: Node3D = ColdPrepPropScript.new()
+		cold.name = "ColdPrepProp"
+		holder.add_child(cold)
+		cold.global_position = _carry_ground_point(COLD_PREP_POSITION, 0.0)
+	if get_node_or_null("MerchantNpc") == null:
+		var merchant: Node3D = MerchantNpcScript.new()
+		merchant.name = "MerchantNpc"
+		holder.add_child(merchant)
+		merchant.global_position = _carry_ground_point(MERCHANT_POSITION, 0.0)
+		merchant.rotation_degrees.y = 180.0
+	for index in HERB_POSITIONS.size():
+		var herb_name := "RareHerb%d" % (index + 1)
+		if get_node_or_null(herb_name) != null:
+			continue
+		var herb: Node3D = RareHerbPickupScript.new()
+		herb.name = herb_name
+		herb.set("herb_index", index)
+		holder.add_child(herb)
+		herb.global_position = _carry_ground_point(HERB_POSITIONS[index], 0.0)
+	if get_node_or_null("WheelQuestProp") == null:
+		var wheel: Node3D = WheelQuestPropScript.new()
+		wheel.name = "WheelQuestProp"
+		holder.add_child(wheel)
+		wheel.global_position = _carry_ground_point(WHEEL_QUEST_POSITION, 0.0)
+	if get_node_or_null("RoadsideShopProp") == null:
+		var shop: Node3D = RoadsideShopPropScript.new()
+		shop.name = "RoadsideShopProp"
+		holder.add_child(shop)
+		shop.global_position = _carry_ground_point(ROADSIDE_SHOP_POSITION, 0.0)
+		shop.rotation_degrees.y = 180.0
+	if get_node_or_null("CreditorVisitor") == null:
+		var creditor: Node3D = CreditorVisitorScript.new()
+		creditor.name = "CreditorVisitor"
+		holder.add_child(creditor)
+		creditor.global_position = _carry_ground_point(CREDITOR_POSITION, 0.0)
+		creditor.rotation_degrees.y = 180.0
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.

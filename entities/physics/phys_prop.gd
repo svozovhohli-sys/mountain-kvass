@@ -25,7 +25,8 @@ const PHYS_MASK := 1
 
 const BOTTLE_IDS: Array[String] = [
 	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_kvass_berry",
-	"bottle_kvass_herbal", "vinegar_kvass", "empty_bottle", "bottle_vinegar",
+	"bottle_kvass_herbal", "bottle_kvass_legend", "vinegar_kvass", "empty_bottle",
+	"bottle_vinegar",
 ]
 ## Масштаб мировой бутылки: общий для модели и коллизии.
 const BOTTLE_SCALE := 1.15
@@ -83,6 +84,8 @@ const KVASS_OKROSHKA_GLASS := Color(0.52, 0.30, 0.12)
 const VINEGAR_GLASS := Color(0.72, 0.76, 0.66)
 const BERRY_GLASS := Color(0.38, 0.10, 0.18)
 const HERBAL_GLASS := Color(0.24, 0.36, 0.15)
+const LEGEND_GLASS := Color(0.56, 0.36, 0.10)
+const LEGEND_LABEL := Color(0.96, 0.88, 0.60)
 const EMPTY_GLASS := Color(0.74, 0.78, 0.72)
 const BERRY_LABEL := Color(0.95, 0.83, 0.85)
 const HERBAL_LABEL := Color(0.88, 0.92, 0.70)
@@ -356,6 +359,9 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 		"bottle_kvass_herbal":
 			glass = HERBAL_GLASS
 			label = HERBAL_LABEL
+		"bottle_kvass_legend":
+			glass = LEGEND_GLASS
+			label = LEGEND_LABEL
 		"vinegar_kvass", "bottle_vinegar":
 			glass = VINEGAR_GLASS
 			label = VINEGAR_LABEL

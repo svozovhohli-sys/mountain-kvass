@@ -56,6 +56,27 @@ const FLAG_FIRST_SALE := "first_sale_done"
 ## Степан отправил игрока искать страницу тетради (после первой партии и станка
 ## или 10 000 ₽, до находки).
 const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
+const StoryQuestsScript := preload("res://core/story_quests.gd")
+
+## Личный квест Степана «Колодец и колесо» (Акт III, личный квест для школы):
+## пока колодец не почищен и колесо Матвея не поставлено — Степан просит.
+const STEPAN_QUEST_LINES := {
+	"start": [
+		"Слышал, колодец во дворе мутнеет? Ещё с той поры, как на карьере гремели. Вода уходит — значит, жила забилась.",
+		"Почисти колодец: две верёвки и две ткани, обвяжись — и вычерпай ил. [R] у колодца.",
+	],
+	"well": [
+		"Колодец чист? Добро. Теперь второе: на ручье вмёрзло старое колесо Матвея.",
+		"Поставь его на место — две доски и одна улучшенная доска. Колесо снова закрутится, и вода пойдёт как надо.",
+	],
+	"wheel": [
+		"Колодец чист, а колесо Матвея всё ждёт. Две доски и одна улучшенная доска — и оно снова закрутится на ручье.",
+	],
+	"done": [
+		"Колесо крутится… Я этот родник чуть не убил. Теперь постерегу.",
+		"Спасибо, сосед. Дверь моего дома для тебя всегда открыта.",
+	],
+}
 
 ## Завязка: долг в миллион — старый кредит прежнего хозяина хутора, долина —
 ## далеко от банков, квас — самый быстрый честный заработок. Дальше — шаги.
@@ -294,6 +315,13 @@ func interact(player: Node) -> void:
 		return
 	_face_player(player)
 
+	# Шторм (Акт IV): Степан бесплатно латает один из сломанных станков.
+	if StoryQuestsScript.storm_active():
+		var fixed := StoryQuestsScript.help_repair_station()
+		if not fixed.is_empty():
+			_show_dialog(["Слышал, ветром печь и котёл повалило? Я подлатал, где расшаталось. Счёт? Убери."])
+			return
+
 	var lines: Array = []
 	if not bool(WorldState.quest_flags.get(FLAG_INTRO, false)):
 		_grant_starter_kit()
@@ -306,8 +334,8 @@ func interact(player: Node) -> void:
 	elif bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
 		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
-		WorldState.quest_flags[Story.FLAG_STEPAN_QUEST_DONE] = true
-		Story.refresh_school_unlock()
+		# Личный квест Степана (stepan_quest_done) теперь закрывается в Акте III
+		# («Колодец и колесо»), а не тетрадью.
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = false
 		# Флаг поставлен напрямую, а гейтованные чертежи (BlueprintPickup) слушают
 		# именно state_changed: без сигнала чертёж разливочного станка оставался
@@ -329,6 +357,8 @@ func interact(player: Node) -> void:
 			and not bool(WorldState.quest_flags.get(FLAG_SAWMILL_GREETED, false)):
 		WorldState.quest_flags[FLAG_SAWMILL_GREETED] = true
 		lines = SAWMILL_CLEARED_LINES.duplicate()
+	elif StoryQuestsScript.stepan_quest_ready():
+		lines = _stepan_quest_lines()
 	elif _pending_act_flag() != "":
 		var act_flag := _pending_act_flag()
 		WorldState.quest_flags[act_flag + ACT_GREETED_SUFFIX] = true
@@ -385,6 +415,22 @@ func _pending_act_flag() -> String:
 			return ""
 		return act_flag
 	return ""
+
+
+## Личный квест Степана: колодец и колесо Матвея (Акт III).
+func _stepan_quest_lines() -> Array:
+	var stage := StoryQuestsScript.stepan_quest_stage()
+	if stage < 1:
+		StoryQuestsScript.stepan_quest_start()
+		return (STEPAN_QUEST_LINES["start"] as Array).duplicate()
+	var well_done := bool(WorldState.quest_flags.get("stepan_well_cleaned", false))
+	var wheel_done := bool(WorldState.quest_flags.get("stepan_wheel_fixed", false))
+	if well_done and wheel_done:
+		StoryQuestsScript.stepan_quest_turn_in()
+		return (STEPAN_QUEST_LINES["done"] as Array).duplicate()
+	if not well_done:
+		return (STEPAN_QUEST_LINES["start"] as Array).duplicate()
+	return (STEPAN_QUEST_LINES["wheel"] as Array).duplicate()
 
 
 ## Текущая цель словами Степана — игрок всегда понимает, что делать дальше.

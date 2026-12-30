@@ -11,6 +11,7 @@ extends InteractableBase
 ## состояние станка — в WorldState.stations[station_id].
 
 const MINIGAME_LAYER_GROUP := "minigame_layer"
+const StoryQuestsScript := preload("res://core/story_quests.gd")
 
 ## Идентификатор станка (должен проходить Ids.is_valid_id).
 @export var station_id: String = ""
@@ -53,16 +54,54 @@ func tier_bonus() -> int:
 	return clampi(upgrade_tier() - 1, 0, 2)
 
 
+## Станок сломан большим штормом (Акт IV): payload.broken = true.
+func is_broken() -> bool:
+	return StoryQuestsScript.station_broken(station_id)
+
+
+## Подсказка починки сломанного станка (2 доски + 1 лом).
+func repair_prompt() -> String:
+	var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(),
+		StoryQuestsScript.STORM_REPAIR_COST)
+	if missing.is_empty():
+		return "[E] Починить станок — 2 доски, 1 лом"
+	return "[E] Починить станок (нужно: %s)" % missing
+
+
+## Починить сломанный станок за доски и лом.
+func repair_broken() -> bool:
+	if not is_broken():
+		return false
+	var result: Dictionary = StoryQuestsScript.repair_station(_item_tree(), _item_origin(), station_id)
+	if not bool(result.get("ok", false)):
+		if String(result.get("error", "")) == "not_enough":
+			EventBus.notification.emit("Для починки не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), StoryQuestsScript.STORM_REPAIR_COST))
+		return false
+	return true
+
+
 func get_prompt(_player: Node) -> String:
 	if _busy:
 		return "…"
+	if is_broken():
+		return repair_prompt()
 	if station_name.is_empty():
 		return super.get_prompt(_player)
 	return "[E] %s" % station_name
 
 
+func get_alt_prompt(_player: Node) -> String:
+	if is_broken():
+		return ""
+	return super.get_alt_prompt(_player)
+
+
 func interact(player: Node) -> void:
 	if _busy or _minigame != null:
+		return
+	if is_broken():
+		repair_broken()
 		return
 	if not Ids.is_valid_id(station_id):
 		push_warning("%s: некорректный station_id '%s'" % [name, station_id])

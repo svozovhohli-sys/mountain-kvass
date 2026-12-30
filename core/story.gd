@@ -105,6 +105,7 @@ const MAIN_MACHINES: Array[String] = [
 ## Явный preload: не зависим от кэша class_name (headless-прогоны и свежие клоны).
 const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
+const StoryQuestsScript := preload("res://core/story_quests.gd")
 
 ## Станки, которые закрывают веху автоматизации (Фаза 2.2).
 const AUTOMATION_MACHINES: Array[String] = [
@@ -529,6 +530,7 @@ func _on_day_changed(day: int, _time_of_day: float) -> void:
 	ValleyContractsScript.ensure_daily(day)
 	ExportOrdersScript.ensure_daily(day)
 	check_act1_finale()
+	StoryQuestsScript.maybe_start_storm()
 
 
 func _on_machine_crafted(machine_id: String) -> void:
@@ -574,6 +576,8 @@ func _check_debt_progress() -> void:
 			# Обновляем остаток в тексте текущей цели.
 			set_step(STEP_PAY_DEBT)
 	advance_act_if_ready()
+	# Акт IV: после летней ярмарки (fair_stage >= 2) начинается большой шторм.
+	StoryQuestsScript.maybe_start_storm()
 
 
 func _offer_ending() -> void:

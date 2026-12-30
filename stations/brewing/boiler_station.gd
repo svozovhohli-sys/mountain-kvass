@@ -78,18 +78,23 @@ func _process(delta: float) -> void:
 ## Автоварка классики с мешалкой (альт-клавиша): мгновенно, качество ok, без мини-игры.
 ## Мешалка убирает охлаждение, поэтому автоварка не ждёт остывания партии.
 func get_alt_prompt(_player: Node) -> String:
-	if not has_auto_stirrer():
+	if is_broken() or not has_auto_stirrer():
 		return ""
 	return "[R] Автоварка классики (мешалка)"
 
 
 func alt_interact(_player: Node) -> void:
+	if is_broken():
+		repair_broken()
+		return
 	if not has_auto_stirrer() or _busy or _minigame != null:
 		return
 	boil("ok", 1.0)
 
 
 func get_prompt(player: Node) -> String:
+	if is_broken():
+		return repair_prompt()
 	var temp := wort_temp()
 	if temp > PITCH_MAX_TEMP:
 		if has_auto_stirrer():

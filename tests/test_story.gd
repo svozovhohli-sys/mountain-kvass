@@ -9,6 +9,7 @@ extends SceneTree
 
 const VALLEY_PATH := "res://world/valley/valley.tscn"
 const CITY_GATE_PATH := "res://world/landmarks/city_gate.gd"
+const ItemAccessScript := preload("res://core/item_access.gd")
 
 var _world: Node
 var _bus: Node
@@ -16,6 +17,7 @@ var _story: Node
 
 var _failures := 0
 var _checks := 0
+var _valley: Node = null
 
 
 func _init() -> void:
@@ -42,6 +44,7 @@ func _init() -> void:
 	_test_acts_2_to_5()
 	await _test_act1_intro()
 	await _test_valley_flow()
+	await _test_acts_3_to_5_gameplay()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
 	if _failures == 0:
@@ -598,6 +601,417 @@ func _test_acts_2_to_5() -> void:
 	_world.quest_flags["school_unlocked"] = true
 	_check(bool(_story.is_school_ending_unlocked()), "школа открыта по флагу school_unlocked")
 	_world.reset_new_game()
+
+
+# ---------------------------------------------------------------------------
+# Акты III–V в живой долине: холод, Лыков, личные квесты, ярмарка, шторм,
+# своя лавка, кредитор, рецепты, «Легенда долины», город с домами и жителями
+# ---------------------------------------------------------------------------
+
+func _give_near(origin: Vector3, item_id: String, qty: int = 1) -> void:
+	ItemAccessScript.give_near(self, origin, item_id, qty, true)
+
+
+func _layer_dialog(node_name: String) -> Node:
+	var layer := _valley.get_node_or_null("MinigameLayer")
+	return layer.get_node_or_null(node_name) if layer != null else null
+
+
+func _close_layer_dialog(node_name: String) -> void:
+	var dialog := _layer_dialog(node_name)
+	if dialog != null:
+		dialog.call("cancel")
+	await process_frame
+
+
+func _test_acts_3_to_5_gameplay() -> void:
+	print("\n[Акты III–V: механики в долине и городе]")
+	var _sq = load("res://core/story_quests.gd")
+	var packed: PackedScene = load(VALLEY_PATH)
+	if packed == null:
+		_check(false, "valley.tscn загружается")
+		return
+	_valley = packed.instantiate()
+	root.add_child(_valley)
+	await process_frame
+	await process_frame
+	var player: Node = _valley.get_node_or_null("Player")
+	_check(player != null, "игрок в долине есть")
+	if player == null:
+		_valley.queue_free()
+		return
+	# Игрок далеко от всех проверяемых точек: предметы «у объекта» не попадут в руки.
+	(player as Node3D).global_position = Vector3(-34.0, 1.0, 12.0)
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
+	await process_frame
+
+	# --- Город: дома, жители, ярмарка -------------------------------------
+	var city := _valley.get_node_or_null("City")
+	_check(city != null, "зона города есть")
+	_check(city != null and city.get_node_or_null("CityHouses") != null,
+		"в городе есть дома (CityHouses)")
+	var house_bodies := 0
+	if city != null:
+		for child in city.get_children():
+			if String(child.name).begins_with("HouseBody_"):
+				house_bodies += 1
+	_check(house_bodies == 20, "в городе 20 домов с коллизиями (%d)" % house_bodies)
+	_check(city.get_node_or_null("CityParking") != null, "у магазинов есть парковки (CityParking)")
+	_check(city.get_node_or_null("CityGreenery") != null, "фонари и деревья города на месте (CityGreenery)")
+	var residents := city.get_node_or_null("Residents") if city != null else null
+	_check(residents != null and residents.get_child_count() == 4,
+		"в городе 4 жителя с репликами")
+	var fair := city.get_node_or_null("Fair") if city != null else null
+	_check(fair != null, "ярмарка на перевале стоит в городе")
+	if fair != null:
+		_check(String(fair.call("get_prompt", player)).contains("откроется"),
+			"до Акта IV ярмарка закрыта")
+		fair.call("interact", player)
+		await process_frame
+		_check(_layer_dialog("FairDialog") != null, "закрытая ярмарка объясняет, когда откроется")
+		await _close_layer_dialog("FairDialog")
+	# Тачка: 6 мест (проверка в цикле test_step3), здесь — размер по умолчанию.
+	var cart_node := _valley.get_node_or_null("Stations/HandcartProp")
+	_check(cart_node != null and int(cart_node.get("max_items")) == 6,
+		"вместимость тачки по умолчанию — 6 мест")
+
+	# --- Рецепты кваса в магазине города ----------------------------------
+	var supply = load("res://ui/shop_ui.gd").new()
+	supply.name = "SupplyUiStory"
+	supply.mode = "city_supply"
+	supply.shop_point = Vector3(480.0, 0.0, 59.0)
+	supply.title = "Магазин товаров"
+	_valley.get_node("MinigameLayer").add_child(supply)
+	await process_frame
+	_world.apply_intent({"action": "add_money", "amount": 100_000})
+	var supply_money_before := int(_world.money)
+	_check(bool(supply.call("buy_recipe", "recipe_okroshka")), "рецепт окрошечного куплен")
+	_check(bool(_world.quest_flags.get("recipe_okroshka", false)), "флаг recipe_okroshka")
+	_check_eq(int(_world.money), supply_money_before - 8000, "рецепт окрошечного списал 8 000 ₽")
+	_check(bool(supply.call("buy_recipe", "recipe_berry")), "рецепт ягодного настоя куплен")
+	_check(bool(supply.call("buy_recipe", "recipe_herbal")), "рецепт травяного настоя куплен")
+	_check(not bool(supply.call("buy_recipe", "recipe_legend")),
+		"рецепт «Легенды долины» не продаётся до летней ярмарки")
+	_check(not bool(_world.quest_flags.get("recipe_legend", false)),
+		"флаг recipe_legend до ярмарки не ставится")
+	_check(_sq.infusion_known("berry"), "рецепт открывает ягодный настой")
+	_check(_sq.berry_known() and _sq.herbal_known(),
+		"рецепты открывают ягодный и травяной сорта в продаже")
+	supply.queue_free()
+	await process_frame
+
+	# --- Акт III: холод в мастерской --------------------------------------
+	_world.reset_new_game()
+	_world.quest_flags["act2_done"] = true
+	_bus.emit_signal("state_changed", "act2_done")
+	await process_frame
+	var cold := _valley.get_node_or_null("Stations/ColdPrepProp")
+	_check(cold != null and cold.visible, "в Акте III виден щит утепления у сарая")
+	_check(_sq.cold_season(), "холод Акта III активен до утепления")
+	var barrel := _valley.get_node_or_null("Stations/BarrelStation")
+	_give_near(barrel.global_position, "wort_bucket", 1)
+	_give_near(barrel.global_position, "yeast", 1)
+	_world.batch_quality["wort_temp"] = 20.0
+	_check(bool(barrel.call("ferment", "optimal")), "холодная закладка в бочку проходит")
+	_check_eq(String(_world.batch_quality.get("ferment", "")), "under",
+		"без утепления оптимум брожения превращается в недоброд")
+	_give_near(cold.global_position, "boards", 4)
+	_give_near(cold.global_position, "cloth", 2)
+	_give_near(cold.global_position, "rope", 2)
+	cold.call("interact", player)
+	_check(bool(_world.quest_flags.get("cold_prep_done", false)), "утепление ставит cold_prep_done")
+	_check(not _sq.cold_season(), "после утепления холод не мешает")
+	_give_near(barrel.global_position, "wort_bucket", 1)
+	_give_near(barrel.global_position, "yeast", 1)
+	_check(bool(barrel.call("ferment", "optimal")), "вторая закладка после утепления")
+	_check_eq(String(_world.batch_quality.get("ferment", "")), "optimal",
+		"в утеплённой мастерской брожение снова optimal")
+
+	# --- Акт III: купец Лыков (4 заказа) ----------------------------------
+	var merchant := _valley.get_node_or_null("Stations/MerchantNpc")
+	_check(merchant != null and merchant.visible, "купец Лыков ждёт у дороги в Акте III")
+	if merchant != null:
+		_give_near(merchant.global_position, "bottle_kvass_classic", 6)
+		var money_m := int(_world.money)
+		merchant.call("interact", player)
+		await process_frame
+		_check(_layer_dialog("MerchantDialog") != null, "Лыков открывает диалог заказа")
+		_check_eq(_sq.merchant_stage(), 1, "первый заказ Лыкова (чайная) сдан")
+		_check_eq(int(_world.money), money_m + 1500, "Лыков заплатил 1500 ₽ за первый заказ")
+		await _close_layer_dialog("MerchantDialog")
+		# Без бутылок заказ не идёт.
+		merchant.call("interact", player)
+		await process_frame
+		_check_eq(_sq.merchant_stage(), 1, "без кваса второй заказ не сдаётся")
+		await _close_layer_dialog("MerchantDialog")
+		_give_near(merchant.global_position, "bottle_kvass_okroshka", 4)
+		_give_near(merchant.global_position, "bottle_kvass_berry", 4)
+		merchant.call("interact", player)
+		await process_frame
+		_check_eq(_sq.merchant_stage(), 2, "свадьба в долине сдана (2-й заказ)")
+		await _close_layer_dialog("MerchantDialog")
+		_give_near(merchant.global_position, "bottle_kvass_herbal", 6)
+		_give_near(merchant.global_position, "bottle_kvass_classic", 6)
+		merchant.call("interact", player)
+		await process_frame
+		_check_eq(_sq.merchant_stage(), 3, "лесхоз сдан (3-й заказ)")
+		await _close_layer_dialog("MerchantDialog")
+		_give_near(merchant.global_position, "bottle_kvass_classic", 6)
+		_give_near(merchant.global_position, "bottle_kvass_herbal", 6)
+		merchant.call("interact", player)
+		await process_frame
+		_check_eq(_sq.merchant_stage(), 4, "слепая проба санатория сдана (4-й заказ)")
+		_check(bool(_world.quest_flags.get("merchant_rival_done", false)),
+			"после 4-го заказа Лыков уехал (merchant_rival_done)")
+		_check(not merchant.visible, "уехавший Лыков скрыт")
+		await _close_layer_dialog("MerchantDialog")
+
+	# --- Акт III: личный квест Степана (колодец и колесо) ------------------
+	var stepan := _valley.get_node_or_null("Stations/Stepan")
+	_world.quest_flags["stepan_intro_done"] = true
+	_world.quest_flags["first_sale_done"] = true
+	_world.quest_flags["stepan_reward_paid"] = true
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["notebook_found"] = true
+	_bus.emit_signal("state_changed", "test")
+	stepan.call("interact", player)
+	await process_frame
+	_check_eq(_sq.stepan_quest_stage(), 1, "Степан начал квест «Колодец и колесо»")
+	await _close_layer_dialog("StepanDialog")
+	var well := _valley.get_node_or_null("Stations/Well")
+	_check(well != null and String(well.call("get_alt_prompt", player)).contains("Почистить"),
+		"у колодца появилась [R] «Почистить колодец»")
+	_give_near(well.global_position, "rope", 2)
+	_give_near(well.global_position, "cloth", 2)
+	well.call("alt_interact", player)
+	_check(bool(_world.quest_flags.get("stepan_well_cleaned", false)), "колодец почищен")
+	var wheel := _valley.get_node_or_null("Stations/WheelQuestProp")
+	_check(wheel != null and wheel.visible, "колесо Матвея ждёт у ручья")
+	_give_near(wheel.global_position, "boards", 2)
+	_give_near(wheel.global_position, "fine_boards", 1)
+	wheel.call("interact", player)
+	_check(bool(_world.quest_flags.get("stepan_wheel_fixed", false)), "колесо Матвея поставлено")
+	stepan.call("interact", player)
+	await process_frame
+	_check(bool(_world.quest_flags.get("stepan_quest_done", false)),
+		"квест Степана закрыт разговором (stepan_quest_done)")
+	await _close_layer_dialog("StepanDialog")
+
+	# --- Акт III: личный квест Нины (редкий сбор) --------------------------
+	var nina := _valley.get_node_or_null("ValleyBuilder/BabaNina")
+	_world.quest_flags["nina_met"] = true
+	_world.quest_flags["forage_lesson_done"] = true
+	_world.quest_flags["contracts_lesson_done"] = true
+	_world.quest_flags["act2_done_nina_greeted"] = true
+	_bus.emit_signal("state_changed", "test")
+	nina.call("interact", player)
+	await process_frame
+	_check_eq(_sq.nina_quest_stage(), 1, "Нина начал квест «Редкий горный сбор»")
+	await _close_layer_dialog("BabaNinaDialog")
+	for index in _sq.NINA_HERBS.size():
+		var herb := _valley.get_node_or_null("Stations/RareHerb%d" % (index + 1))
+		_check(herb != null and herb.visible, "редкий сбор %d виден в долине" % (index + 1))
+		if herb != null:
+			herb.call("interact", player)
+			_check(not herb.visible, "собранный редкий сбор %d исчезает" % (index + 1))
+	_check_eq(_sq.nina_herbs_count(), 3, "собраны все 3 редких сбора")
+	nina.call("interact", player)
+	await process_frame
+	_check(bool(_world.quest_flags.get("nina_quest_done", false)),
+		"квест Нины закрыт (nina_quest_done)")
+	await _close_layer_dialog("BabaNinaDialog")
+
+	# --- Акт III: личный квест Игната (кеговая установка) ------------------
+	var ignat := _valley.get_node_or_null("ValleyBuilder/MasterIgnat")
+	_world.quest_flags["ignat_met"] = true
+	_world.quest_flags["truck_unlocked"] = true
+	_world.quest_flags["ignat_truck_note_seen"] = true
+	_world.quest_flags["act2_done_ignat_greeted"] = true
+	_bus.emit_signal("state_changed", "test")
+	ignat.call("interact", player)
+	await process_frame
+	_check_eq(_sq.ignat_quest_stage(), 1, "Игнат начал квест «Кеговая установка»")
+	await _close_layer_dialog("MasterIgnatDialog")
+	_give_near(ignat.global_position, "fine_boards", 4)
+	_give_near(ignat.global_position, "scrap_metal", 6)
+	_give_near(ignat.global_position, "rope", 2)
+	ignat.call("interact", player)
+	await process_frame
+	_check(bool(_world.quest_flags.get("ignat_quest_done", false)),
+		"квест Игната закрыт (ignat_quest_done)")
+	await _close_layer_dialog("MasterIgnatDialog")
+	# Школа: три личных квеста + 5 основных станков.
+	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter", "auto_bottler"]:
+		if not (_world.machines_built as Array).has(machine_id):
+			_world.machines_built.append(machine_id)
+	_check(bool(_story.is_school_ending_unlocked()),
+		"три личных квеста и станки открывают школу квасоваров")
+
+	# --- Акт IV: три ярмарки, шторм, «Легенда долины», золотой знак -------
+	_world.reset_new_game()
+	_world.quest_flags["act3_done"] = true
+	_bus.emit_signal("state_changed", "act3_done")
+	_bus.emit_signal("state_changed", "test")
+	await process_frame
+	var fair_pos: Vector3 = fair.global_position
+	# Весна: «к жаре».
+	_give_near(fair_pos, "bottle_kvass_okroshka", 4)
+	_give_near(fair_pos, "bottle_kvass_berry", 4)
+	_give_near(fair_pos, "bottle_kvass_classic", 2)
+	var money_fair := int(_world.money)
+	fair.call("interact", player)
+	await process_frame
+	_check_eq(_sq.fair_stage(), 1, "весенняя ярмарка пройдена (этап 1)")
+	_check_eq(int(_world.money), money_fair + 8000, "весенняя ярмарка заплатила 8000 ₽")
+	await _close_layer_dialog("FairDialog")
+	# Лето: «к мясу» → рецепт легенды + шторм.
+	_give_near(fair_pos, "bottle_kvass_classic", 4)
+	_give_near(fair_pos, "bottle_kvass_herbal", 4)
+	_give_near(fair_pos, "bottle_kvass_berry", 4)
+	fair.call("interact", player)
+	await process_frame
+	_check_eq(_sq.fair_stage(), 2, "летняя ярмарка пройдена (этап 2)")
+	_check(bool(_world.quest_flags.get("legend_recipe_unlocked", false)),
+		"летняя ярмарка открыла рецепт «Легенды долины»")
+	_check(bool(_world.quest_flags.get("storm_active", false)), "после летней ярмарки начался шторм")
+	await _close_layer_dialog("FairDialog")
+	_check(_sq.station_broken("stepan_oven_01")
+		and _sq.station_broken("stepan_boiler_01"),
+		"шторм сломал печь и котёл")
+	var oven := _valley.get_node_or_null("Stations/OvenStation")
+	_check(String(oven.call("get_prompt", player)).contains("Починить"),
+		"сломанная печь предлагает починку")
+	oven.call("interact", player)
+	_check(_sq.station_broken("stepan_oven_01"),
+		"без досок и лома печь не чинится")
+	_give_near(oven.global_position, "boards", 2)
+	_give_near(oven.global_position, "scrap_metal", 1)
+	oven.call("interact", player)
+	_check(not _sq.station_broken("stepan_oven_01"), "печь починена досками и ломом")
+	_check(not bool(_world.quest_flags.get("storm_survived", false)),
+		"пока котёл сломан, шторм не пережит")
+	# Котёл чинит Степан бесплатно (помощь соседей).
+	stepan.call("interact", player)
+	await process_frame
+	_check(not _sq.station_broken("stepan_boiler_01"),
+		"Степан бесплатно починил котёл")
+	_check(bool(_world.quest_flags.get("storm_survived", false)), "шторм пережит (storm_survived)")
+	await _close_layer_dialog("StepanDialog")
+	_check(not bool(_world.quest_flags.get("storm_active", false)), "флаг storm_active снят")
+	# Осень: «детям» → золотой знак.
+	_give_near(fair_pos, "bottle_kvass_berry", 6)
+	_give_near(fair_pos, "bottle_kvass_okroshka", 4)
+	_give_near(fair_pos, "bottle_kvass_herbal", 4)
+	fair.call("interact", player)
+	await process_frame
+	_check_eq(_sq.fair_stage(), 3, "осенняя ярмарка пройдена (этап 3)")
+	_check(bool(_world.quest_flags.get("fair_golden_mark", false)),
+		"осенняя ярмарка дала золотой знак качества")
+	await _close_layer_dialog("FairDialog")
+	_check(_sq.sale_price(100, false) == 120, "золотой знак даёт +20% к цене")
+
+	# Рецепт «Легенды долины» в магазине города → сорт legend в бочке → бутылка.
+	var supply2 = load("res://ui/shop_ui.gd").new()
+	supply2.name = "SupplyUiLegend"
+	supply2.mode = "city_supply"
+	supply2.shop_point = Vector3(480.0, 0.0, 59.0)
+	supply2.title = "Магазин товаров"
+	_valley.get_node("MinigameLayer").add_child(supply2)
+	await process_frame
+	_world.apply_intent({"action": "add_money", "amount": 50_000})
+	_check(bool(supply2.call("buy_recipe", "recipe_legend")), "рецепт «Легенды долины» куплен после ярмарки")
+	_check(_sq.legend_available(), "сорт «Легенда долины» доступен")
+	supply2.queue_free()
+	await process_frame
+	_world.batch_quality["sort"] = "classic_rye"
+	barrel.call("alt_interact", player)
+	barrel.call("alt_interact", player)
+	_check_eq(String(_world.batch_quality.get("sort", "")), "legend",
+		"бочка переключает сорт на «Легенду долины»")
+	_give_near(barrel.global_position, "wort_bucket", 1)
+	_give_near(barrel.global_position, "yeast", 1)
+	_world.batch_quality["wort_temp"] = 20.0
+	_check(bool(barrel.call("ferment", "optimal")), "«Легенда долины» бродит")
+	var bottling := _valley.get_node_or_null("Stations/BottlingStation")
+	_give_near(bottling.global_position, "empty_bottle", 1)
+	_check(bool(bottling.call("bottle", "ok")), "«Легенда долины» разливается")
+	_check(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_legend") >= 1,
+		"получилась бутылка bottle_kvass_legend")
+	var legend_ui = load("res://ui/shop_ui.gd").new()
+	legend_ui.name = "LegendShopUi"
+	legend_ui.shop_point = Vector3(50.0, 0.0, 50.0)
+	_valley.get_node("MinigameLayer").add_child(legend_ui)
+	await process_frame
+	ItemAccessScript.give_near(self, legend_ui.shop_point, "bottle_kvass_legend", 1, true)
+	var before_legend := int(_world.money)
+	_check_eq(int(legend_ui.call("legend_price")), 504,
+		"«Легенда долины» с золотым знаком стоит 504 ₽ (420 × 1.2)")
+	legend_ui.call("sell_legend")
+	_check_eq(int(_world.money), before_legend + 504, "лавка купила «Легенду долины» за 504 ₽")
+	legend_ui.queue_free()
+	await process_frame
+
+	# --- Акт V: своя лавка, цена, визит кредитора --------------------------
+	_world.reset_new_game()
+	_world.quest_flags["act4_done"] = true
+	_bus.emit_signal("state_changed", "act4_done")
+	_bus.emit_signal("state_changed", "test")
+	await process_frame
+	var roadside := _valley.get_node_or_null("Stations/RoadsideShopProp")
+	_check(roadside != null and roadside.visible, "в Акте V видно место под свою лавку")
+	_world.apply_intent({"action": "add_money", "amount": 60_000})
+	_give_near(roadside.global_position, "boards", 6)
+	_give_near(roadside.global_position, "fine_boards", 2)
+	roadside.call("interact", player)
+	_check(bool(_world.quest_flags.get("roadside_shop_open", false)), "своя лавка построена")
+	_check_eq(int(_world.money), 10_000, "постройка лавки списала 50 000 ₽")
+	_check(String(roadside.call("get_prompt", player)).contains("Своя лавка"),
+		"построенная лавка предлагает продать квас")
+	var creditor := _valley.get_node_or_null("Stations/CreditorVisitor")
+	_check(creditor != null and creditor.visible, "после постройки лавки у ящика ждёт кредитор")
+	creditor.call("interact", player)
+	await process_frame
+	_check(_layer_dialog("CreditorDialog") != null, "кредитор открывает диалог")
+	_check(bool(_world.quest_flags.get("creditor_visit_done", false)),
+		"визит кредитора отмечен (creditor_visit_done)")
+	_check(not creditor.visible, "после визита кредитор уходит")
+	await _close_layer_dialog("CreditorDialog")
+	# Своя лавка: продажа в один клик с наценкой.
+	var own = load("res://ui/shop_ui.gd").new()
+	own.name = "OwnShopUiTest"
+	own.mode = "own_shop"
+	own.title = "Своя лавка"
+	own.shop_point = roadside.global_position
+	_valley.get_node("MinigameLayer").add_child(own)
+	await process_frame
+	_check(own.get("_own_price_flow") != null, "у своей лавки есть выбор цены")
+	var base_price := int(own.call("bottle_price"))
+	_give_near(own.shop_point, "bottle_kvass_classic", 1)
+	var before_own := int(_world.money)
+	own.call("sell_bottle")
+	_check_eq(int(_world.money), before_own + int(round(float(base_price) * 1.15)),
+		"своя лавка: «по совести» +15% (в один клик, без торга)")
+	own.call("set_own_price_mode", 1)
+	_give_near(own.shop_point, "bottle_kvass_classic", 1)
+	before_own = int(_world.money)
+	own.call("sell_bottle")
+	_check_eq(int(_world.money), before_own + base_price, "своя лавка: «вровень» — базовая цена")
+	own.call("set_own_price_mode", 2)
+	_world.quest_flags["fair_golden_mark"] = true
+	_give_near(own.shop_point, "bottle_kvass_classic", 1)
+	before_own = int(_world.money)
+	own.call("sell_bottle")
+	_check_eq(int(_world.money), before_own + int(round(float(base_price) * 1.2 * 1.3)),
+		"своя лавка: наценка +30% складывается с золотым знаком (+20%)")
+	own.queue_free()
+	await process_frame
+
+	_valley.queue_free()
+	await process_frame
+	_valley = null
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
 
 
 func _count_notes(notes: Array[String], needle: String) -> int:

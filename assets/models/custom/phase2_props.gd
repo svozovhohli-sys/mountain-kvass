@@ -264,6 +264,165 @@ static func build_master_ignat() -> Node3D:
 	return _finish(st, "MasterIgnat")
 
 
+## Купец Аркадий Лыков (Акт III): городское пальто, котелок, трость и
+## самодовольная ухмылка. Ступни на y = 0, лицом к +Z.
+static func build_merchant_lykov() -> Node3D:
+	var st := _begin()
+	var coat := Color(0.36, 0.30, 0.22)
+	var coat_dark := Color(0.24, 0.20, 0.15)
+	var trousers := Color(0.20, 0.21, 0.26)
+	var boots := Color(0.14, 0.10, 0.08)
+	var hat := Color(0.16, 0.15, 0.15)
+	var scarf := Color(0.56, 0.20, 0.18)
+	var hair := Color(0.30, 0.21, 0.14)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.055, 0.06),
+			Vector3(0.066, 0.060, 0.135), 14, 8, boots)
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.47, 0.0),
+			Vector3(0.082, 0.40, 0.090), 14, 8, trousers)
+	# Пальто до колен, с талией и воротником.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.235, 0.42), Vector2(0.252, 0.62), Vector2(0.238, 0.86),
+		Vector2(0.244, 1.08), Vector2(0.252, 1.30), Vector2(0.222, 1.41),
+		Vector2(0.150, 1.48), Vector2(0.090, 1.50),
+	], 22, coat, 0.86, false, true)
+	# Борт и пуговицы пальто.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.06, 0.222), Vector3(0.030, 0.44, 0.020), 12, 8, coat_dark)
+	for i in 4:
+		_ellipsoid_smooth(st, Vector3(0.075, 1.28 - float(i) * 0.15, 0.226),
+			Vector3(0.016, 0.016, 0.010), 10, 6, Color(0.78, 0.62, 0.28))
+	# Шарф, шея, голова.
+	_torus_smooth(st, Vector3(0.0, 1.485, 0.0), 0.108, 0.094, 0.032, 22, 8, scarf)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.52, 0.01), Vector3(0.055, 0.07, 0.055), 14, 8, SKIN.darkened(0.05))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.645, 0.01), Vector3(0.116, 0.134, 0.116), 20, 12, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.665, -0.03), Vector3(0.122, 0.10, 0.116), 18, 8, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.635, 0.112), Vector3(0.022, 0.032, 0.026), 10, 6, SKIN.darkened(0.06))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.046, 1.665, 0.106), Vector3(0.014, 0.011, 0.009), 10, 6, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.047, 1.695, 0.103), Vector3(0.024, 0.007, 0.008), 10, 6,
+			hair.darkened(0.2), Basis(Vector3.FORWARD, side * 0.22))
+	# Ухмылка и тонкие усы.
+	_ellipsoid_smooth(st, Vector3(0.0, 1.588, 0.112), Vector3(0.038, 0.009, 0.012), 12, 6,
+		SKIN.darkened(0.35), Basis(Vector3.FORWARD, 0.12))
+	# Котелок: поля и тулья.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.205, 1.735), Vector2(0.205, 1.752), Vector2(0.130, 1.762),
+	], 22, hat, 1.0, true, false)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.130, 1.762), Vector2(0.132, 1.82), Vector2(0.118, 1.856),
+		Vector2(0.070, 1.875), Vector2(0.0, 1.880),
+	], 22, hat, 1.0, false, true)
+	_torus_smooth(st, Vector3(0.0, 1.775, 0.0), 0.132, 0.132, 0.012, 22, 6, coat_dark)
+	# Руки: одна с тростью, другая у кармана.
+	_tube_smooth(st, [Vector3(-0.245, 1.36, 0.0), Vector3(-0.29, 1.12, 0.03),
+		Vector3(-0.31, 0.95, 0.10), Vector3(-0.30, 0.92, 0.16)],
+		[0.072, 0.066, 0.056, 0.046], 12, coat)
+	_ellipsoid_smooth(st, Vector3(-0.30, 0.90, 0.17), Vector3(0.042, 0.052, 0.042), 12, 7, SKIN)
+	_tube_smooth(st, [Vector3(-0.30, 0.86, 0.19), Vector3(-0.30, 0.52, 0.24),
+		Vector3(-0.295, 0.10, 0.27)], [0.018, 0.016, 0.015], 10, coat_dark)
+	_tube_smooth(st, [Vector3(0.245, 1.36, 0.0), Vector3(0.285, 1.14, 0.04),
+		Vector3(0.27, 0.98, 0.10)], [0.072, 0.066, 0.050], 12, coat)
+	_ellipsoid_smooth(st, Vector3(0.265, 0.94, 0.12), Vector3(0.044, 0.055, 0.044), 12, 7, SKIN)
+	return _finish(st, "MerchantLykov")
+
+
+## Кредитор (Акт V): человек в городском пальто и шляпе, с папкой. y = 0, +Z.
+static func build_creditor() -> Node3D:
+	var st := _begin()
+	var coat := Color(0.18, 0.20, 0.26)
+	var coat_dark := Color(0.12, 0.13, 0.17)
+	var trousers := Color(0.18, 0.19, 0.22)
+	var boots := Color(0.10, 0.09, 0.09)
+	var hat := Color(0.14, 0.13, 0.13)
+	var hair := Color(0.32, 0.31, 0.30)
+	var folder := Color(0.48, 0.34, 0.20)
+	var paper := Color(0.90, 0.87, 0.78)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.055, 0.06),
+			Vector3(0.066, 0.060, 0.135), 14, 8, boots)
+		_ellipsoid_smooth(st, Vector3(side * 0.11, 0.47, 0.0),
+			Vector3(0.082, 0.40, 0.090), 14, 8, trousers)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.240, 0.38), Vector2(0.258, 0.64), Vector2(0.242, 0.90),
+		Vector2(0.250, 1.10), Vector2(0.258, 1.32), Vector2(0.225, 1.43),
+		Vector2(0.152, 1.50), Vector2(0.092, 1.52),
+	], 22, coat, 0.86, false, true)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.08, 0.228), Vector3(0.030, 0.46, 0.020), 12, 8, coat_dark)
+	_torus_smooth(st, Vector3(0.0, 1.505, 0.0), 0.108, 0.094, 0.032, 22, 8, coat_dark)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.545, 0.01), Vector3(0.055, 0.07, 0.055), 14, 8, SKIN.darkened(0.06))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.67, 0.01), Vector3(0.116, 0.134, 0.116), 20, 12, SKIN.darkened(0.04))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.70, -0.03), Vector3(0.120, 0.085, 0.114), 18, 8, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.66, 0.112), Vector3(0.022, 0.032, 0.026), 10, 6, SKIN.darkened(0.10))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.046, 1.69, 0.106), Vector3(0.014, 0.011, 0.009), 10, 6, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.047, 1.72, 0.103), Vector3(0.024, 0.006, 0.008), 10, 6,
+			hair, Basis(Vector3.FORWARD, side * 0.10))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.615, 0.112), Vector3(0.032, 0.006, 0.010), 12, 6, SKIN.darkened(0.36))
+	# Шляпа с полями и тульей.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.225, 1.765), Vector2(0.225, 1.785), Vector2(0.125, 1.80),
+	], 22, hat, 1.0, true, false)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.125, 1.80), Vector2(0.122, 1.845), Vector2(0.108, 1.885),
+		Vector2(0.070, 1.905), Vector2(0.0, 1.91),
+	], 22, hat, 1.0, false, true)
+	_torus_smooth(st, Vector3(0.0, 1.815, 0.0), 0.126, 0.126, 0.012, 22, 6, coat_dark)
+	# Руки: левая прижимает папку к боку, правая опущена.
+	_tube_smooth(st, [Vector3(0.25, 1.37, 0.0), Vector3(0.29, 1.16, 0.04),
+		Vector3(0.27, 1.02, 0.12)], [0.072, 0.066, 0.052], 12, coat)
+	_ellipsoid_smooth(st, Vector3(0.26, 0.98, 0.15), Vector3(0.045, 0.055, 0.044), 12, 7, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.31, 1.08, 0.13), Vector3(0.050, 0.24, 0.150), 12, 8, folder,
+		Basis(Vector3.BACK, -0.14))
+	_ellipsoid_smooth(st, Vector3(0.306, 1.10, 0.17), Vector3(0.040, 0.20, 0.100), 12, 8, paper,
+		Basis(Vector3.BACK, -0.14))
+	_tube_smooth(st, [Vector3(-0.25, 1.37, 0.0), Vector3(-0.295, 1.13, 0.03),
+		Vector3(-0.31, 0.92, 0.08)], [0.072, 0.066, 0.056], 12, coat)
+	_ellipsoid_smooth(st, Vector3(-0.31, 0.86, 0.09), Vector3(0.044, 0.058, 0.046), 12, 7, SKIN)
+	return _finish(st, "Creditor")
+
+
+## Горожанин (жители города): пальто/кафтан, шапка, optional фартук. y = 0, +Z.
+static func build_citizen(coat: Color, hat: Color, apron: Color = Color(0, 0, 0)) -> Node3D:
+	var st := _begin()
+	var trousers := Color(0.22, 0.23, 0.28)
+	var boots := Color(0.20, 0.14, 0.10)
+	var shirt := Color(0.78, 0.73, 0.62)
+	var hair := Color(0.30, 0.21, 0.14)
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.105, 0.055, 0.06),
+			Vector3(0.064, 0.058, 0.13), 14, 8, boots)
+		_ellipsoid_smooth(st, Vector3(side * 0.105, 0.44, 0.0),
+			Vector3(0.080, 0.38, 0.088), 14, 8, trousers)
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.220, 0.50), Vector2(0.238, 0.70), Vector2(0.226, 0.92),
+		Vector2(0.236, 1.12), Vector2(0.232, 1.32), Vector2(0.200, 1.42),
+		Vector2(0.140, 1.48), Vector2(0.088, 1.50),
+	], 22, coat, 0.86, false, true)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.24, 0.192), Vector3(0.085, 0.20, 0.035), 14, 8, shirt)
+	if apron != Color(0, 0, 0):
+		_ellipsoid_smooth(st, Vector3(0.0, 0.92, 0.205), Vector3(0.18, 0.36, 0.025), 16, 8, apron)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.525, 0.01), Vector3(0.055, 0.07, 0.055), 14, 8, SKIN.darkened(0.05))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.645, 0.01), Vector3(0.114, 0.132, 0.114), 20, 12, SKIN)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.66, -0.03), Vector3(0.118, 0.09, 0.112), 18, 8, hair)
+	_ellipsoid_smooth(st, Vector3(0.0, 1.635, 0.110), Vector3(0.021, 0.031, 0.026), 10, 6, SKIN.darkened(0.06))
+	for side: float in [-1.0, 1.0]:
+		_ellipsoid_smooth(st, Vector3(side * 0.045, 1.662, 0.104), Vector3(0.014, 0.011, 0.009), 10, 6, EYE)
+		_ellipsoid_smooth(st, Vector3(side * 0.046, 1.692, 0.101), Vector3(0.023, 0.006, 0.008), 10, 6,
+			hair.darkened(0.15), Basis(Vector3.FORWARD, side * 0.16))
+	_ellipsoid_smooth(st, Vector3(0.0, 1.588, 0.110), Vector3(0.030, 0.007, 0.010), 12, 6, SKIN.darkened(0.34))
+	# Шапка-колпак с опушкой.
+	_lathe_smooth(st, Vector3.ZERO, [
+		Vector2(0.128, 1.70), Vector2(0.126, 1.745), Vector2(0.112, 1.80),
+		Vector2(0.075, 1.84), Vector2(0.0, 1.855),
+	], 20, hat, 1.0, false, true)
+	_torus_smooth(st, Vector3(0.0, 1.71, 0.0), 0.126, 0.126, 0.024, 20, 6, shirt.darkened(0.15))
+	for side: float in [-1.0, 1.0]:
+		_tube_smooth(st, [Vector3(side * 0.232, 1.36, 0.0), Vector3(side * 0.275, 1.13, 0.03),
+			Vector3(side * 0.288, 0.94, 0.08)], [0.070, 0.064, 0.052], 12, coat)
+		_ellipsoid_smooth(st, Vector3(side * 0.29, 0.87, 0.09), Vector3(0.044, 0.056, 0.044), 12, 7, SKIN)
+	return _finish(st, "Citizen")
+
+
 static func build_water_wheel(radius: float = 1.6) -> Node3D:
 	var st := _begin()
 	var wood := Color(0.48, 0.31, 0.17)

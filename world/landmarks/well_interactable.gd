@@ -21,6 +21,7 @@ const WELL_GROUP := "well"
 ## в интерактивный колодец раньше, чем в его декорацию (WellCollision, r = 0.85).
 const COLLIDER_RADIUS := 0.92
 const COLLIDER_HEIGHT := 1.5
+const StoryQuestsScript := preload("res://core/story_quests.gd")
 
 
 func _ready() -> void:
@@ -47,3 +48,21 @@ func get_prompt(player: Node) -> String:
 	if carry != null and bool(carry.call("is_carrying")):
 		return "Освободите руки, чтобы набрать воды"
 	return "[E] Набрать воды из колодца"
+
+
+## [R] — почистить колодец (личный квест Степана, Акт III): 2 верёвки + 2 ткани.
+func get_alt_prompt(_player: Node) -> String:
+	if not StoryQuestsScript.well_clean_available():
+		return ""
+	return "[R] Почистить колодец — 2 верёвки, 2 ткани"
+
+
+func alt_interact(_player: Node) -> void:
+	if not StoryQuestsScript.well_clean_available():
+		return
+	var origin := global_position if is_inside_tree() else Vector3.ZERO
+	var tree := get_tree() if is_inside_tree() else null
+	var missing := StoryQuestsScript.missing_text(tree, origin, StoryQuestsScript.STEPAN_WELL_COST)
+	var result: Dictionary = StoryQuestsScript.clean_well(tree, origin)
+	if not bool(result.get("ok", false)) and String(result.get("error", "")) == "not_enough":
+		EventBus.notification.emit("Для чистки колодца не хватает: %s" % missing)

@@ -33,7 +33,8 @@
 
 ## 3. Что реально в кадре
 
-- **Модели — процедурные**: `KvassModels` (Builder + палитра, природа, станции, постройки), `Phase2Props` (жители, животные, пропы), `SawmillProps` (двор лесопилки, ГАЗ-51, земля), `PhysProp` (предметы), `HandcartProp`, `GreenhouseProp`, `HarvesterProp`, `Conveyor`. Из внешних `.glb` используются единичные CC0-модели Kenney Nature Kit (бочка, ящик во дворе; `assets/models/nature/`). Материалы в основном `StandardMaterial3D` с цветом вершин/палитрой и кэшем.
+- **Модели — процедурные**: `KvassModels` (Builder + палитра, природа, станции, постройки), `Phase2Props` (жители, в т.ч. `build_citizen`/`build_merchant_lykov`/`build_creditor`, животные, пропы), `SawmillProps` (двор лесопилки, ГАЗ-51, земля), `PhysProp` (предметы), `HandcartProp`, `GreenhouseProp`, `HarvesterProp`, `Conveyor`, `world/city/house_kit.gd` + `houses/house_batch_1..4.gd` (20 домов города в батче по материалам, `CityHouses`), парковки (`CityParking`), фонари и деревья (`CityGreenery`). Из внешних `.glb` используются единичные CC0-модели Kenney Nature Kit (бочка, ящик во дворе; `assets/models/nature/`). Материалы в основном `StandardMaterial3D` с цветом вершин/палитрой и кэшем; у домов города — общий набор материалов палитры `PALETTE` (двусторонние).
+- **Город в кадре (low, ANGLE, машина разработки)**: 87–139 draw calls, 66–147 тыс. треугольников, 16–31 fps (замеры по скриншотам `docs/shots/`).
 - **Текстуры:** 4 набора 1K CC0 в `assets/pbr/` (grass, ground, stone, wood) + процедурные тайлы дома (128×128) и холст этикеток; 2K-наборов `assets/pbr2k/` нет. Небо — `ProceduralSkyMaterial`; из шейдеров — только `world/shaders/window_glass.gdshader`.
 - **Массовые объекты:** лес, трава, облака — MultiMesh; частицы — точечные `CPUParticles3D` (дым, дождь `LightRain`).
 - **Свет:** один `DirectionalLight3D` + `WorldEnvironment`, суточный цикл (небо, туман, окна, свет), ночное небо, дождь.

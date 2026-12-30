@@ -46,6 +46,7 @@ const HaggleScript := preload("res://ui/haggle_minigame.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
+const StoryQuestsScript := preload("res://core/story_quests.gd")
 ## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
 ## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
@@ -65,6 +66,7 @@ const BOTTLE := "bottle_kvass_classic"
 const OKROSHKA_BOTTLE := "bottle_kvass_okroshka"
 const BERRY_BOTTLE := "bottle_kvass_berry"
 const HERBAL_BOTTLE := "bottle_kvass_herbal"
+const LEGEND_BOTTLE := "bottle_kvass_legend"
 const VINEGAR := "vinegar_kvass"
 
 ## База цены новых сортов. Качество партии множит её (quality_factor), как и
@@ -169,6 +171,10 @@ var _upgrades_flow: HFlowContainer = null
 var _export_box: VBoxContainer = null
 var _export_flow: HFlowContainer = null
 var _export_title: Label = null
+## Магазин города: секция «Рецепты кваса» (разовые покупки-флаги).
+var _recipes_flow: HFlowContainer = null
+## Своя лавка (mode = "own_shop"): выбор наценки.
+var _own_price_flow: HFlowContainer = null
 ## Настройки окна: задаются до добавления в дерево (город/долина).
 var shop_point: Vector3 = SHOP_POINT
 var title := "Лавка у дороги"
@@ -176,6 +182,9 @@ var title := "Лавка у дороги"
 ## только продажа кваса (экспортные заказы добавит волна лесопилки);
 ## "city_supply" — закупка расходников за наличные.
 var mode := "valley"
+## Режимы: "valley" — лавка долины; "city_sales" — лавка города; "city_supply"
+## — магазин товаров; "own_shop" — своя лавка у дороги (Акт V): продажа кваса
+## в один клик по цене с выбранной наценкой (StoryQuests.ROADSIDE_MODES).
 var _haggle: MinigameBase = null
 ## Индекс текущего покупателя в CLIENTS; меняется после каждой сделки торга.
 var _client_index := 0
@@ -264,6 +273,26 @@ func herbal_price() -> int:
 	return price_with_quality_multiplier(HERBAL_PRICE, WorldState.batch_quality)
 
 
+## «Легенда долины»: идеальное качество, цена фиксированная (420 ₽) плюс бонусы.
+func legend_price() -> int:
+	return StoryQuestsScript.sale_price(ShopCatalogScript.LEGEND_PRICE, _is_own_shop())
+
+
+## Своя лавка у дороги (Акт V).
+func _is_own_shop() -> bool:
+	return mode == "own_shop"
+
+
+## Итоговая цена продажи: золотой знак качества (+20%) и наценка своей лавки.
+func _sale_price(base: int) -> int:
+	return StoryQuestsScript.sale_price(base, _is_own_shop())
+
+
+## В своей лавке торга нет: продажа в один клик, как с кассой самообслуживания.
+func _instant_sale() -> bool:
+	return has_self_checkout() or _is_own_shop()
+
+
 ## Публичная: куплена ли касса самообслуживания (флаг в WorldState.quest_flags).
 func has_self_checkout() -> bool:
 	return bool(WorldState.quest_flags.get(String(ShopCatalogScript.SELF_CHECKOUT["flag"]), false))
@@ -281,7 +310,7 @@ func sell_bottle() -> void:
 	if not _consume(BOTTLE, 1):
 		_set_status("Нет бутылок кваса")
 		return
-	var price := bottle_price()
+	var price := _sale_price(bottle_price())
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Продано за %d ₽" % price)
@@ -296,7 +325,7 @@ func sell_okroshka() -> void:
 	if not _consume(OKROSHKA_BOTTLE, 1):
 		_set_status("Нет бутылок окрошечного")
 		return
-	var price := okroshka_price()
+	var price := _sale_price(okroshka_price())
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Окрошечный продан за %d ₽" % price)
@@ -305,7 +334,7 @@ func sell_okroshka() -> void:
 
 ## Кнопка «Продать» классики: без кассы самообслуживания уводит в торг.
 func sell_bottle_pressed() -> void:
-	if has_self_checkout():
+	if _instant_sale():
 		sell_bottle()
 		return
 	sell_bottle_haggled()
@@ -313,7 +342,7 @@ func sell_bottle_pressed() -> void:
 
 ## Кнопка «Продать» окрошечного: без кассы самообслуживания уводит в торг.
 func sell_okroshka_pressed() -> void:
-	if has_self_checkout():
+	if _instant_sale():
 		sell_okroshka()
 		return
 	sell_okroshka_haggled()
@@ -328,7 +357,7 @@ func sell_berry() -> void:
 	if not _consume(BERRY_BOTTLE, 1):
 		_set_status("Нет бутылок ягодного")
 		return
-	var price := berry_price()
+	var price := _sale_price(berry_price())
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Ягодный продан за %d ₽" % price)
@@ -342,16 +371,30 @@ func sell_herbal() -> void:
 	if not _consume(HERBAL_BOTTLE, 1):
 		_set_status("Нет бутылок травяного")
 		return
-	var price := herbal_price()
+	var price := _sale_price(herbal_price())
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Травяной продан за %d ₽" % price)
 	_rebuild()
 
 
+## «Легенда долины»: идеальное качество, 420 ₽ (плюс золотой знак / наценка).
+func sell_legend() -> void:
+	if _haggle != null:
+		return
+	if not _consume(LEGEND_BOTTLE, 1):
+		_set_status("Нет бутылок «Легенды долины»")
+		return
+	var price := legend_price()
+	WorldState.apply_intent({"action": "add_money", "amount": price})
+	_mark_first_sale()
+	_set_status("«Легенда долины» продана за %d ₽" % price)
+	_rebuild()
+
+
 ## Кнопка «Продать» ягодного: без кассы самообслуживания уводит в торг.
 func sell_berry_pressed() -> void:
-	if has_self_checkout():
+	if _instant_sale():
 		sell_berry()
 		return
 	sell_berry_haggled()
@@ -359,10 +402,19 @@ func sell_berry_pressed() -> void:
 
 ## Кнопка «Продать» травяного: без кассы самообслуживания уводит в торг.
 func sell_herbal_pressed() -> void:
-	if has_self_checkout():
+	if _instant_sale():
 		sell_herbal()
 		return
 	sell_herbal_haggled()
+
+
+## Кнопка «Продать» «Легенду долины»: в своей лавке и с кассой — в один клик,
+## иначе торг.
+func sell_legend_pressed() -> void:
+	if _instant_sale():
+		sell_legend()
+		return
+	sell_legend_haggled()
 
 
 ## Скупка лесного дара: qty <= 0 — продать всё, что есть. Возвращает выручку.
@@ -395,6 +447,10 @@ func infuse(kind: String) -> bool:
 	if not INFUSIONS.has(kind):
 		_set_status("Такого настоя пока нет")
 		return false
+	if not StoryQuestsScript.infusion_known(kind):
+		_set_status("Нужен рецепт настоя — он продаётся в магазине города")
+		_rebuild()
+		return false
 	var data: Dictionary = INFUSIONS[kind]
 	var ingredient := String(data["ingredient"])
 	if not can_infuse(kind):
@@ -419,7 +475,7 @@ func infuse(kind: String) -> bool:
 ## Публичная проверка для UI и тестов: есть ли всё для настоя.
 ## Источник — ItemAccess: руки, ближайшая тачка и кузов ближайшего пикапа.
 func can_infuse(kind: String) -> bool:
-	if not INFUSIONS.has(kind):
+	if not INFUSIONS.has(kind) or not StoryQuestsScript.infusion_known(kind):
 		return false
 	var data: Dictionary = INFUSIONS[kind]
 	return (
@@ -595,7 +651,11 @@ func sell_berry_haggled() -> void:
 
 
 func sell_herbal_haggled() -> void:
-	start_haggle(HERBAL_BOTTLE, herbal_price(), _haggle_speed())
+	start_haggle(HERBAL_BOTTLE, _sale_price(herbal_price()), _haggle_speed())
+
+
+func sell_legend_haggled() -> void:
+	start_haggle(LEGEND_BOTTLE, legend_price(), _haggle_speed())
 
 
 func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
@@ -723,6 +783,13 @@ func _build_ui() -> void:
 		_sell_flow = _make_flow()
 		content.add_child(_sell_flow)
 
+		# Своя лавка (Акт V): цена назначается игроком.
+		if mode == "own_shop":
+			_add_section(content, "Цена в своей лавке",
+				"Вы назначаете цену — покупатели берут в один клик. Золотой знак качества даёт +20% сверху.")
+			_own_price_flow = _make_flow()
+			content.add_child(_own_price_flow)
+
 	# Лавка города: экспортные заказы (крупные партии ×3), видны после лесопилки.
 	if mode == "city_sales":
 		_export_box = _make_section_box(content)
@@ -788,6 +855,11 @@ func _build_ui() -> void:
 		debt_row.add_child(pay_all)
 
 	if mode == "city_supply":
+		# Рецепты кваса (разовые покупки-флаги): открывают сорта и «Легенду долины».
+		_add_section(content, "Рецепты кваса",
+			"Разовые покупки: открывают сорта и настои раньше срока. «Легенда долины» — только по рецепту после летней ярмарки.")
+		_recipes_flow = _make_flow()
+		content.add_child(_recipes_flow)
 		_add_section(content, "Товары", "Расходники и материалы — с доставкой к прилавку.")
 		_supply_grid = GridContainer.new()
 		_supply_grid.columns = 2
@@ -864,9 +936,18 @@ func _kind_known(item_id: String) -> bool:
 	if item_id == BOTTLE:
 		return true
 	if item_id == OKROSHKA_BOTTLE:
-		if not _act2_open():
+		if not StoryQuestsScript.okroshka_known():
 			return false
-	elif not bool(WorldState.quest_flags.get(Story.FLAG_ACT3_DONE, false)):
+	elif item_id == BERRY_BOTTLE:
+		if not StoryQuestsScript.berry_known():
+			return false
+	elif item_id == HERBAL_BOTTLE:
+		if not StoryQuestsScript.herbal_known():
+			return false
+	elif item_id == LEGEND_BOTTLE:
+		if not StoryQuestsScript.legend_available():
+			return false
+	else:
 		return false
 	var flag := "seen_" + item_id
 	if bool(WorldState.quest_flags.get(flag, false)):
@@ -888,6 +969,8 @@ func _rebuild() -> void:
 	_clear_children(_equipment_flow)
 	_clear_children(_upgrades_flow)
 	_clear_children(_export_flow)
+	_clear_children(_recipes_flow)
+	_clear_children(_own_price_flow)
 
 	# Сюжетные секции: видны только после своей точки открытия (см. шапку).
 	if _orders_box != null:
@@ -966,6 +1049,16 @@ func _rebuild() -> void:
 				sell_herbal_pressed,
 				sell_herbal_haggled
 			)
+		if _kind_known(LEGEND_BOTTLE):
+			_add_sell_card(
+				"bottle_legend",
+				"Бутылка кваса — «Легенда долины»",
+				"Идеальное качество: ровная обжарка, выдержка и редкие травы. 420 ₽.",
+				legend_price(),
+				_have(LEGEND_BOTTLE),
+				sell_legend_pressed,
+				sell_legend_haggled
+			)
 		if _kind_known(VINEGAR):
 			_add_sell_card(
 				"vinegar",
@@ -992,6 +1085,11 @@ func _rebuild() -> void:
 
 	if _upgrades_box != null and _upgrades_open():
 		_render_upgrades()
+
+	if _recipes_flow != null:
+		_render_recipes()
+	if _own_price_flow != null:
+		_render_own_price()
 
 	if _infusion_flow != null:
 		for kind in INFUSIONS:
@@ -1657,6 +1755,100 @@ func _add_upgrade_card(icon_kind: String, title: String, description: String,
 	_upgrades_flow.add_child(card)
 
 
+# ---------------------------------------------------------------------------
+# Рецепты кваса (магазин города) и цена своей лавки (Акт V)
+# ---------------------------------------------------------------------------
+
+## Карточки рецептов: куплено -> «Куплено», не открыто сюжетом -> подсказка.
+func _render_recipes() -> void:
+	for raw in ShopCatalogScript.RECIPES:
+		var entry: Dictionary = raw
+		var recipe_id := String(entry["id"])
+		var flag := String(entry.get("flag", recipe_id))
+		var owned := bool(WorldState.quest_flags.get(flag, false))
+		var requires := String(entry.get("requires", ""))
+		var locked := not requires.is_empty() and not bool(WorldState.quest_flags.get(requires, false))
+		var price := int(entry["price"])
+		var affordable := WorldState.money >= price and not locked
+		var accent := SELL_ACCENT if owned else (MARKET_ACCENT if affordable else DISABLED_ACCENT)
+		var card := _make_card(accent)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+		row.add_child(_make_icon(String(entry.get("icon", "jar"))))
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 2)
+		row.add_child(info)
+		info.add_child(_make_label(String(entry["name"]), 14, Color(0.96, 0.93, 0.85)))
+		info.add_child(_make_label(String(entry.get("description", "")), 11, Color(0.72, 0.76, 0.7), true))
+		var cost_text := "Куплено" if owned else "%d ₽" % price
+		if locked:
+			cost_text = "Откроется после летней ярмарки"
+		elif not owned:
+			cost_text += " · пока не куплено"
+		info.add_child(_make_label(cost_text, 12, Color(0.88, 0.92, 0.66)))
+		var buy := _make_button("Куплено" if owned else "Купить", Vector2(96, 30))
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.disabled = owned or not affordable
+		buy.pressed.connect(buy_recipe.bind(recipe_id))
+		row.add_child(buy)
+		_recipes_flow.add_child(card)
+
+
+## Покупка рецепта кваса: разовый флаг в WorldState.quest_flags. Публичная.
+func buy_recipe(recipe_id: String) -> bool:
+	var entry: Dictionary = ShopCatalogScript.recipe_entry(recipe_id)
+	if entry.is_empty():
+		return false
+	var flag := String(entry.get("flag", recipe_id))
+	if bool(WorldState.quest_flags.get(flag, false)):
+		_set_status("Рецепт уже куплен")
+		_rebuild()
+		return false
+	var requires := String(entry.get("requires", ""))
+	if not requires.is_empty() and not bool(WorldState.quest_flags.get(requires, false)):
+		_set_status("Рецепт откроется после летней ярмарки")
+		_rebuild()
+		return false
+	var price := int(entry["price"])
+	if WorldState.money < price:
+		_set_status("Не хватает денег: рецепт стоит %d ₽" % price)
+		_rebuild()
+		return false
+	WorldState.apply_intent({"action": "add_money", "amount": -price})
+	StoryQuestsScript.give_recipe(flag)
+	EventBus.notification.emit("Куплен рецепт: %s" % String(entry["name"]))
+	_set_status("Рецепт куплен: %s" % String(entry["name"]))
+	_rebuild()
+	return true
+
+
+## Кнопки наценки своей лавки (Акт V).
+func _render_own_price() -> void:
+	var current := StoryQuestsScript.own_price_mode()
+	for index in StoryQuestsScript.ROADSIDE_MODES.size():
+		var entry: Dictionary = StoryQuestsScript.ROADSIDE_MODES[index]
+		var active := index == current
+		var button := _make_button(String(entry["title"]) + ("  ✓" if active else ""), Vector2(220, 34))
+		button.disabled = active
+		button.pressed.connect(set_own_price_mode.bind(index))
+		_own_price_flow.add_child(button)
+	var hint := _make_label(
+		"Ваша цена сейчас: %s. Золотой знак качества: %s." % [
+			StoryQuestsScript.own_price_title(),
+			"есть (+20%)" if StoryQuestsScript.golden_mark() else "пока нет"],
+		12, Color(0.78, 0.82, 0.72))
+	_own_price_flow.add_child(hint)
+
+
+## Переключить цену своей лавки. Публичная — её же зовут тесты.
+func set_own_price_mode(index: int) -> void:
+	StoryQuestsScript.set_own_price_mode(index)
+	_set_status("Цена в своей лавке: %s" % StoryQuestsScript.own_price_title())
+	_rebuild()
+
+
 func _make_card(accent: Color) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1858,6 +2050,8 @@ static func item_icon(kind: String) -> Texture2D:
 			_paint_bottle(image, Color(0.55, 0.16, 0.28), Color(0.9, 0.55, 0.62))
 		"bottle_herbal":
 			_paint_bottle(image, Color(0.32, 0.5, 0.26), Color(0.85, 0.9, 0.6))
+		"bottle_legend":
+			_paint_bottle(image, Color(0.78, 0.56, 0.16), Color(0.98, 0.92, 0.62))
 		"vinegar":
 			_paint_bottle(image, Color(0.5, 0.28, 0.16), Color(0.85, 0.8, 0.66))
 		"boards":
