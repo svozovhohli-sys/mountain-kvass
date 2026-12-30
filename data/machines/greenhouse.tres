@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="MachineData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/machine_data.gd" id="1_greenhouse"]
+
+[resource]
+script = ExtResource("1_greenhouse")
+id = "greenhouse"
+display_name = "Парник"
+tier = 1
+branch = "garden"
+throughput = 2.0
+power_source = "manual"

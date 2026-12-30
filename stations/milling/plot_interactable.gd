@@ -54,6 +54,25 @@ const GROWTH_START := 0.2
 const GROWTH_PER_SECOND := 0.008
 const GROWTH_PER_DAY_WATERED := 0.5
 const GROWTH_PER_DAY_DRY := 0.4
+## Парник (станок «Парник» на верстаке): рожь растёт вдвое быстрее — и по
+## времени, и за день.
+const GREENHOUSE_MACHINE := "greenhouse"
+const GREENHOUSE_GROWTH_MULT := 2.0
+
+
+## Множитель роста ржи: 2.0 с построенным парником (WorldState.machines_built),
+## иначе 1.0. Статический — его же проверяет тест.
+static func growth_multiplier() -> float:
+	var loop := Engine.get_main_loop()
+	if not (loop is SceneTree):
+		return 1.0
+	var world: Node = (loop as SceneTree).root.get_node_or_null("WorldState")
+	if world == null:
+		return 1.0
+	var built: Variant = world.get("machines_built")
+	if built is Array and (built as Array).has(GREENHOUSE_MACHINE):
+		return GREENHOUSE_GROWTH_MULT
+	return 1.0
 const GROWTH_TICK := 0.5
 const RIPE_THRESHOLD := 0.999
 
@@ -465,7 +484,7 @@ func _process(delta: float) -> void:
 	_grow_accum += delta
 	if _grow_accum < GROWTH_TICK:
 		return
-	var growth := minf(float(plot.get("growth", 0.0)) + _grow_accum * GROWTH_PER_SECOND, 1.0)
+	var growth := minf(float(plot.get("growth", 0.0)) + _grow_accum * GROWTH_PER_SECOND * growth_multiplier(), 1.0)
 	_grow_accum = 0.0
 	WorldState.apply_intent({
 		"action": "set_plot",
@@ -482,7 +501,7 @@ func _on_day_changed(_day: int, _time_of_day: float) -> void:
 	# WorldState шлёт day_changed ДО сброса полива (dry_plots), поэтому здесь
 	# watered ещё правдив: политой грядке достаётся «политый» прирост, сухой —
 	# меньший. Так же ведут себя сон, естественная полночь и трата времени.
-	var step := GROWTH_PER_DAY_WATERED if bool(plot.get("watered", false)) else GROWTH_PER_DAY_DRY
+	var step := (GROWTH_PER_DAY_WATERED if bool(plot.get("watered", false)) else GROWTH_PER_DAY_DRY) * growth_multiplier()
 	WorldState.apply_intent({
 		"action": "set_plot",
 		"plot_id": plot_id,

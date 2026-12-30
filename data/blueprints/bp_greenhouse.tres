@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp_greenhouse"]
+
+[resource]
+script = ExtResource("1_bp_greenhouse")
+id = "bp_greenhouse"
+display_name = "Чертёж: парник"
+machine_id = "greenhouse"
+source_landmark = "sawmill"
+required_resources = {
+"boards": 2,
+"fine_boards": 4
+}
+tier = 1
+description = "Застеклённый парник у огорода: рожь растёт вдвое быстрее. Чертёж открывает расчищенная лесопилка, стройка — на верстаке в сарае."

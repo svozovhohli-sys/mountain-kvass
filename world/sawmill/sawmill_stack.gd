@@ -209,6 +209,8 @@ func _complete() -> void:
 	# В штабеле ровно 16 брёвен (завал разобран) — с них и начинает пилорама.
 	WorldState.quest_flags[COUNT_FLAG] = maxi(stored(), TOTAL)
 	WorldState.quest_flags[StoryScript.FLAG_SAWMILL_CLEARED] = true
-	EventBus.notification.emit("Завал разобран! Лесопилка открыта — пилорама и фургон ждут.")
+	# Лесопилка открывает чертёж парника (нужны улучшенные доски с пилорамы).
+	WorldState.apply_intent({"action": "unlock_blueprint", "machine_id": "greenhouse"})
+	EventBus.notification.emit("Завал разобран! Лесопилка открыта: пилорама, фургон и чертёж парника.")
 	_refresh()
 	EventBus.state_changed.emit(StoryScript.FLAG_SAWMILL_CLEARED)

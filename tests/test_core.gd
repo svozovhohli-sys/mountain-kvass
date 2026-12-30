@@ -15,8 +15,9 @@ const EXPECTED_COUNTS := {
 	# +2 предмета boards/fine_boards (лесопилка, волна 3).
 	"items": 28,
 	"recipes": 7,
-	"blueprints": 5,
-	"machines": 5,
+	# +1 чертёж и +1 станок greenhouse (парник, лесопилка, волна 3).
+	"blueprints": 6,
+	"machines": 6,
 	"flavors": 2,
 }
 const TEST_SLOT := 99
@@ -161,6 +162,17 @@ func _test_registry() -> void:
 		_check(machine != null and int(machine.tier) == 1, "machine %s.tier == 1" % machine_id)
 		_check(machine != null and String(machine.branch) == String(entry[3]),
 			"machine %s.branch == %s" % [machine_id, String(entry[3])])
+
+	# Парник (лесопилка, волна 3): чертёж открывает расчистка, growth ×2.
+	var greenhouse_bp: Variant = _registry.get_blueprint_by_machine("greenhouse")
+	_check(greenhouse_bp != null and String(greenhouse_bp.id) == "bp_greenhouse",
+		"get_blueprint_by_machine(greenhouse) находит bp_greenhouse")
+	_check(greenhouse_bp != null
+		and int((greenhouse_bp.required_resources as Dictionary).get("fine_boards", 0)) == 4,
+		"bp_greenhouse требует 4 улучшенные доски")
+	var greenhouse_machine: Variant = _registry.get_machine("greenhouse")
+	_check(greenhouse_machine != null and is_equal_approx(float(greenhouse_machine.throughput), 2.0),
+		"machine greenhouse.throughput == 2.0 (рост ржи ×2)")
 
 	# Мешалка заявлена как ускорение охлаждения ×3 — id и throughput на месте.
 	_check(_registry.get_machine(String(_ids.MACHINE_AUTO_STIRRER)) != null,

@@ -217,6 +217,8 @@ func _test_sawmill() -> void:
 	_check(bool(_world.quest_flags.get("sawmill_cleared", false)),
 		"16 брёвен в штабеле ставят sawmill_cleared")
 	_check(bool(stack.call("is_cleared")), "штабель видит флаг расчистки")
+	_check((_world.blueprints_known as Array).has("greenhouse"),
+		"расчистка лесопилки открывает чертёж парника")
 	var stack_mm: MultiMesh = stack.get("_stack_mm")
 	_check(stack_mm != null and stack_mm.visible_instance_count == 16,
 		"визуал штабеля показывает 16 брёвен")
@@ -244,6 +246,23 @@ func _test_sawmill() -> void:
 		_carry.call("pick_up", "pine_wood")
 		stack.call("interact", _player)
 		_check_eq(int(stack.call("stored")), 15, "после расчистки штабель принимает брёвна на пилораму")
+	# Парник: до стройки скрыт, после craft_machine("greenhouse") виден и ускоряет рожь.
+	var plot_script: GDScript = load("res://stations/milling/plot_interactable.gd")
+	var greenhouse := _node("GreenhouseProp")
+	_check(greenhouse != null, "узел GreenhouseProp создаётся в долине")
+	if greenhouse != null:
+		_check(not bool(greenhouse.get("_prop").visible), "до стройки парник скрыт")
+		_check(not bool(greenhouse.call("is_built")), "до стройки парник не построен")
+		_check(is_equal_approx(float(plot_script.call("growth_multiplier")), 1.0),
+			"без парника рост ржи ×1.0")
+		_world.apply_intent({"action": "craft_machine", "machine_id": "greenhouse"})
+		_check(bool(greenhouse.call("is_built")), "craft_machine(greenhouse) строит парник")
+		_check(bool(greenhouse.get("_prop").visible), "построенный парник виден")
+		_check(is_equal_approx(float(plot_script.call("growth_multiplier")), 2.0),
+			"с парником рост ржи ×2.0")
+		(_world.machines_built as Array).erase("greenhouse")
+		(_world.blueprints_known as Array).erase("greenhouse")
+		_world.apply_intent({"action": "set_quest_step", "step_id": String(_world.quest_step), "text": ""})
 	_world.quest_flags.erase("sawmill_cleared")
 	_world.quest_flags.erase("sawmill_stack_logs")
 	stack.call("_refresh")
