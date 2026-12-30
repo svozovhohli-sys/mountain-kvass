@@ -84,3 +84,12 @@
 - **High** (`env_high.tres`): SDFGI-ячейка 0.8 м; объёмный туман 64 м и `volumetric_fog_gi_inject = 0.2`; в Viewport: `use_debanding`, `mesh_lod_threshold = 0.5`, анизотропия 8×, `fsr_sharpness = 0.35` (high рендерит в 0.85 и апскейлит FSR1).
 - **Код** (`core/graphics_settings.gd`): новые ключи пресетов `debanding`, `anisotropic`, `mesh_lod`, `fsr_sharpness` (заполнены для всех четырёх пресетов; на low/medium — прежние значения); `_apply_renderer_limits` применяет их к Viewport и к ProjectSettings анизотропии.
 - **Оговорка**: на машине разработки Forward+ не запускается (нет Vulkan; D3D12CreateDevice — 0x887a0004), поэтому визуально Forward+/Ultra не снимались; свойства сверены с `ClassDB` Godot 4.4.1 и `tests/test_presets.gd` (128 проверок: SSR/SDFGI/туман/Viewport/дизеринг/LOD/анизотропия). Мёртвые свойства SSAO из старых .tres (`ssao_fadeout_*`, `ssao_blur_passes`, `ssao_adaptive_target`) удалены — в 4.4.1 их нет.
+
+
+### Ночной свет фонарей (30.12.2026)
+
+- **Проблема**: плафоны фонарей города (`lamp` в `city_zone.gd`), дорожный фонарь долины (`valley_builder.gd`) и столбы-фонари хутора (`glow` в `hutor_zone.gd`) были только эмиссивными — текстура светилась, но окружение не освещалось.
+- **`world/lamp_pool.gd`**: пул `OmniLight3D` без теней, цвет `Color(1.0, 0.78, 0.45)`, ночной коэффициент как у `ValleyLife` (день 0.25..0.72, переход 0.05); активны только ближайшие к игроку фонари (город — 6 из 14, радиус 40 м; хутор — 2 из 4, радиус 12 м), днём узлов нет.
+- **`ValleyLife::RoadLampLight`**: одиночная лампа у дорожного фонаря (2.9, 3.2, 55.8), range 12, 2.0 × `_lamp_energy`.
+- **Живые скриншоты** (`docs/shots/`, ANGLE, low, ночь 21:40): `city_lamps_night.png`, `city_avenue_night.png`, `valley_road_lamp_night.png`, `hutor_lamps_night.png`.
+- **Стоимость**: теней нет; днём пул не создаёт узлов; ночью — 1–6 мягких omni на город/хутор. Лимит в 6 ламп на город выбран ниже `max_lights_per_object` (8) Compatibility-рендера, чтобы батчи города не теряли свет.

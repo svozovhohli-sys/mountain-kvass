@@ -710,6 +710,14 @@ func _test_acts_3_to_5_gameplay() -> void:
 	_check(pskov_bodies == 6, "в городе 6 псковских ориентиров и памятников с коллизиями (%d)" % pskov_bodies)
 	_check(city.get_node_or_null("CityParking") != null, "у магазинов есть парковки (CityParking)")
 	_check(city.get_node_or_null("CityGreenery") != null, "фонари, липы и деревья города на месте (CityGreenery)")
+	var lamp_pool := city.get_node_or_null("LampLights") if city != null else null
+	_check(lamp_pool != null, "у фонарей города есть ночной пул света (LampLights)")
+	if lamp_pool != null:
+		_check_eq((lamp_pool.get("positions") as Array).size(), 14,
+			"в пуле 14 фонарей: 12 уличных + 2 у витрин лавки и магазина")
+		_check(float(lamp_pool.call("night_factor", 0.90)) > 0.99
+			and float(lamp_pool.call("night_factor", 0.50)) < 0.01,
+			"пул фонарей зажигается ночью и гаснет днём")
 	var city_smoke := city.get_node_or_null("CitySmoke") if city != null else null
 	_check(city_smoke != null and city_smoke.get_child_count() == 4,
 		"из труб 4 домов идёт дым (CitySmoke)")

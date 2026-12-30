@@ -129,6 +129,11 @@ const HOUSE_LIGHT_COLOR := Color(1.0, 0.90, 0.74)
 const HOUSE_DAY_ENERGY := 0.75
 const HOUSE_NIGHT_ENERGY := 1.6
 const HOUSE_LIGHT_RANGE := 10.0
+## Уличный фонарь у дороги долины (столб и плафон — ValleyBuilder._build_road:
+## x=2.9, z=ROAD_Z-3.2=55.8). Плафон эмиссивный, реальный свет даём отсюда.
+const ROAD_LAMP_POSITION := Vector3(2.9, 3.2, 55.8)
+const ROAD_LAMP_ENERGY := 2.0
+const ROAD_LAMP_RANGE := 12.0
 
 # --- Дым из труб ---
 ## Дым создают ValleyBuilder и станции (AmbientFx.smoke) и складывают в группу
@@ -158,6 +163,7 @@ var _firefly_material: StandardMaterial3D
 var _porch_light: OmniLight3D
 var _shed_light: OmniLight3D
 var _house_light: OmniLight3D
+var _road_light: OmniLight3D
 
 var _cloud_x: PackedFloat32Array = PackedFloat32Array()
 var _cloud_y: PackedFloat32Array = PackedFloat32Array()
@@ -667,6 +673,8 @@ func _build_lights() -> void:
 	_shed_light.omni_range = SHED_LIGHT_RANGE
 	_house_light = _make_lamp("HouseLight", house_light_position, HOUSE_LIGHT_COLOR)
 	_house_light.omni_range = HOUSE_LIGHT_RANGE
+	_road_light = _make_lamp("RoadLampLight", ROAD_LAMP_POSITION)
+	_road_light.omni_range = ROAD_LAMP_RANGE
 
 
 func _make_lamp(node_name: String, at: Vector3, lamp_color: Color = LAMP_COLOR) -> OmniLight3D:
@@ -767,6 +775,9 @@ func _apply_visual_state() -> void:
 	if _house_light != null:
 		_house_light.light_energy = lerpf(HOUSE_DAY_ENERGY, HOUSE_NIGHT_ENERGY, _lamp_energy)
 		_house_light.visible = true
+	if _road_light != null:
+		_road_light.light_energy = ROAD_LAMP_ENERGY * _lamp_energy
+		_road_light.visible = _road_light.light_energy > LAMP_VISIBLE_ENERGY
 
 	if _firefly_material != null:
 		var color := _firefly_material.albedo_color

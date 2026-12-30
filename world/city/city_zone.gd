@@ -15,6 +15,7 @@ const PskovLandmarksScript := preload("res://world/city/pskov_landmarks.gd")
 const CityDecorScript := preload("res://world/city/city_decor.gd")
 const CityWalkerScript := preload("res://world/city/city_walker.gd")
 const RoleNpcScript := preload("res://world/landmarks/role_npc.gd")
+const LampPoolScript := preload("res://world/lamp_pool.gd")
 ## 17 домов-прототипов Пскова четырьмя пакетами (см. docs/CITY_MAP.md):
 ## house_batch_1 — дома 01–04, batch_2 — 05–08, batch_3 — 09–12, batch_4 — 13–17.
 const HOUSE_BATCHES: Array = [
@@ -138,6 +139,7 @@ func _ready() -> void:
 	_build_fence_colliders()
 	_build_decor()
 	_build_street_props()
+	_build_lamp_lights()
 	_build_fair()
 	_build_residents()
 	_build_walkers()
@@ -1044,6 +1046,31 @@ func _build_street_props() -> void:
 			Vector3(0.88 * ts, 1.05 * ts, 0.88 * ts), Vector3.ZERO, "ball")
 
 	_finish_geo(geo, self, "CityGreenery")
+
+
+## Плафоны фонарей — только эмиссивный материал (`lamp`), поэтому реальный свет
+## даёт ночной пул OmniLight3D на ближайшие к игроку фонари (см. LampPool).
+func _build_lamp_lights() -> void:
+	if get_node_or_null("LampLights") != null:
+		return
+	var spots: Array[Vector3] = []
+	for raw in LAMP_X:
+		var lx := float(raw)
+		for lz: float in [62.8, 54.6]:
+			if lz < 59.0 and _in_parking(lx):
+				continue
+			spots.append(Vector3(lx, 3.18, lz))
+	# Фонари на кронштейнах у витрин лавки и магазина (см. _shop_lantern).
+	spots.append(Vector3(CITY_SALES_POINT.x + 1.72, 2.05, PAVILION_Z - 1.97))
+	spots.append(Vector3(CITY_SUPPLY_POINT.x - 1.72, 2.05, PAVILION_Z - 1.97))
+	var pool := LampPoolScript.new()
+	pool.name = "LampLights"
+	pool.positions = spots
+	pool.pool_size = 6
+	pool.light_energy = 2.0
+	pool.light_range = 12.0
+	pool.max_distance = 40.0
+	add_child(pool)
 
 
 func _in_parking(x: float) -> bool:

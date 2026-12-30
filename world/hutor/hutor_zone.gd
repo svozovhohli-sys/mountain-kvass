@@ -11,6 +11,7 @@ extends Node3D
 const HutorScript := preload("res://core/hutor.gd")
 const HutorStationScript := preload("res://stations/hutor/hutor_station.gd")
 const EfimNpcScript := preload("res://world/hutor/efim_npc.gd")
+const LampPoolScript := preload("res://world/lamp_pool.gd")
 
 const RUBBLE_FLAG := "hutor_rubble_cleared"
 ## Дальше этого от камеры мелкие постройки хутора не рисуются (см. _apply_render_range).
@@ -327,6 +328,7 @@ func _path_line(b: KvassModels.Builder, from: Vector2, to: Vector2) -> void:
 
 
 func _build_lanterns() -> void:
+	var spots: Array[Vector3] = []
 	for p in LANTERN_POSITIONS:
 		var b := KvassModels.Builder.new()
 		b.box("dark", Vector3(0.0, 0.08, 0.0), Vector3(0.22, 0.16, 0.22))
@@ -335,8 +337,19 @@ func _build_lanterns() -> void:
 		b.cyl("glow", Vector3(0.0, 1.80, 0.0), 0.07, 0.10, 0.24, 6)
 		b.cyl("iron", Vector3(0.0, 1.94, 0.0), 0.13, 0.04, 0.08, 6)
 		var lantern := KvassModels._finish(b, "Lantern")
-		lantern.position = Vector3(p.x, _ground(p.x, p.y), p.y)
+		var base_y := _ground(p.x, p.y)
+		lantern.position = Vector3(p.x, base_y, p.y)
 		add_child(lantern)
+		spots.append(Vector3(p.x, base_y + 1.80, p.y))
+	# Плафоны фонарей — эмиссивный материал `glow`, реальный свет — ночной пул.
+	var pool := LampPoolScript.new()
+	pool.name = "LampLights"
+	pool.positions = spots
+	pool.pool_size = 2
+	pool.light_energy = 1.5
+	pool.light_range = 7.0
+	pool.max_distance = 12.0
+	add_child(pool)
 
 
 func _build_signs() -> void:
