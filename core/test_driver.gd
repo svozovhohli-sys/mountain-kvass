@@ -826,6 +826,7 @@ func _build_live_state(id: int, shot_path: String) -> Dictionary:
 		"quest": "",
 		"overlays": _live_overlays_state(),
 		"truck": _live_truck_state(),
+		"perf": _live_perf_state(),
 		"shot": shot_path,
 	}
 	var world := get_node_or_null("/root/WorldState")
@@ -859,6 +860,19 @@ func _live_scene_name() -> String:
 	if not scene.scene_file_path.is_empty():
 		return scene.scene_file_path.get_file()
 	return String(scene.name)
+
+
+## Метрики кадра для живых замеров (F3-блок и тайминги процесса/физики).
+func _live_perf_state() -> Dictionary:
+	return {
+		"fps": snappedf(Engine.get_frames_per_second(), 0.1),
+		"draw_calls": int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		"tris": int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+		"process_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01),
+		"physics_ms": snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.01),
+		"objects": int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		"preset": GraphicsSettings.get_preset(),
+	}
 
 
 func _live_mouse_mode() -> String:
@@ -907,6 +921,7 @@ func _live_player_state() -> Dictionary:
 		"yaw_deg": snappedf(wrapf(rad_to_deg(body.rotation.y), -180.0, 180.0), 0.01),
 		"pitch_deg": snappedf(wrapf(pitch, -180.0, 180.0), 0.01),
 		"carry": carry,
+		"input_locked": bool(player.get("input_locked")),
 	}
 
 

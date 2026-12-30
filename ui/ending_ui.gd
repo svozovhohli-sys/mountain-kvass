@@ -388,10 +388,10 @@ func _show_choice() -> void:
 		_add_body("Все три ответа — не «правильный» и «неправильный». Выбор только за тобой.")
 	else:
 		_add_body("Оба ответа — не «правильный» и «неправильный». Выбор только за тобой.")
-	_add_button("Дать в долг — круг замкнётся", choose.bind("creditor"))
-	_add_button("Отказать — уехать в город", choose.bind("celebrity"))
+	_add_button("Дать в долг", choose.bind("creditor"))
+	_add_button("Отказать", choose.bind("celebrity"))
 	if Story.is_school_ending_unlocked():
-		_add_button("Открыть школу квасоваров — вари с людьми", choose.bind("school"))
+		_add_button("Открыть школу квасоваров", choose.bind("school"))
 	_add_hint("После эпилога можно остаться в долине: хозяйство и все станки сохранятся.")
 
 

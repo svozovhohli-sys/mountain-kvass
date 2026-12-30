@@ -1,55 +1,129 @@
 extends Control
-## Миникарта долины: маленькая в углу (156×156) и увеличенная по клавише [M].
+## Миникарта: маленькая в углу (156×156) и увеличенная по клавише [M].
 ##
-## Рисуется через _draw() по статичным точкам и живым узлам (игрок, пикап, лес).
-## Мир: X → вправо, Z → вниз (как на плане: север сверху). Вид только читает
-## состояние и не занимает ввод, кроме увеличенного режима, который закрывается
-## по [M] или Esc. Пауза и открытые окна (ui_overlay) имеют приоритет.
+## Три карты-плана: долина (с хутором и лесом), лесопилка и город Псков.
+## В мини-режиме — радар вокруг игрока, в увеличенном — вся локация целиком с
+## подписями. Рисуется через _draw() по статичным областям мира и живым узлам
+## (игрок, пикап, лесные дары). Мир: X → вправо, Z → вниз (север сверху).
+## Вид только читает состояние и не занимает ввод, кроме [M]/Esc в увеличенном
+## режиме; пауза и открытые окна (ui_overlay) имеют приоритет.
 
 const MINI_SIZE := Vector2(156, 156)
 const BIG_SIZE := Vector2(620, 620)
 const MARGIN := 18.0
-## Радиус видимой области мира (м) от центра карты до края в маленьком режиме.
-const MINI_RANGE := 36.0
-const BIG_RANGE := 70.0
-const MAP_CENTER := Vector2(0.0, 0.0)
+## Радиус радара в мини-режиме (м) от игрока до края карты.
+const MINI_RANGE := 42.0
 const REFRESH_INTERVAL := 0.1
-const PICKUP_REACH := 8.0
 ## Отступ от рамки: маркеры режутся/прижимаются внутрь, чтобы не «уезжали» на экран.
 const MARKER_INSET := 5.0
 ## Вылет стрелки игрока за её центр (см. _draw_player) — тоже держим внутри рамки.
 const PLAYER_INSET := 10.0
+## Высота шапки развёрнутой карты под легенду ([M]).
+const PLAN_TOP := 108.0
+
+enum Area { VALLEY, CITY, SAWMILL }
+
+## Игрок правее тоннеля — город; левее западного тоннеля — лесопилка.
+const CITY_MIN_X := 104.0
+const SAWMILL_MAX_X := -84.0
 
 const PLAYER_COLOR := Color(1.0, 0.95, 0.7)
 const PICKUP_COLOR := Color(0.55, 0.78, 1.0)
-const HOUSE_COLOR := Color(0.95, 0.55, 0.45)
-const SHED_COLOR := Color(0.75, 0.6, 0.4)
-const GARDEN_COLOR := Color(0.5, 0.8, 0.45)
-const BRIDGE_COLOR := Color(0.7, 0.7, 0.75)
 const MARKET_COLOR := Color(0.9, 0.5, 0.9)
 const FORAGE_COLOR := Color(0.4, 0.9, 0.6)
 const BG_COLOR := Color(0.07, 0.09, 0.08, 0.82)
 const BORDER_COLOR := Color(0.9, 0.85, 0.7, 0.85)
-const DIM_COLOR := Color(0.03, 0.04, 0.04, 0.6)
 
-## Статичные точки: позиции из valley_builder / valley / quest_guide / remote_market.
-const POINTS := [
-	{"name": "Дом Степана", "pos": Vector3(24.0, 0.0, 12.0), "color": HOUSE_COLOR, "shape": "square"},
-	{"name": "Сарай", "pos": Vector3(11.0, 0.0, -12.0), "color": SHED_COLOR, "shape": "square"},
-	{"name": "Огород", "pos": Vector3(-7.0, 0.0, -2.4), "color": GARDEN_COLOR, "shape": "square"},
-	{"name": "Мост", "pos": Vector3(0.0, 0.0, -20.0), "color": BRIDGE_COLOR, "shape": "bar"},
-	{"name": "Рынок", "pos": Vector3(-50.0, 0.0, -36.0), "color": MARKET_COLOR, "shape": "diamond"},
+# --- Палитра планов (общая для долины, лесопилки и города) -----------------
+const PLAN_GROUND := Color(0.27, 0.35, 0.23)
+const PLAN_GRASS := Color(0.34, 0.48, 0.28)
+const PLAN_FOREST := Color(0.15, 0.25, 0.16)
+const PLAN_PAVE := Color(0.60, 0.56, 0.46)
+const PLAN_ROAD := Color(0.42, 0.37, 0.30)
+const PLAN_STREAM := Color(0.32, 0.55, 0.72)
+const PLAN_STREAM_HI := Color(0.55, 0.76, 0.88)
+const PLAN_PATH := Color(0.66, 0.57, 0.42)
+const PLAN_HOUSE := Color(0.72, 0.45, 0.36)
+const PLAN_PORCH := Color(0.60, 0.50, 0.38)
+const PLAN_SHED := Color(0.58, 0.45, 0.30)
+const PLAN_WORKSHOP := Color(0.52, 0.44, 0.33)
+const PLAN_STEPAN_HOUSE := Color(0.64, 0.40, 0.31)
+const PLAN_FENCE := Color(0.72, 0.62, 0.44)
+const PLAN_SOIL := Color(0.36, 0.28, 0.20)
+const PLAN_CROP := Color(0.52, 0.70, 0.34)
+const PLAN_TUNNEL := Color(0.10, 0.10, 0.11)
+const PLAN_BRIDGE := Color(0.78, 0.68, 0.50)
+const PLAN_WELL := Color(0.55, 0.76, 0.88)
+const PLAN_WHEEL := Color(0.48, 0.35, 0.22)
+const PLAN_CAMPFIRE := Color(0.96, 0.62, 0.25)
+const PLAN_HUTOR_HOUSE := Color(0.55, 0.39, 0.27)
+const PLAN_HIVE := Color(0.94, 0.74, 0.30)
+const PLAN_HUTOR_STATION := Color(0.74, 0.62, 0.46)
+const PLAN_WOOD := Color(0.74, 0.58, 0.36)
+const PLAN_VAN := Color(0.50, 0.58, 0.52)
+const PLAN_GREENHOUSE := Color(0.62, 0.82, 0.74)
+const PLAN_ENGINE := Color(0.60, 0.62, 0.66)
+const PLAN_EDGE := Color(0.08, 0.07, 0.06, 0.85)
+const PLAN_TEXT := Color(1.0, 0.96, 0.86)
+
+## --- Долина ----------------------------------------------------------------
+const VALLEY_BOUNDS := Rect2(-72.0, -58.0, 144.0, 130.0)
+const VALLEY_ROAD := Rect2(-70.0, 56.0, 140.0, 6.0)
+const VALLEY_STREAM_RECT := Rect2(-46.0, -22.4, 92.0, 4.8)
+const VALLEY_BRIDGE_RECT := Rect2(-1.3, -22.7, 2.6, 5.4)
+const VALLEY_HOUSE_RECT := Rect2(-4.0, -3.5, 8.0, 7.0)
+const VALLEY_PORCH_RECT := Rect2(-4.3, 3.5, 8.6, 3.0)
+const VALLEY_SHED_RECT := Rect2(8.0, -14.5, 6.0, 5.0)
+const VALLEY_GARDEN_FENCE := Rect2(-14.0, -4.6, 8.6, 9.2)
+const VALLEY_GARDEN_PATH := Rect2(-13.3, -0.5, 7.4, 1.0)
+const VALLEY_PLOTS: Array[Rect2] = [
+	Rect2(-13.3, -3.2, 2.2, 1.6), Rect2(-13.3, 1.6, 2.2, 1.6),
+	Rect2(-10.7, -3.2, 2.2, 1.6), Rect2(-10.7, 1.6, 2.2, 1.6),
+	Rect2(-8.1, -3.2, 2.2, 1.6), Rect2(-8.1, 1.6, 2.2, 1.6),
+]
+const STEPAN_HOUSE_RECT := Rect2(20.5, 9.0, 7.0, 6.0)
+const STEPAN_WORKSHOP_RECT := Rect2(12.2, 15.8, 12.6, 5.4)
+const VALLEY_WELL_POS := Vector2(-6.4, 5.65)
+const VALLEY_WHEEL_POS := Vector2(-4.2, -21.0)
+const VALLEY_HARVESTER_POS := Vector2(-15.2, 0.0)
+const CAMP_CENTER := Vector2(0.0, -32.0)
+const MARKET_POS := Vector2(-50.0, -36.0)
+## Тропинки долины (PATH_SEGMENTS в valley_builder) + просёлок к дороге.
+const VALLEY_PATHS: Array = [
+	[Vector2(0.0, 8.4), Vector2(0.0, 15.4), Vector2(0.6, 18.9), Vector2(0.6, 54.4)],
+	[Vector2(-1.2, 8.2), Vector2(-7.5, -0.2)],
+	[Vector2(2.0, 8.2), Vector2(11.4, -9.7)],
+	[Vector2(0.6, 18.9), Vector2(11.9, 17.2)],
+	[Vector2(7.2, -1.7), Vector2(0.0, -17.2)],
+]
+## Хутор (открывается с Акта III): забор, изба, пасека, 11 точек.
+const HUTOR_RECT := Rect2(36.5, 20.0, 21.5, 20.0)
+const HUTOR_HOUSE_RECT := Rect2(49.1, 34.15, 4.8, 3.7)
+const HUTOR_HIVES: Array[Vector2] = [
+	Vector2(40.8, 34.4), Vector2(42.4, 36.6), Vector2(45.2, 36.2), Vector2(46.8, 34.6),
+]
+const HUTOR_PATH: Array = [Vector2(0.0, 27.5), Vector2(36.5, 27.5)]
+const HUTOR_STATIONS: Array[Vector2] = [
+	Vector2(38.8, 24.2), Vector2(42.8, 24.4), Vector2(46.8, 23.6),
+	Vector2(50.8, 24.4), Vector2(54.8, 24.4), Vector2(54.8, 21.2),
+	Vector2(39.0, 29.6), Vector2(43.0, 29.4), Vector2(47.0, 29.6),
+	Vector2(51.0, 29.4), Vector2(55.0, 29.6),
 ]
 
-## Групповые узлы, которые проверяем на каждом обновлении.
-const PICKUP_GROUP := "pickup_truck"
-const FORAGE_GROUP := "forage"
-const FORAGE_FLAG := "forage_lesson_done"
+## --- Лесопилка (за западным тоннелем) --------------------------------------
+const SAWMILL_BOUNDS := Rect2(-236.0, 36.0, 126.0, 56.0)
+const SAWMILL_ROAD := Rect2(-192.0, 56.0, 84.0, 6.0)
+const SAWMILL_SHED_RECT := Rect2(-205.6, 51.0, 12.0, 14.0)
+const SAWMILL_STACK_RECT := Rect2(-199.6, 61.7, 2.6, 2.6)
+const SAWMILL_BLOCK_RECT := Rect2(-142.4, 56.4, 4.6, 5.2)
+const SAWMILL_GREENHOUSE_RECT := Rect2(-175.5, 49.3, 8.0, 2.6)
+const SAWMILL_MACHINE_POS := Vector2(-193.8, 59.0)
+const SAWMILL_ENGINE_POS := Vector2(-188.5, 55.0)
+const SAWMILL_VAN_POS := Vector2(-168.0, 69.0)
+const SAWMILL_VAN_HALF := Vector2(2.4, 1.1)
+const SAWMILL_VAN_YAW_DEG := 28.0
 
 ## --- Город (компактный центр Пскова) ---------------------------------------
-## Игрок правее тоннеля (x >= 104) — миникарта переключается на план города:
-## маленькая — радар вокруг игрока, [M] — весь город целиком.
-const CITY_MIN_X := 104.0
 const CITY_MINI_RANGE := 42.0
 const CITY_BOUNDS := Rect2(120.0, 22.0, 214.0, 72.0)
 const CITY_ROAD := Rect2(85.0, 56.0, 249.0, 6.0)
@@ -107,10 +181,14 @@ const CITY_HOUSE_COLOR := Color(0.72, 0.56, 0.44)
 const CITY_PARKING_COLOR := Color(0.40, 0.42, 0.44)
 const CITY_SHOP_COLOR := Color(0.92, 0.64, 0.28)
 const CITY_FAIR_COLOR := Color(0.90, 0.42, 0.38)
-const CITY_TEXT_DARK := Color(0.12, 0.10, 0.08)
+
+## Групповые узлы, которые проверяем на каждом обновлении.
+const PICKUP_GROUP := "pickup_truck"
+const FORAGE_GROUP := "forage"
+const FORAGE_FLAG := "forage_lesson_done"
 
 var _expanded := false
-var _last_city := false
+var _area: int = Area.VALLEY
 var _refresh_timer := 0.0
 var _player_pos := Vector3.ZERO
 var _player_yaw := 0.0
@@ -164,6 +242,7 @@ func toggle_expanded() -> void:
 	_apply_size()
 	if _legend_label != null:
 		_legend_label.visible = _expanded
+		_legend_label.text = _legend_text()
 	for label in _heading_labels:
 		label.visible = _expanded
 	queue_redraw()
@@ -171,6 +250,19 @@ func toggle_expanded() -> void:
 
 func is_expanded() -> bool:
 	return _expanded
+
+
+func get_area() -> int:
+	return _area
+
+
+## Локация по мировой позиции игрока: город, лесопилка или долина.
+static func area_for_position(pos: Vector3) -> int:
+	if pos.x >= CITY_MIN_X:
+		return Area.CITY
+	if pos.x <= SAWMILL_MAX_X:
+		return Area.SAWMILL
+	return Area.VALLEY
 
 
 func _apply_size() -> void:
@@ -211,7 +303,6 @@ func _build_compass() -> void:
 		label.visible = false
 		add_child(label)
 		_heading_labels.append(label)
-	# Вертикальная раскладка: подписи ставятся в _draw по текущему размеру.
 
 	_legend_label = Label.new()
 	_legend_label.add_theme_font_size_override("font_size", 13)
@@ -225,23 +316,29 @@ func _build_compass() -> void:
 
 
 func _legend_text() -> String:
-	if _last_city:
-		var city_lines := [
-			"[M] / Esc — закрыть карту",
-			"Стрелка жёлтая — вы; синий квадрат — пикап",
-			"Светлые блоки: Поганкины палаты, церковь, Двор Постникова, ПсковГУ",
-			"Жёлтый блок — Дом Советов; оранжевые — лавка и магазин",
-			"Серое — парковки, тёмная лента — Октябрьский проспект",
-		]
-		return "\n".join(city_lines)
-	var lines := [
+	match _area:
+		Area.CITY:
+			return "\n".join([
+				"[M] / Esc — закрыть карту",
+				"Стрелка жёлтая — вы; синий квадрат — пикап",
+				"Светлые блоки: Поганкины палаты, церковь, Двор Постникова, ПсковГУ",
+				"Жёлтый блок — Дом Советов; оранжевые — лавка и магазин",
+				"Серое — парковки, тёмная лента — Октябрьский проспект",
+			])
+		Area.SAWMILL:
+			return "\n".join([
+				"[M] / Esc — закрыть карту",
+				"Стрелка жёлтая — вы; синий квадрат — пикап",
+				"Пилорама, штабель брёвен, завал на дороге",
+				"Фургон у двора, парник у дороги; зелёные точки — лесные дары",
+			])
+	return "\n".join([
 		"[M] / Esc — закрыть карту",
-		"Стрелка жёлтая — вы (по взгляду)",
-		"Квадрат: дом, сарай, огород, пикап (синий)",
-		"Ромб: рынок   Полоска: мост",
-		"Точки зелёные: лесные дары",
-	]
-	return "\n".join(lines)
+		"Стрелка жёлтая — вы; синий квадрат — пикап",
+		"Дом с крыльцом, огород, сарай, ручей с мостиком и колесом",
+		"Навес и дом Степана; хутор на востоке (с Акта III)",
+		"Ромб — лесной рынок; зелёные точки — лесные дары",
+	])
 
 
 func _refresh_data() -> void:
@@ -262,16 +359,11 @@ func _refresh_data() -> void:
 		for node in get_tree().get_nodes_in_group(FORAGE_GROUP):
 			if node is Node3D and is_instance_valid(node) and (node as Node3D).is_inside_tree():
 				_forage_points.append((node as Node3D).global_position)
-	var city_now := _in_city()
-	if city_now != _last_city:
-		_last_city = city_now
+	var area_now: int = area_for_position(_player_pos) if _has_player else Area.VALLEY
+	if area_now != _area:
+		_area = area_now
 		if _legend_label != null:
 			_legend_label.text = _legend_text()
-
-
-## Город (центр Пскова): игрок за тоннелем, правее долины.
-func _in_city() -> bool:
-	return _has_player and _player_pos.x >= CITY_MIN_X
 
 
 ## Пикап попадает на карту, только когда он реально виден в мире и открыт игроку
@@ -287,76 +379,152 @@ func _truck_on_map(truck: Node) -> bool:
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	draw_rect(rect, BG_COLOR, true)
-	draw_rect(rect, BORDER_COLOR, false, 2.0)
 	var inner := rect.grow(-4.0)
-	if _last_city:
-		_draw_city(inner)
-		_layout_compass(rect)
-		return
-
-	var range_m := BIG_RANGE if _expanded else MINI_RANGE
-	var scale_px := minf(inner.size.x, inner.size.y) * 0.5 / range_m
-	var center := inner.get_center()
-
-	# Сетка.
-	draw_line(Vector2(center.x, inner.position.y), Vector2(center.x, inner.end.y), Color(1, 1, 1, 0.08), 1.0)
-	draw_line(Vector2(inner.position.x, center.y), Vector2(inner.end.x, center.y), Color(1, 1, 1, 0.08), 1.0)
-
-	# Точка мира → экран; центр карты — MAP_CENTER, относительно игрока в мини-режиме.
-	var anchor := _center_world()
-	# Границы, внутри которых обязаны оставаться маркеры (рамка минус отступ).
-	var limit := rect.grow(-MARKER_INSET)
-	for p in POINTS:
-		var raw := _to_screen(p["pos"], anchor, center, scale_px)
-		var r := 6.0 if _expanded else 5.0
-		var sp := _clamp_marker(raw, limit, r)
-		_draw_marker(sp, p["shape"], p["color"], r)
-		if _expanded and limit.has_point(raw):
-			var label_text := String(p["name"])
-			draw_string(ThemeDB.fallback_font, sp + Vector2(8, 4), label_text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.96, 0.85))
-
-	# Хутор (открывается с Акта III): метка на плане долины.
-	if bool(WorldState.quest_flags.get("act3_done", false)):
-		var hp := _to_screen(Vector3(47.0, 0.0, 30.0), anchor, center, scale_px)
-		var hsp := _clamp_marker(hp, limit, 6.0)
-		_draw_marker(hsp, "diamond", Color(0.95, 0.78, 0.36), 6.0)
-		if _expanded and limit.has_point(hp):
-			draw_string(ThemeDB.fallback_font, hsp + Vector2(8, 4), "Хутор",
-				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.96, 0.85))
-
-	for fp in _forage_points:
-		_draw_marker(_clamp_marker(_to_screen(fp, anchor, center, scale_px), limit, 3.5),
-			"circle", FORAGE_COLOR, 3.5)
-
-	if _has_pickup:
-		_draw_marker(_clamp_marker(_to_screen(_pickup_pos, anchor, center, scale_px), limit, 5.0),
-			"square", PICKUP_COLOR, 5.0)
-
-	if _has_player:
-		var pp := _clamp_marker(_to_screen(_player_pos, anchor, center, scale_px), limit, PLAYER_INSET)
-		_draw_player(pp, _player_yaw)
-
+	match _area:
+		Area.CITY:
+			_draw_plan(CITY_BOUNDS, PLAN_TOP, inner, _draw_city_plan, CITY_MINI_RANGE)
+		Area.SAWMILL:
+			_draw_plan(SAWMILL_BOUNDS, PLAN_TOP, inner, _draw_sawmill_plan, MINI_RANGE)
+		_:
+			_draw_plan(VALLEY_BOUNDS, PLAN_TOP, inner, _draw_valley_plan, MINI_RANGE)
+	# Рамка рисуется после плана: радар в мини-режиме может выходить за inner.
+	draw_rect(rect, BORDER_COLOR, false, 2.0)
 	_layout_compass(rect)
 
 
-## Центр карты: в мини-режиме игрок в центре, в большом — MAP_CENTER долины.
-func _center_world() -> Vector3:
+## План локации: в развёрнутом виде вся область с подписями, в мини — радар
+## вокруг игрока (равный масштаб по осям).
+func _draw_plan(bounds: Rect2, top: float, inner: Rect2, plan: Callable, mini_range: float) -> void:
 	if _expanded:
-		return Vector3(MAP_CENTER.x, 0.0, MAP_CENTER.y)
-	if _has_player:
-		return _player_pos
-	return Vector3(MAP_CENTER.x, 0.0, MAP_CENTER.y)
+		var map_rect := Rect2(inner.position.x, inner.position.y + top,
+			inner.size.x, inner.size.y - top)
+		var sc := Vector2((map_rect.size.x - 28.0) / bounds.size.x,
+			(map_rect.size.y - 28.0) / bounds.size.y)
+		plan.call(map_rect.get_center(), bounds.get_center(), sc, true, map_rect)
+	else:
+		var s := minf(inner.size.x, inner.size.y) * 0.5 / mini_range
+		var org_w := Vector2(_player_pos.x, _player_pos.z) if _has_player else bounds.get_center()
+		plan.call(inner.get_center(), org_w, Vector2(s, s), false, inner)
 
 
-func _to_screen(world: Vector3, anchor: Vector3, center: Vector2, scale_px: float) -> Vector2:
-	var dx := world.x - anchor.x
-	var dz := world.z - anchor.z
-	return center + Vector2(dx, dz) * scale_px
+# ---------------------------------------------------------------------------
+# Общие примитивы планов (мировые координаты → экран)
+# ---------------------------------------------------------------------------
+
+func _w2s(x: float, z: float, org: Vector2, org_w: Vector2, sc: Vector2) -> Vector2:
+	return org + Vector2((x - org_w.x) * sc.x, (z - org_w.y) * sc.y)
 
 
-## Прижать маркер радиуса r внутрь рамки карты: далёкие объекты встают к краю,
-## а не рисуются поверх остального экрана (баг «квадратики за рамкой»).
+func _plan_rect_s(world_rect: Rect2, org: Vector2, org_w: Vector2, sc: Vector2) -> Rect2:
+	return Rect2(_w2s(world_rect.position.x, world_rect.position.y, org, org_w, sc),
+		Vector2(world_rect.size.x * sc.x, world_rect.size.y * sc.y))
+
+
+## Заливка мирового прямоугольника с обрезкой по рамке карты.
+func _plan_fill(world_rect: Rect2, color: Color, org: Vector2, org_w: Vector2, sc: Vector2,
+		clip: Rect2) -> void:
+	var r := _plan_rect_s(world_rect, org, org_w, sc)
+	if not clip.intersects(r):
+		return
+	var c := r.intersection(clip)
+	if c.size.x > 0.2 and c.size.y > 0.2:
+		draw_rect(c, color, true)
+
+
+## Контур мирового прямоугольника (обрезка по рамке).
+func _plan_outline(world_rect: Rect2, color: Color, width: float, org: Vector2, org_w: Vector2,
+		sc: Vector2, clip: Rect2) -> void:
+	var a := world_rect.position
+	var b := world_rect.end
+	_plan_line(Vector2(a.x, a.y), Vector2(b.x, a.y), color, width, org, org_w, sc, clip)
+	_plan_line(Vector2(b.x, a.y), Vector2(b.x, b.y), color, width, org, org_w, sc, clip)
+	_plan_line(Vector2(b.x, b.y), Vector2(a.x, b.y), color, width, org, org_w, sc, clip)
+	_plan_line(Vector2(a.x, b.y), Vector2(a.x, a.y), color, width, org, org_w, sc, clip)
+
+
+## Отрезок в мировых координатах: клип по рамке (Liang–Barsky), затем draw_line.
+func _plan_line(wa: Vector2, wb: Vector2, color: Color, width: float, org: Vector2, org_w: Vector2,
+		sc: Vector2, clip: Rect2) -> void:
+	var seg := _clip_segment(_w2s(wa.x, wa.y, org, org_w, sc), _w2s(wb.x, wb.y, org, org_w, sc), clip)
+	if seg.size() == 2:
+		draw_line(seg[0], seg[1], color, width)
+
+
+func _plan_polyline(points: Array, color: Color, width: float, org: Vector2, org_w: Vector2,
+		sc: Vector2, clip: Rect2) -> void:
+	for i in range(points.size() - 1):
+		var a: Vector2 = points[i]
+		var b: Vector2 = points[i + 1]
+		_plan_line(a, b, color, width, org, org_w, sc, clip)
+
+
+## Эллипс-«пятно» в мировых координатах (поляна, пруд): без обрезки — в мини-режиме
+## его подрезает рамка контрола, в развёрнутом оно и так внутри области.
+func _plan_blob(center: Vector2, rx: float, rz: float, color: Color, org: Vector2, org_w: Vector2,
+		sc: Vector2, segments: int = 28) -> void:
+	var pts := PackedVector2Array()
+	for i in segments:
+		var a := TAU * float(i) / float(segments)
+		pts.append(_w2s(center.x + cos(a) * rx, center.y + sin(a) * rz, org, org_w, sc))
+	draw_colored_polygon(pts, color)
+
+
+## Повёрнутый прямоугольник в мировых координатах (фургон на дворе лесопилки).
+func _plan_rot_rect(center: Vector2, half: Vector2, yaw_deg: float, color: Color, org: Vector2,
+		org_w: Vector2, sc: Vector2) -> void:
+	var a := deg_to_rad(yaw_deg)
+	var ax := Vector2(cos(a), sin(a)) * half.x
+	var az := Vector2(-sin(a), cos(a)) * half.y
+	var pts := PackedVector2Array([
+		_w2s(center.x - ax.x - az.x, center.y - ax.y - az.y, org, org_w, sc),
+		_w2s(center.x + ax.x - az.x, center.y + ax.y - az.y, org, org_w, sc),
+		_w2s(center.x + ax.x + az.x, center.y + ax.y + az.y, org, org_w, sc),
+		_w2s(center.x - ax.x + az.x, center.y - ax.y + az.y, org, org_w, sc),
+	])
+	draw_colored_polygon(pts, color)
+
+
+## Точка-кружок в мировых координатах (колодец, улей, костёр).
+func _plan_dot(center: Vector2, radius_m: float, color: Color, org: Vector2, org_w: Vector2,
+		sc: Vector2) -> void:
+	draw_circle(_w2s(center.x, center.y, org, org_w, sc), maxf(radius_m * minf(sc.x, sc.y), 1.2), color)
+
+
+## Заголовок/подпись на плане в мировых координатах.
+func _plan_label(text: String, wx: float, wz: float, org: Vector2, org_w: Vector2, sc: Vector2,
+		font_size: int = 10, color: Color = PLAN_TEXT) -> void:
+	draw_string_outline(ThemeDB.fallback_font, _w2s(wx, wz, org, org_w, sc), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0.04, 0.04, 0.03, 0.9))
+	draw_string(ThemeDB.fallback_font, _w2s(wx, wz, org, org_w, sc), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+## Отрезок p0–p1, обрезанный прямоугольником clip (Liang–Barsky). [] — вне рамки.
+func _clip_segment(p0: Vector2, p1: Vector2, clip: Rect2) -> Array:
+	var d := p1 - p0
+	var t0 := 0.0
+	var t1 := 1.0
+	var p := [-d.x, d.x, -d.y, d.y]
+	var q := [p0.x - clip.position.x, clip.end.x - p0.x, p0.y - clip.position.y, clip.end.y - p0.y]
+	for i in 4:
+		var pi: float = p[i]
+		var qi: float = q[i]
+		if absf(pi) < 0.00001:
+			if qi < 0.0:
+				return []
+		else:
+			var t := qi / pi
+			if pi < 0.0:
+				t0 = maxf(t0, t)
+			else:
+				t1 = minf(t1, t)
+			if t0 > t1:
+				return []
+	return [p0 + d * t0, p0 + d * t1]
+
+
+## Маркер радиуса r внутрь рамки: далёкие объекты встают к краю в развёрнутой
+## карте, а не рисуются поверх остального экрана.
 func _clamp_marker(pos: Vector2, limit: Rect2, r: float) -> Vector2:
 	var box := limit.grow(-r)
 	return Vector2(
@@ -407,77 +575,202 @@ func _layout_compass(rect: Rect2) -> void:
 		_legend_label.size = Vector2(rect.size.x - 20, 0)
 
 
+## Живые метки (лесные дары, пикап, игрок) поверх плана текущей локации.
+func _draw_plan_actors(org: Vector2, org_w: Vector2, sc: Vector2, clip: Rect2, labels: bool) -> void:
+	var limit := clip.grow(-MARKER_INSET)
+	if _area == Area.VALLEY:
+		for fp in _forage_points:
+			var p := _w2s(fp.x, fp.z, org, org_w, sc)
+			if labels:
+				_draw_marker(_clamp_marker(p, limit, 3.5), "circle", FORAGE_COLOR, 3.5)
+			elif clip.has_point(p):
+				_draw_marker(p, "circle", FORAGE_COLOR, 3.5)
+	if _has_pickup and area_for_position(_pickup_pos) == _area:
+		var pk := _w2s(_pickup_pos.x, _pickup_pos.z, org, org_w, sc)
+		if labels:
+			_draw_marker(_clamp_marker(pk, limit, 5.0), "square", PICKUP_COLOR, 5.0)
+		elif clip.has_point(pk):
+			_draw_marker(pk, "square", PICKUP_COLOR, 5.0)
+	if _has_player:
+		var pp := _w2s(_player_pos.x, _player_pos.z, org, org_w, sc)
+		if labels:
+			pp = _clamp_marker(pp, limit, PLAYER_INSET)
+		elif not clip.has_point(pp):
+			pp = clip.get_center()
+		_draw_player(pp, _player_yaw)
+
+
+# ---------------------------------------------------------------------------
+# Долина: план с домом, огородом, ручьём, навесом Степана, хутором и лесом
+# ---------------------------------------------------------------------------
+
+func _draw_valley_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, clip: Rect2) -> void:
+	# Лес и открытые поляны долины.
+	_plan_fill(VALLEY_BOUNDS, PLAN_FOREST, org, org_w, sc, clip)
+	_plan_blob(Vector2(0.0, 0.0), 41.0, 43.0, PLAN_GRASS, org, org_w, sc)
+	_plan_blob(Vector2(0.0, -35.0), 15.0, 13.0, PLAN_GRASS, org, org_w, sc)
+	_plan_blob(Vector2(0.0, 41.0), 32.0, 15.0, PLAN_GRASS, org, org_w, sc)
+	_plan_blob(Vector2(40.0, 28.0), 26.0, 25.0, PLAN_GRASS, org, org_w, sc)
+	_plan_fill(Rect2(-70.0, 47.0, 140.0, 25.0), PLAN_GRASS, org, org_w, sc, clip)
+
+	# Тропинки и просёлок к дороге.
+	for path in VALLEY_PATHS:
+		_plan_polyline(path, PLAN_PATH, 2.0 if labels else 1.6, org, org_w, sc, clip)
+
+	# Дорога, тоннели, ручей, мостик.
+	_plan_fill(VALLEY_ROAD, PLAN_ROAD, org, org_w, sc, clip)
+	_plan_fill(Rect2(-75.0, 55.2, 7.0, 7.6), PLAN_TUNNEL, org, org_w, sc, clip)
+	_plan_fill(Rect2(68.0, 55.2, 7.0, 7.6), PLAN_TUNNEL, org, org_w, sc, clip)
+	_plan_fill(VALLEY_STREAM_RECT, PLAN_STREAM, org, org_w, sc, clip)
+	_plan_blob(Vector2(-4.6, -21.2), 3.6, 3.4, PLAN_STREAM, org, org_w, sc)
+	_plan_fill(Rect2(-1.3, -22.7, 2.6, 5.4), PLAN_BRIDGE, org, org_w, sc, clip)
+	_plan_outline(VALLEY_BRIDGE_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	# Светлая искра воды вдоль русла — читается даже в мини-режиме.
+	_plan_line(Vector2(-44.0, -20.0), Vector2(44.0, -20.0), Color(PLAN_STREAM_HI, 0.35),
+		1.0, org, org_w, sc, clip)
+
+	# Огород: забор с трёх сторон, шесть грядок, дорожка между ними.
+	_plan_fill(VALLEY_GARDEN_PATH, PLAN_PATH, org, org_w, sc, clip)
+	for plot in VALLEY_PLOTS:
+		_plan_fill(plot, PLAN_SOIL, org, org_w, sc, clip)
+		_plan_fill(plot.grow(-0.25), PLAN_CROP, org, org_w, sc, clip)
+	_plan_outline(VALLEY_GARDEN_FENCE, PLAN_FENCE, 1.4, org, org_w, sc, clip)
+
+	# Дом с крыльцом, сарай, дом и навес Степана.
+	_plan_fill(VALLEY_PORCH_RECT, PLAN_PORCH, org, org_w, sc, clip)
+	_plan_fill(VALLEY_HOUSE_RECT, PLAN_HOUSE, org, org_w, sc, clip)
+	_plan_outline(VALLEY_HOUSE_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	_plan_fill(VALLEY_SHED_RECT, PLAN_SHED, org, org_w, sc, clip)
+	_plan_outline(VALLEY_SHED_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	_plan_fill(STEPAN_HOUSE_RECT, PLAN_STEPAN_HOUSE, org, org_w, sc, clip)
+	_plan_outline(STEPAN_HOUSE_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	_plan_fill(STEPAN_WORKSHOP_RECT, PLAN_WORKSHOP, org, org_w, sc, clip)
+	_plan_outline(STEPAN_WORKSHOP_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+
+	# Малые ориентиры: колодец, водяное колесо, костёр на поляне, Пахарь.
+	_plan_dot(VALLEY_WELL_POS, 0.9, PLAN_WELL, org, org_w, sc)
+	_plan_dot(VALLEY_WHEEL_POS, 1.3, PLAN_WHEEL, org, org_w, sc)
+	_plan_dot(CAMP_CENTER, 1.2, PLAN_CAMPFIRE, org, org_w, sc)
+	_plan_dot(VALLEY_HARVESTER_POS, 0.8, Color(0.75, 0.75, 0.72), org, org_w, sc)
+
+	# Лесной рынок (ромб) у дальнего края долины.
+	_draw_marker(_w2s(MARKET_POS.x, MARKET_POS.y, org, org_w, sc), "diamond", MARKET_COLOR,
+		6.0 if labels else 4.5)
+
+	# Хутор (открывается с Акта III): забор, изба, пасека, станки, тропа.
+	if bool(WorldState.quest_flags.get("act3_done", false)):
+		_plan_polyline(HUTOR_PATH, PLAN_PATH, 2.0 if labels else 1.6, org, org_w, sc, clip)
+		_plan_fill(HUTOR_RECT, Color(PLAN_GRASS, 0.55), org, org_w, sc, clip)
+		_plan_outline(HUTOR_RECT, PLAN_FENCE, 1.4, org, org_w, sc, clip)
+		_plan_fill(HUTOR_HOUSE_RECT, PLAN_HUTOR_HOUSE, org, org_w, sc, clip)
+		_plan_outline(HUTOR_HOUSE_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+		for hive in HUTOR_HIVES:
+			_plan_dot(hive, 0.75, PLAN_HIVE, org, org_w, sc)
+		for st in HUTOR_STATIONS:
+			_plan_fill(Rect2(st.x - 0.8, st.y - 0.65, 1.6, 1.3), PLAN_HUTOR_STATION, org, org_w, sc, clip)
+
+	# Подписи — только в развёрнутом виде [M].
+	if labels:
+		_plan_label("Дом", -2.6, -5.0, org, org_w, sc, 11)
+		_plan_label("Огород", -14.8, -5.8, org, org_w, sc, 11)
+		_plan_label("Колодец", -9.4, 8.9, org, org_w, sc, 9)
+		_plan_label("Сарай", 8.6, -16.6, org, org_w, sc, 11)
+		_plan_label("Ручей", 22.0, -23.8, org, org_w, sc, 11)
+		_plan_label("мостик", -4.6, -26.2, org, org_w, sc, 9)
+		_plan_label("Навес", 10.2, 24.0, org, org_w, sc, 11)
+		_plan_label("Дом Степана", 19.6, 8.0, org, org_w, sc, 11)
+		_plan_label("костёр", -3.6, -37.6, org, org_w, sc, 9)
+		_plan_label("Рынок", -48.0, -34.0, org, org_w, sc, 10)
+		_plan_label("← лесопилка", -68.0, 66.6, org, org_w, sc, 10)
+		_plan_label("город →", 55.0, 66.6, org, org_w, sc, 10)
+		_plan_label("лес", -60.0, -46.0, org, org_w, sc, 10, Color(0.72, 0.86, 0.70))
+		if bool(WorldState.quest_flags.get("act3_done", false)):
+			_plan_label("Хутор", 38.4, 44.4, org, org_w, sc, 11)
+			_plan_label("пасека", 38.6, 38.6, org, org_w, sc, 9)
+
+	_draw_plan_actors(org, org_w, sc, clip, labels)
+
+
+# ---------------------------------------------------------------------------
+# Лесопилка: двор, навес с пилорамой, штабель, завал, фургон, парник
+# ---------------------------------------------------------------------------
+
+func _draw_sawmill_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, clip: Rect2) -> void:
+	_plan_fill(SAWMILL_BOUNDS, PLAN_FOREST, org, org_w, sc, clip)
+	_plan_blob(Vector2(-170.0, 61.0), 43.0, 22.0, PLAN_GRASS, org, org_w, sc)
+	# Дорога от долины до двора и тоннель на восточном краю.
+	_plan_fill(SAWMILL_ROAD, PLAN_ROAD, org, org_w, sc, clip)
+	_plan_fill(Rect2(-116.0, 55.2, 6.0, 7.6), PLAN_TUNNEL, org, org_w, sc, clip)
+	# Двор: утоптанная площадка у навеса.
+	_plan_fill(Rect2(-206.5, 49.5, 16.0, 21.0), Color(PLAN_GRASS.darkened(0.06), 0.85), org, org_w, sc, clip)
+
+	# Навес с пилорамой, штабель брёвен, станок и двигатель.
+	_plan_fill(SAWMILL_SHED_RECT, PLAN_WORKSHOP, org, org_w, sc, clip)
+	_plan_outline(SAWMILL_SHED_RECT, PLAN_EDGE, 1.2, org, org_w, sc, clip)
+	_plan_fill(SAWMILL_STACK_RECT, PLAN_WOOD, org, org_w, sc, clip)
+	_plan_outline(SAWMILL_STACK_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	_plan_dot(SAWMILL_MACHINE_POS, 0.9, Color(0.92, 0.64, 0.28), org, org_w, sc)
+	var cleared := bool(WorldState.quest_flags.get("sawmill_cleared", false))
+	if cleared:
+		_plan_dot(SAWMILL_ENGINE_POS, 0.8, PLAN_ENGINE, org, org_w, sc)
+	else:
+		# Завал брёвен поперёк дороги — пока не расчищен.
+		_plan_fill(SAWMILL_BLOCK_RECT, PLAN_WOOD, org, org_w, sc, clip)
+		_plan_outline(SAWMILL_BLOCK_RECT, Color(0.30, 0.20, 0.10), 1.4, org, org_w, sc, clip)
+
+	# Фургон у двора (повёрнут), парник у дороги.
+	_plan_rot_rect(SAWMILL_VAN_POS, SAWMILL_VAN_HALF, SAWMILL_VAN_YAW_DEG, PLAN_VAN, org, org_w, sc)
+	if WorldState.machines_built.has("greenhouse"):
+		_plan_fill(SAWMILL_GREENHOUSE_RECT, PLAN_GREENHOUSE, org, org_w, sc, clip)
+		_plan_outline(SAWMILL_GREENHOUSE_RECT, PLAN_EDGE, 1.0, org, org_w, sc, clip)
+	else:
+		_plan_fill(SAWMILL_GREENHOUSE_RECT, Color(PLAN_GRASS.darkened(0.12), 0.8), org, org_w, sc, clip)
+		_plan_outline(SAWMILL_GREENHOUSE_RECT, PLAN_FENCE, 1.0, org, org_w, sc, clip)
+
+	if labels:
+		_plan_label("Пилорама", -207.6, 49.4, org, org_w, sc, 11)
+		_plan_label("Штабель", -201.0, 66.2, org, org_w, sc, 9)
+		_plan_label("Фургон", -174.0, 72.6, org, org_w, sc, 10)
+		_plan_label("Парник", -176.4, 55.6, org, org_w, sc, 9)
+		if not cleared:
+			_plan_label("Завал", -144.6, 65.0, org, org_w, sc, 10, Color(1.0, 0.85, 0.6))
+		else:
+			_plan_label("пилорама работает", -196.0, 71.4, org, org_w, sc, 9, Color(0.85, 0.95, 0.8))
+		_plan_label("→ долина", -134.0, 66.4, org, org_w, sc, 10)
+		_plan_label("лес", -228.0, 42.6, org, org_w, sc, 10, Color(0.72, 0.86, 0.70))
+
+	_draw_plan_actors(org, org_w, sc, clip, labels)
+
+
 # ---------------------------------------------------------------------------
 # Город (компактный центр Пскова): радар в мини-режиме и план целиком по [M]
 # ---------------------------------------------------------------------------
 
-func _draw_city(inner: Rect2) -> void:
-	if _expanded:
-		# План всего города: по X и Z свой масштаб (как на схеме docs/city_map.png),
-		# чтобы узкая полоса 214×72 м читалась и подписи не слипались.
-		# Сверху оставляем место легенде [M], чтобы она не накрывала план.
-		var top := 108.0
-		var map_rect := Rect2(inner.position.x, inner.position.y + top,
-			inner.size.x, inner.size.y - top)
-		var sc := Vector2((map_rect.size.x - 28.0) / CITY_BOUNDS.size.x,
-			(map_rect.size.y - 28.0) / CITY_BOUNDS.size.y)
-		_draw_city_plan(map_rect.get_center(), CITY_BOUNDS.get_center(), sc, true, inner)
-	else:
-		var sc2 := minf(inner.size.x, inner.size.y) * 0.5 / CITY_MINI_RANGE
-		_draw_city_plan(inner.get_center(), Vector2(_player_pos.x, _player_pos.z),
-			Vector2(sc2, sc2), false, inner)
-
-
-func _city_w2s(x: float, z: float, org: Vector2, org_w: Vector2, sc: Vector2) -> Vector2:
-	return org + Vector2((x - org_w.x) * sc.x, (z - org_w.y) * sc.y)
-
-
-func _city_rect_s(world_rect: Rect2, org: Vector2, org_w: Vector2, sc: Vector2) -> Rect2:
-	return Rect2(_city_w2s(world_rect.position.x, world_rect.position.y, org, org_w, sc),
-		Vector2(world_rect.size.x * sc.x, world_rect.size.y * sc.y))
-
-
-func _draw_city_label(text: String, pos: Vector2, font_size: int = 10,
-		color: Color = Color(1.0, 0.96, 0.86)) -> void:
-	draw_string_outline(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-		font_size, 3, Color(0.04, 0.04, 0.03, 0.9))
-	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
-
-
-func _city_fill(world_rect: Rect2, color: Color, org: Vector2, org_w: Vector2, sc: Vector2,
-		clip: Rect2) -> void:
-	var r := _city_rect_s(world_rect, org, org_w, sc)
-	if not clip.intersects(r):
-		return
-	var c := r.intersection(clip)
-	if c.size.x > 0.2 and c.size.y > 0.2:
-		draw_rect(c, color, true)
-
-
 func _draw_city_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, inner: Rect2) -> void:
 	# Земля, газоны, мощение, проспект с осевой линией (всё обрезается по рамке).
-	_city_fill(CITY_BOUNDS, CITY_GROUND_COLOR, org, org_w, sc, inner)
+	_plan_fill(CITY_BOUNDS, CITY_GROUND_COLOR, org, org_w, sc, inner)
 	for r in CITY_LAWNS:
-		_city_fill(r, CITY_LAWN_COLOR, org, org_w, sc, inner)
+		_plan_fill(r, CITY_LAWN_COLOR, org, org_w, sc, inner)
 	for r in CITY_PAVING:
-		_city_fill(r, CITY_PAVE_COLOR, org, org_w, sc, inner)
-	_city_fill(CITY_ROAD, CITY_ROAD_COLOR, org, org_w, sc, inner)
+		_plan_fill(r, CITY_PAVE_COLOR, org, org_w, sc, inner)
+	_plan_fill(CITY_ROAD, CITY_ROAD_COLOR, org, org_w, sc, inner)
 	var half_m := (inner.size.x * 0.5 - 4.0) / sc.x
 	var lx0 := clampf(org_w.x - half_m, 122.0, 332.0)
 	var lx1 := clampf(org_w.x + half_m, 122.0, 332.0)
 	if lx1 > lx0:
-		draw_line(_city_w2s(lx0, 59.0, org, org_w, sc), _city_w2s(lx1, 59.0, org, org_w, sc),
+		draw_line(_w2s(lx0, 59.0, org, org_w, sc), _w2s(lx1, 59.0, org, org_w, sc),
 			Color(0.92, 0.88, 0.75, 0.5), 1.5)
 	# Парковки.
 	for r in CITY_PARKING:
-		_city_fill(r, CITY_PARKING_COLOR, org, org_w, sc, inner)
-		var pr := _city_rect_s(r, org, org_w, sc)
+		_plan_fill(r, CITY_PARKING_COLOR, org, org_w, sc, inner)
+		var pr := _plan_rect_s(r, org, org_w, sc)
 		if labels:
-			_draw_city_label("P", pr.position + Vector2(pr.size.x * 0.5 - 4.0, pr.size.y * 0.5 + 6.0), 13)
+			_plan_label("P", r.position.x + r.size.x * 0.5 - 1.0, r.position.y + r.size.y * 0.5 + 1.6,
+				org, org_w, sc, 13)
 	# Дома-прототипы.
 	var house_edge := Color(0.07, 0.06, 0.05, 0.75)
 	for r in CITY_HOUSES:
-		var hr := _city_rect_s(r, org, org_w, sc)
+		var hr := _plan_rect_s(r, org, org_w, sc)
 		if not inner.intersects(hr):
 			continue
 		draw_rect(hr.intersection(inner), CITY_HOUSE_COLOR, true)
@@ -485,44 +778,32 @@ func _draw_city_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, in
 	# Псковские ориентиры и памятник.
 	for raw in CITY_LANDMARKS:
 		var lm: Dictionary = raw
-		_city_fill(lm["r"], lm["color"], org, org_w, sc, inner)
-		var lr := _city_rect_s(lm["r"], org, org_w, sc)
+		_plan_fill(lm["r"], lm["color"], org, org_w, sc, inner)
+		var lr := _plan_rect_s(lm["r"], org, org_w, sc)
 		if inner.intersects(lr):
 			draw_rect(lr, Color(0.08, 0.07, 0.06, 0.85), false, 1.0)
 		if labels:
-			_draw_city_label(String(lm["name"]),
-				_city_w2s(float(lm["lx"]), float(lm["ly"]), org, org_w, sc), 10)
+			_plan_label(String(lm["name"]), float(lm["lx"]), float(lm["ly"]), org, org_w, sc, 10)
 	# Ярмарка (ромб) и лавка/магазин (оранжевые квадраты).
-	var fair_p := _city_w2s(CITY_FAIR.x, CITY_FAIR.y, org, org_w, sc)
+	var fair_p := _w2s(CITY_FAIR.x, CITY_FAIR.y, org, org_w, sc)
 	if inner.grow(8.0).has_point(fair_p):
 		_draw_marker(fair_p, "diamond", CITY_FAIR_COLOR, 7.0 if labels else 5.0)
 	if labels:
-		_draw_city_label("Ярмарка", _city_w2s(186.6, 45.4, org, org_w, sc), 10)
+		_plan_label("Ярмарка", 186.6, 45.4, org, org_w, sc, 10)
 	for raw in CITY_SHOPS:
 		var shop: Dictionary = raw
-		var sp := _city_w2s((shop["p"] as Vector2).x, (shop["p"] as Vector2).y, org, org_w, sc)
+		var sp := _w2s((shop["p"] as Vector2).x, (shop["p"] as Vector2).y, org, org_w, sc)
 		var sr := 7.0 if labels else 5.0
 		if inner.grow(sr + 2.0).has_point(sp):
 			draw_rect(Rect2(sp - Vector2(sr, sr), Vector2(sr, sr) * 2.0), CITY_SHOP_COLOR, true)
 			draw_rect(Rect2(sp - Vector2(sr, sr), Vector2(sr, sr) * 2.0), Color(0.1, 0.08, 0.05), false, 1.0)
 		if labels:
-			_draw_city_label(String(shop["name"]),
-				_city_w2s(float(shop["lx"]), float(shop["ly"]), org, org_w, sc), 10)
+			_plan_label(String(shop["name"]), float(shop["lx"]), float(shop["ly"]), org, org_w, sc, 10)
 	# Подписи улиц и парка.
 	if labels:
-		_draw_city_label("ОКТЯБРЬСКИЙ ПРОСПЕКТ",
-			_city_w2s(157.0, 59.85, org, org_w, sc), 12, Color(0.95, 0.91, 0.80))
-		_draw_city_label("улица Ленина (пешеходная)",
-			_city_w2s(123.5, 69.75, org, org_w, sc), 10)
-		_draw_city_label("Детский парк",
-			_city_w2s(211.5, 44.0, org, org_w, sc), 11)
-		_draw_city_label("сквер у Дома Советов",
-			_city_w2s(286.0, 87.0, org, org_w, sc), 10)
+		_plan_label("ОКТЯБРЬСКИЙ ПРОСПЕКТ", 157.0, 59.85, org, org_w, sc, 12, Color(0.95, 0.91, 0.80))
+		_plan_label("улица Ленина (пешеходная)", 123.5, 69.75, org, org_w, sc, 10)
+		_plan_label("Детский парк", 211.5, 44.0, org, org_w, sc, 11)
+		_plan_label("сквер у Дома Советов", 286.0, 87.0, org, org_w, sc, 10)
 	# Пикап и игрок (в пределах рамки); пикап — только если он тоже в городе.
-	var limit := inner.grow(-MARKER_INSET)
-	if _has_pickup and _pickup_pos.x >= CITY_MIN_X:
-		var pk := _city_w2s(_pickup_pos.x, _pickup_pos.z, org, org_w, sc)
-		_draw_marker(_clamp_marker(pk, limit, 5.0), "square", PICKUP_COLOR, 5.0)
-	if _has_player:
-		var pp := _city_w2s(_player_pos.x, _player_pos.z, org, org_w, sc)
-		_draw_player(_clamp_marker(pp, limit, PLAYER_INSET), _player_yaw)
+	_draw_plan_actors(org, org_w, sc, inner, labels)

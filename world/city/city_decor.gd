@@ -117,8 +117,9 @@ static func _road_paint(geo: Dictionary) -> void:
 	while x + 4.2 <= 330.0:
 		Kit.box(geo, "paint", Vector3(x + 2.1, 0.014, 59.0), Vector3(4.2, 0.012, 0.14))
 		x += 9.0
+	# Зебра: полосы вдоль движения (ось X), повторяются поперёк проезжей части (Z 56..62).
 	for i in 7:
-		Kit.box(geo, "paint", Vector3(187.5 + 1.2 * float(i), 0.015, 59.0), Vector3(0.55, 0.012, 4.8))
+		Kit.box(geo, "paint", Vector3(191.0, 0.015, 56.6 + 0.8 * float(i)), Vector3(4.8, 0.012, 0.55))
 
 
 static func _fence(geo: Dictionary, x0: float, x1: float, z: float, gate: bool) -> void:

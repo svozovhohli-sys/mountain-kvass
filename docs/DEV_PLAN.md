@@ -163,3 +163,13 @@
 - Сначала доводим одиночную игру, затем добавляем мультиплеер.
 - Закладывать уже сейчас: изменения мира через WorldState.apply_intent, детерминированные сиды (день, заказы), минимум привязки к одному игроку в сингл-логике.
 - Архитектуру мультиплеера не проектировать до окончания сингла.
+
+
+## 30.12.2026 (поздний вечер): финал, зебра, миникарта всех локаций, замеры перфа
+
+- **Финал** (`ui/ending_ui.gd`, `world/story_cutscenes.gd`): `_process`-страж экрана финала (игрок заблокирован, курсор видим), этапные кат-сцены молчат при `is_ending_ready()`; кнопки «Дать в долг» / «Отказать» / «Открыть школу квасоваров»; «Круг замкнулся…» — в эпилоге ветки creditor. `test_story` 231.
+- **Зебра** (`world/city/city_decor.gd`): полосы вдоль оси X, повтор поперёк дороги (Z 56.6..61.4, шаг 0.8, ширина 0.55).
+- **Миникарта** (`ui/minimap.gd`): `Area { VALLEY, CITY, SAWMILL }`, `area_for_position(x)`: ≤ −84 лесопилка, ≥ 104 город; планы `_draw_valley_plan`, `_draw_sawmill_plan`, `_draw_city_plan` на общих примитивах (`_plan_fill/outline/line/polyline/blob/rot_rect/dot/label`, клип Лианга–Барски); радар 42 м в мини, `[M]` — вся локация; легенды для трёх карт; `tests/test_minimap.gd` (69).
+- **Dev-инструменты**: `core/test_driver.gd` live-state + `perf` и `player.input_locked`; `dev_tools/perf_probe.py`, `dev_tools/mesh_stats.gd`, `dev_tools/minimap_shots.py` (локально, `dev_tools/` в .gitignore).
+- **Скриншоты**: `docs/shots/minimap_{valley,valley_mini,hutor,sawmill,sawmill_blocked,city}.png`, `ending_choice.png`, `ending_creditor.png`.
+- **Замеры «до»** — в DEVLOG; план оптимизации: долина и город (западный вид 622 calls / 660k tris / 18 fps), хутор (285 / 451k / 28.6), навес Степана (467 / 597k / 25.0).
