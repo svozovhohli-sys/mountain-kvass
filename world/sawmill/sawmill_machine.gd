@@ -22,7 +22,7 @@ func _ready() -> void:
 
 func _build_collision() -> void:
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(1.5, 2.4, 2.6)
+	shape.size = Vector3(1.0, 2.4, 2.6)
 	var collision := CollisionShape3D.new()
 	collision.name = "Collision"
 	collision.shape = shape
