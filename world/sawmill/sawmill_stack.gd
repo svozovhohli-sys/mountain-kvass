@@ -8,7 +8,10 @@ extends InteractableBase
 ## visible_instance_count = числу уложенных.
 
 const STACK_GROUP := "sawmill_stack"
+## Столько брёвен в завале на въезде: полный штабель разбирает завал.
 const TOTAL := 16
+## Предел склада на пилораме после расчистки (штабель — площадка пилорамы).
+const MAX_STORED := 60
 const ITEM_ID := "pine_wood"
 const ITEM_TITLE := "сосновые брёвна"
 const COUNT_FLAG := "sawmill_stack_logs"
@@ -38,11 +41,20 @@ func is_cleared() -> bool:
 	return bool(WorldState.quest_flags.get(StoryScript.FLAG_SAWMILL_CLEARED, false))
 
 
-## Сколько брёвен уже в штабеле (0..TOTAL).
+## Сколько брёвен сейчас в штабеле. До расчистки счёт идёт до TOTAL, после —
+## это запас брёвен на пилораме (до MAX_STORED).
 func stored() -> int:
-	if is_cleared():
-		return TOTAL
-	return clampi(int(WorldState.quest_flags.get(COUNT_FLAG, 0)), 0, TOTAL)
+	var raw := maxi(int(WorldState.quest_flags.get(COUNT_FLAG, 0)), 0)
+	return clampi(raw, 0, MAX_STORED)
+
+
+## Пилорама забирает бревно из штабеля: true — одно бревно списано.
+func take_log(count: int = 1) -> bool:
+	if count <= 0 or not is_cleared() or stored() < count:
+		return false
+	WorldState.quest_flags[COUNT_FLAG] = stored() - count
+	_refresh()
+	return true
 
 
 func _build_collision() -> void:
@@ -137,9 +149,13 @@ func _log_mesh() -> ArrayMesh:
 func _refresh() -> void:
 	var have := stored()
 	if _stack_mm != null:
-		_stack_mm.visible_instance_count = have
+		# Визуально штабель — пирамида из 16 брёвен; излишек считает подпись.
+		_stack_mm.visible_instance_count = mini(have, TOTAL)
 	if _label != null:
-		_label.text = "Штабель %d/%d" % [have, TOTAL]
+		if is_cleared():
+			_label.text = "Пилорама: брёвен %d" % have
+		else:
+			_label.text = "Штабель %d/%d" % [have, TOTAL]
 
 
 func _on_state_changed(_topic: String) -> void:
@@ -147,24 +163,31 @@ func _on_state_changed(_topic: String) -> void:
 
 
 func get_prompt(_player: Node) -> String:
+	var have := stored()
 	if is_cleared():
-		return "Штабель брёвен: 16/16 — завал разобран"
-	if stored() >= TOTAL:
+		if have >= MAX_STORED:
+			return "Штабель пилорамы полон: %d/%d" % [have, MAX_STORED]
+		var has_logs := get_tree() != null \
+			and ItemAccess.count_near(get_tree(), global_position, ITEM_ID) > 0
+		if has_logs:
+			return "[E] Сложить брёвна в штабель пилорамы (%d)" % have
+		return "Штабель пилорамы: брёвен %d — принесите %s" % [have, ITEM_TITLE]
+	if have >= TOTAL:
 		return "Штабель полон — завал разобран"
 	var tree := get_tree()
 	if tree != null and ItemAccess.count_near(tree, global_position, ITEM_ID) > 0:
-		return "[E] Сложить брёвна в штабель (%d/%d)" % [stored(), TOTAL]
-	return "Штабель брёвен: %d/%d — принесите %s" % [stored(), TOTAL, ITEM_TITLE]
+		return "[E] Сложить брёвна в штабель (%d/%d)" % [have, TOTAL]
+	return "Штабель брёвен: %d/%d — принесите %s" % [have, TOTAL, ITEM_TITLE]
 
 
 func interact(_player: Node) -> void:
-	if is_cleared():
-		return
 	var tree := get_tree()
 	if tree == null:
 		return
+	var was_cleared := is_cleared()
+	var goal := MAX_STORED if was_cleared else TOTAL
 	var taken := 0
-	while stored() < TOTAL:
+	while stored() < goal:
 		if ItemAccess.consume_near(tree, global_position, ITEM_ID, 1) < 1:
 			break
 		WorldState.quest_flags[COUNT_FLAG] = stored() + 1
@@ -173,13 +196,18 @@ func interact(_player: Node) -> void:
 		EventBus.notification.emit("Нужны брёвна: в руках, тачке или кузове рядом")
 		return
 	_refresh()
-	EventBus.notification.emit("В штабель: +%d брёвен (%d/%d)" % [taken, stored(), TOTAL])
-	if stored() >= TOTAL:
-		_complete()
+	if not was_cleared:
+		EventBus.notification.emit("В штабель: +%d брёвен (%d/%d)" % [taken, stored(), TOTAL])
+		if stored() >= TOTAL:
+			_complete()
+	else:
+		EventBus.notification.emit("В штабель пилорамы: +%d (всего %d)" % [taken, stored()])
 
 
 ## Штабель полон: завал на въезде разобран, лесопилка открыта.
 func _complete() -> void:
+	# В штабеле ровно 16 брёвен (завал разобран) — с них и начинает пилорама.
+	WorldState.quest_flags[COUNT_FLAG] = maxi(stored(), TOTAL)
 	WorldState.quest_flags[StoryScript.FLAG_SAWMILL_CLEARED] = true
 	EventBus.notification.emit("Завал разобран! Лесопилка открыта — пилорама и фургон ждут.")
 	_refresh()

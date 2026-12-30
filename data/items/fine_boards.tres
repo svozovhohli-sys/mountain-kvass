@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_fine_boards"]
+
+[resource]
+script = ExtResource("1_fine_boards")
+id = "fine_boards"
+display_name = "Улучшенные доски"
+description = "Калиброванные доски для апгрейдов станков и постройки парника."
+tags = Array[String](["wood"])
+stack_max = 50
+base_price = 40
+label_slot = false

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_boards"]
+
+[resource]
+script = ExtResource("1_boards")
+id = "boards"
+display_name = "Доски"
+description = "Ровные сосновые доски с лесопилки: на ящики, навесы и парник."
+tags = Array[String](["wood"])
+stack_max = 50
+base_price = 12
+label_slot = false

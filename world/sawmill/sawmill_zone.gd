@@ -10,6 +10,7 @@ extends Node3D
 const SawmillPropsScript := preload("res://assets/models/custom/sawmill_props.gd")
 const KvassModelsScript := preload("res://assets/models/custom/kvass_models.gd")
 const SawmillStackScript := preload("res://world/sawmill/sawmill_stack.gd")
+const SawmillMachineScript := preload("res://world/sawmill/sawmill_machine.gd")
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 
 ## Границы зоны (вплотную к сетке долины, которая кончается на x = -120).
@@ -41,6 +42,8 @@ const STACK_POS := Vector3(-183.0, 0.0, 67.0)
 const VAN_POS := Vector3(-168.0, 0.0, 69.0)
 const VAN_YAW_DEG := 28.0
 const SHED_POS := Vector3(-198.0, 0.0, 59.0)
+## Точка [E]/[R] пилорамы: перед станком, лицом к въезду с востока.
+const MACHINE_POS := Vector3(-195.9, 0.0, 59.0)
 const RNG_SEED := 42071
 
 const GROUND_COLOR := Color(0.24, 0.32, 0.19)
@@ -56,6 +59,7 @@ func _ready() -> void:
 	_build_yard_colliders()
 	_build_blockage()
 	_build_stack()
+	_build_machine()
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +218,13 @@ func _build_stack() -> void:
 	stack.name = "SawmillStack"
 	add_child(stack)
 	stack.global_position = STACK_POS
+
+
+func _build_machine() -> void:
+	var machine: StaticBody3D = SawmillMachineScript.new()
+	machine.name = "SawmillMachine"
+	add_child(machine)
+	machine.global_position = MACHINE_POS
 
 
 func _mat(color: Color) -> StandardMaterial3D:

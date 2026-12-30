@@ -1469,6 +1469,10 @@ static func item_icon(kind: String) -> Texture2D:
 			_paint_bottle(image, Color(0.32, 0.5, 0.26), Color(0.85, 0.9, 0.6))
 		"vinegar":
 			_paint_bottle(image, Color(0.5, 0.28, 0.16), Color(0.85, 0.8, 0.66))
+		"boards":
+			_paint_boards(image, Color(0.78, 0.62, 0.40))
+		"boards_fine":
+			_paint_boards(image, Color(0.90, 0.78, 0.55))
 		"checkout":
 			_paint_checkout(image)
 		_:
@@ -1537,6 +1541,20 @@ static func _paint_pine(image: Image) -> void:
 	_disc(image, 50, 31, 9, cut)
 	_ring(image, 50, 31, 9, 7, cut.darkened(0.18))
 	_ring(image, 50, 31, 5, 3, cut.darkened(0.18))
+
+
+## Доски: три бруска-дощечки со светлой гранью и тёмным торцом.
+static func _paint_boards(image: Image, plank: Color) -> void:
+	var edge := plank.lightened(0.18)
+	var end := plank.darkened(0.30)
+	for i in 3:
+		var y := 12 + i * 14
+		var shift := (i % 2) * 4
+		_box(image, 6 + shift, y, 52 - shift, 9, plank)
+		_box(image, 6 + shift, y, 52 - shift, 2, edge)
+		_box(image, 6 + shift, y + 7, 52 - shift, 2, end)
+		_box(image, 6 + shift, y, 4, 9, end)
+		_box(image, 30, y + 3, 6, 2, end)
 
 
 static func _paint_cloth(image: Image) -> void:

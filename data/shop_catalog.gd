@@ -17,6 +17,9 @@ const SUPPLY_GOODS: Array = [
 	{"item_id": "rye_seeds", "price": 50, "icon": "seeds"},
 	# Расходник для грядок: 1 шт. по [R] на растущей ржи — сразу +50% роста.
 	{"item_id": "fertilizer", "price": 35, "icon": "fertilizer"},
+	# Доски с лесопилки (волна 3): своя доска с пилорамы дешевле магазинной.
+	{"item_id": "boards", "price": 28, "icon": "boards"},
+	{"item_id": "fine_boards", "price": 85, "icon": "boards_fine"},
 ]
 
 ## Скупка лесных даров: излишки сбора лавка принимает поштучно. Цены ниже

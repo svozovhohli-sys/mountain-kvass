@@ -288,6 +288,8 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 		_cloth(root)
 	elif p_item_id == "scrap_metal":
 		_scrap(root)
+	elif p_item_id == "boards" or p_item_id == "fine_boards":
+		_boards(root, p_item_id == "fine_boards")
 	elif p_item_id == "canister":
 		_canister(root)
 	else:
@@ -324,6 +326,8 @@ static func build_shape(p_item_id: String) -> Shape3D:
 			box.size = Vector3(0.34, 0.24, 0.26)
 		"scrap_metal":
 			box.size = Vector3(0.40, 0.16, 0.30)
+		"boards", "fine_boards":
+			box.size = Vector3(0.62, 0.13, 0.34)
 		_:
 			box.size = Vector3(0.24, 0.18, 0.20)
 	return box
@@ -475,6 +479,24 @@ static func _logs(root: Node3D, bark: Color, cut: Color, mark: Color) -> void:
 	if mark.a > 0.0:
 		var mark_node := _finish_part(root, mark_tool, mark, 0.95)
 		mark_node.name = "LogsMarks"
+
+
+## Стопка досок: три плашки со светлой гранью и тёмными торцами; улучшенные —
+## светлее. Низ на y ≈ -0.065 (дно коллайдера 0.62 × 0.13 × 0.34).
+static func _boards(root: Node3D, fine: bool) -> void:
+	var plank := Color(0.86, 0.74, 0.52) if fine else Color(0.76, 0.58, 0.36)
+	var edge := plank.lightened(0.16)
+	var dark := plank.darkened(0.32)
+	_add_box(root, Vector3(0.62, 0.036, 0.34), Vector3(0.0, -0.045, 0.0), plank, 0.9)
+	_add_box(root, Vector3(0.625, 0.012, 0.345), Vector3(0.0, -0.040, 0.0), edge, 0.9)
+	_add_box(root, Vector3(0.56, 0.036, 0.30), Vector3(0.03, -0.006, 0.02), plank, 0.9, 0.0,
+		Vector3(0.0, 5.0, 0.0))
+	_add_box(root, Vector3(0.565, 0.012, 0.304), Vector3(0.03, -0.001, 0.02), edge, 0.9, 0.0,
+		Vector3(0.0, 5.0, 0.0))
+	_add_box(root, Vector3(0.50, 0.032, 0.26), Vector3(-0.03, 0.030, -0.01), plank, 0.9, 0.0,
+		Vector3(0.0, -6.0, 0.0))
+	_add_box(root, Vector3(0.11, 0.034, 0.342), Vector3(0.255, -0.045, 0.0), dark, 0.95)
+	_add_box(root, Vector3(0.07, 0.030, 0.264), Vector3(0.185, 0.030, -0.01), dark, 0.95)
 
 
 ## Ткань: стопка сложенных полотен (кремовое и синее) и рулон-болт поверх них

@@ -12,7 +12,8 @@ const EXPECTED_COUNTS := {
 	# +2 предмета (bottle_kvass_berry/herbal) и +2 рецепта настоев (Фаза 2.3).
 	# +1 предмет fertilizer (стартовый запас удобрения, Снимок 27).
 	# −1 предмет kvass_crate (переносной ящик вырезан из игры).
-	"items": 26,
+	# +2 предмета boards/fine_boards (лесопилка, волна 3).
+	"items": 28,
 	"recipes": 7,
 	"blueprints": 5,
 	"machines": 5,
@@ -98,6 +99,7 @@ func _test_registry() -> void:
 		"bottle_kvass_classic", "firewood", "birch_wood",
 		"pine_wood", "scrap_metal", "cloth", "rope", "yeast",
 		"fermented_kvass_okroshka", "bottle_kvass_okroshka",
+		"boards", "fine_boards",
 	]:
 		_check(_registry.get_item(item_id) != null, "get_item(%s)" % item_id)
 

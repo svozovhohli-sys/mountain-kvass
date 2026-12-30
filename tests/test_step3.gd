@@ -195,6 +195,16 @@ func _test_sawmill() -> void:
 		"брёвна завала заморожены, пока лежат в куче")
 	_check(_node("Sawmill/YardColliders") != null, "у двора есть коллизии (столбы, станок, грузовик)")
 
+	# Пилорама: до расчистки завала не работает.
+	var machine := _node("Sawmill/SawmillMachine")
+	_check(machine != null, "пилорама стоит в навесе")
+	_check(machine != null and String(machine.call("get_prompt", _player)).contains("разберите завал"),
+		"до расчистки пилорама просит разобрать завал")
+	if machine != null:
+		machine.call("interact", _player)
+	_check_eq(int(_world.quest_flags.get("sawmill_stack_logs", 0)), 0,
+		"до расчистки пилорама не пилит")
+
 	# Штабель: 15 брёвен уже лежат, шестнадцатое несём в руках.
 	_world.quest_flags["sawmill_stack_logs"] = 15
 	_carry.call("pick_up", "pine_wood")
@@ -214,6 +224,26 @@ func _test_sawmill() -> void:
 	stack.call("interact", _player)
 	_check(bool(_world.quest_flags.get("sawmill_cleared", false)),
 		"повторный [E] у полного штабеля безопасен")
+
+	# Пилорама после расчистки: [E] — 1 бревно → 2 доски, [R] — улучшенные доски.
+	_check_eq(int(stack.call("stored")), 16, "в штабеле 16 брёвен после расчистки")
+	if machine != null:
+		_check(String(machine.call("get_prompt", _player)).begins_with("[E] Пилорама"),
+			"пилорама предлагает распилить бревно")
+		machine.call("interact", _player)
+		_check_eq(int(stack.call("stored")), 15, "распил списал 1 бревно из штабеля")
+		_check(ItemAccessScript.count_near(self, machine.global_position, "boards") >= 2,
+			"пилорама выдала 2 доски (у станка)")
+		_check(String(machine.call("get_alt_prompt", _player)).begins_with("[R] Пилорама"),
+			"у пилорамы есть [R] на улучшенные доски")
+		machine.call("alt_interact", _player)
+		_check_eq(int(stack.call("stored")), 14, "улучшенные доски списывают бревно")
+		_check(ItemAccessScript.count_near(self, machine.global_position, "fine_boards") >= 1,
+			"пилорама выдала улучшенную доску")
+		# Штабель принимает и новые брёвна на пилораму (сверх 16).
+		_carry.call("pick_up", "pine_wood")
+		stack.call("interact", _player)
+		_check_eq(int(stack.call("stored")), 15, "после расчистки штабель принимает брёвна на пилораму")
 	_world.quest_flags.erase("sawmill_cleared")
 	_world.quest_flags.erase("sawmill_stack_logs")
 	stack.call("_refresh")
