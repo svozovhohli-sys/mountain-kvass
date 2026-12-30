@@ -71,6 +71,9 @@ func _init() -> void:
 	await _test_export_orders()
 	await _test_station_tiers()
 	await _test_conveyor()
+	await _test_journal()
+	await _test_cheat_all_upgrades()
+	await _test_story_cutscenes()
 	await _test_cycle()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -767,6 +770,185 @@ func _test_conveyor() -> void:
 	_check(not bool(conveyor.call("is_jammed")), "после толчка лента идёт без заедания")
 	_world.quest_flags.erase("sawmill_cleared")
 	_free_props_since(props_before)
+	await process_frame
+
+
+# ---------------------------------------------------------------------------
+# Журнал событий игры (Enter): уведомления, письма, цели, диалоги
+# ---------------------------------------------------------------------------
+
+func _test_journal() -> void:
+	print("\n[Журнал событий игры (Enter)]")
+	_world.reset_new_game()
+	await process_frame
+	_check(_world.journal is Array and (_world.journal as Array).is_empty(), "новый журнал пуст")
+	_bus.emit_signal("notification", "Тестовое уведомление журнала")
+	await process_frame
+	var entries: Array = _world.journal
+	_check(entries.size() == 1 and String(entries[0].get("text", "")) == "Тестовое уведомление журнала"
+		and String(entries[0].get("kind", "")) == "notice", "уведомление попало в журнал")
+	_bus.emit_signal("notification", "Тестовое уведомление журнала")
+	await process_frame
+	_check_eq((_world.journal as Array).size(), 1, "одинаковое уведомление подряд не дублируется")
+	_world.apply_intent({"action": "set_quest_step", "step_id": "grow_rye", "text": "посадить рожь"})
+	await process_frame
+	var last: Dictionary = (_world.journal as Array)[(_world.journal as Array).size() - 1]
+	_check(String(last.get("kind", "")) == "goal" and String(last.get("text", "")).contains("посадить рожь"),
+		"цель попала в журнал")
+	var dialog := DialogUi.new()
+	dialog.name = "JournalTestDialog"
+	_valley.get_node("MinigameLayer").add_child(dialog)
+	await process_frame
+	dialog.open({"title": "Дед Степан", "lines": ["Первая реплика.", "Вторая реплика."]})
+	await process_frame
+	var has_dialog := false
+	for entry in _world.journal:
+		if entry is Dictionary and String(entry.get("kind", "")) == "dialog" \
+				and String(entry.get("text", "")).contains("Дед Степан: Первая реплика."):
+			has_dialog = true
+	_check(has_dialog, "реплики диалога попали в журнал")
+	dialog.cancel()
+	dialog.queue_free()
+	await process_frame
+	var saved: Dictionary = _world.to_dict()
+	_check(saved.has("journal") and (saved["journal"] as Array).size() >= 4, "to_dict содержит journal")
+	var saved_size := (saved["journal"] as Array).size()
+	_world.journal.clear()
+	_check(_world.from_dict(saved), "from_dict принял сейв с журналом")
+	_check_eq((_world.journal as Array).size(), saved_size, "from_dict восстановил журнал")
+	var hud := _valley.get_node_or_null("HUD")
+	_check(hud != null, "HUD в долине")
+	if hud != null:
+		hud.call("toggle_journal")
+		await process_frame
+		var journal_ui := hud.get_node_or_null("Root/JournalUi")
+		_check(journal_ui != null and bool(journal_ui.call("is_open")), "Enter открывает журнал (JournalUi)")
+		if journal_ui != null:
+			var texts: Array = []
+			for node in journal_ui.find_children("*", "Label", true, false):
+				texts.append(String((node as Label).text))
+			var found := false
+			for t in texts:
+				if String(t).contains("Тестовое уведомление журнала"):
+					found = true
+			_check(found, "окно журнала показывает записи")
+			journal_ui.call("cancel")
+		await process_frame
+		await process_frame
+		_check(hud.get_node_or_null("Root/JournalUi") == null, "закрытый журнал убирается")
+	_world.reset_new_game()
+
+
+# ---------------------------------------------------------------------------
+# Чит «Все улучшения сразу» (dev-меню паузы): только доступное по сюжету
+# ---------------------------------------------------------------------------
+
+func _test_cheat_all_upgrades() -> void:
+	print("\n[Чит «Все улучшения сразу»]")
+	_world.reset_new_game()
+	await process_frame
+	var pause := _valley.get_node_or_null("PauseMenu")
+	_check(pause != null, "меню паузы есть в долине")
+	if pause == null:
+		return
+	_check(pause.get_node_or_null("Panel/Margin/VBox/CheatAllButton") != null,
+		"в меню паузы есть кнопка «Все улучшения сразу»")
+	# На старте доступна только тачка (чертёж в сарае с самого начала).
+	pause.call("apply_all_upgrades_now")
+	_check((_world.machines_built as Array).has("handcart"), "на старте чит собирает тачку")
+	_check(not (_world.machines_built as Array).has("auto_bottler"),
+		"до Акта I разливочный станок читом не открывается")
+	_check_eq(int(_world.get_station("stepan_oven_01").get("tier", 0)), 0,
+		"до лесопилки тиры станков читом не ставятся")
+	_check_eq(int(_world.quest_flags.get("conveyor_level", 0)), 0,
+		"до лесопилки конвейер читом не покупается")
+	# Акт I + первая продажа + лесопилка: доступно всё.
+	_world.quest_flags["first_sale_done"] = true
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["act2_done"] = true
+	_world.quest_flags["sawmill_cleared"] = true
+	pause.call("apply_all_upgrades_now")
+	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter",
+			"auto_bottler", "greenhouse"]:
+		_check((_world.machines_built as Array).has(machine_id),
+			"читом собран станок %s" % machine_id)
+	for station_id in ["stepan_oven_01", "stepan_boiler_01", "stepan_barrel_01",
+			"stepan_bottling_01", "stepan_labels_01", "garden_harvester_01"]:
+		_check_eq(int(_world.get_station(station_id).get("tier", 0)), 3,
+			"читом выставлен тир 3: %s" % station_id)
+	_check_eq(int(_world.quest_flags.get("conveyor_level", 0)), 3, "читом куплен конвейер ур. 3")
+	_check(bool(_world.quest_flags.get("has_self_checkout", false)), "читом куплена касса лавки")
+	var harvester := _node("HarvesterProp")
+	if harvester != null:
+		_check_eq(int(harvester.call("get_tier")), 3, "Пахарь после чита — тир 3")
+	var conveyor := _node("Conveyor")
+	if conveyor != null:
+		_check_eq(int(conveyor.call("get_level")), 3, "конвейер после чита — ур. 3")
+	_world.reset_new_game()
+	await process_frame
+	_world.apply_intent({"action": "set_quest_step", "step_id": String(_world.quest_step), "text": ""})
+
+
+# ---------------------------------------------------------------------------
+# Кат-сцены этапов долга (250k/500k) и финал — ответ другу
+# ---------------------------------------------------------------------------
+
+func _test_story_cutscenes() -> void:
+	print("\n[Кат-сцены этапов долга 250k/500k, финал-ответ другу]")
+	_world.reset_new_game()
+	await process_frame
+	_check(_node("StoryCutscenes") != null, "узел StoryCutscenes создан в долине")
+	_check(not bool(_world.quest_flags.get("cutscene_250k_done", false)),
+		"сцена 250k ещё не сыграна")
+	_world.quest_flags["act3_done"] = true
+	_bus.emit_signal("state_changed", "act3_done")
+	await process_frame
+	await process_frame
+	_check(bool(_world.quest_flags.get("cutscene_250k_done", false)),
+		"act3_done запускает кат-сцену 250k (в headless — флаг сразу)")
+	_check(not bool(_world.quest_flags.get("cutscene_500k_done", false)),
+		"сцена 500k ещё не сыграна")
+	_world.quest_flags["act4_done"] = true
+	_bus.emit_signal("state_changed", "act4_done")
+	await process_frame
+	await process_frame
+	_check(bool(_world.quest_flags.get("cutscene_500k_done", false)),
+		"act4_done запускает кат-сцену 500k")
+	_bus.emit_signal("state_changed", "act4_done")
+	await process_frame
+	_check(bool(_world.quest_flags.get("cutscene_500k_done", false)),
+		"повторный сигнал этапа не ломает флаг сцены")
+	_world.quest_flags.erase("cutscene_250k_done")
+	_world.quest_flags.erase("cutscene_500k_done")
+	_world.quest_flags.erase("act3_done")
+	_world.quest_flags.erase("act4_done")
+	# Финал: экран выбора — ответ другу на просьбу о долге.
+	var ui: Control = load("res://ui/ending_ui.gd").new()
+	ui.name = "EndingUiTest"
+	_valley.get_node("HUD/Root").add_child(ui)
+	await process_frame
+	ui.call("open")
+	_check(bool(ui.call("is_open")), "финал открывается (ответ другу)")
+	var button_texts: Array = []
+	for node in ui.find_children("*", "Button", true, false):
+		button_texts.append(String((node as Button).text))
+	var has_credit := false
+	var has_refuse := false
+	for text in button_texts:
+		if String(text).begins_with("Дать в долг"):
+			has_credit = true
+		if String(text).begins_with("Отказать"):
+			has_refuse = true
+	_check(has_credit and has_refuse,
+		"финал предлагает ответить другу: «Дать в долг» / «Отказать»")
+	_check(not button_texts.has("← Назад к выбору"), "кнопки «Назад к выбору» на экране нет")
+	# В headless выбор сразу ведёт к эпилогу; свободная игра записывает концовку.
+	ui.call("choose", "creditor")
+	ui.call("continue_freeplay")
+	await process_frame
+	_check_eq(String(_world.ending_flag), "creditor", "ответ «Дать в долг» — концовка creditor")
+	_check(bool(_world.is_freeplay()), "после ответа — свободная игра")
+	_world.reset_new_game()
 	await process_frame
 
 

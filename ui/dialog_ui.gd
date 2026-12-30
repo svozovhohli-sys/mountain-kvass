@@ -28,6 +28,14 @@ func _open() -> void:
 	_lines = context.get("lines", [])
 	if _lines.is_empty():
 		_lines = ["…"]
+	# Журнал событий (Enter): каждая реплика разговора сохраняется подряд.
+	# Ищем автолоад узлом от /root: прямое имя Journal недоступно при
+	# компиляции тестового скрипта раньше регистрации автолоадов.
+	var journal := get_node_or_null("/root/Journal")
+	if journal != null:
+		var speaker := String(context.get("title", "Разговор"))
+		for line_text in _lines:
+			journal.call("add", "dialog", "%s: %s" % [speaker, String(line_text)])
 	_page = 0
 	_show_page()
 

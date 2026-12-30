@@ -166,7 +166,12 @@ func _process(delta: float) -> void:
 
 func _show_shot(index: int) -> void:
 	_shot_index = index
-	_set_caption(String(_shots[index]["caption"]))
+	var caption := String(_shots[index]["caption"])
+	_set_caption(caption)
+	if not caption.is_empty():
+		var journal := get_node_or_null("/root/Journal")
+		if journal != null:
+			journal.call("add", "scene", caption.replace("\n", " — "))
 
 
 func _input(event: InputEvent) -> void:

@@ -67,6 +67,8 @@ const HARVESTER_POSITION := Vector3(-15.2, 0.0, 0.0)
 ## Конвейер перед мастерской: лента вдоль +X, 8 м (14.6..22.6), z = 22.6.
 const ConveyorScript := preload("res://world/valley/conveyor.gd")
 const CONVEYOR_POSITION := Vector3(14.6, 0.0, 22.6)
+## Кат-сцены этапов долга 250k/500k (50k — лесопилка, 1M — финал в EndingUi).
+const StoryCutscenesScript := preload("res://world/story_cutscenes.gd")
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -315,6 +317,7 @@ func _ready() -> void:
 	_ensure_handcart_prop()
 	_ensure_harvester_prop()
 	_ensure_conveyor()
+	_ensure_story_cutscenes()
 	_ensure_sawmill()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
@@ -522,6 +525,16 @@ func _ensure_conveyor() -> void:
 	conveyor.name = "Conveyor"
 	add_child(conveyor)
 	conveyor.global_position = CONVEYOR_POSITION
+
+
+## Кат-сцены этапов долга (250k/500k): узел слушает state_changed и играет
+## сцену этапа один раз, когда Story ставит флаг акта.
+func _ensure_story_cutscenes() -> void:
+	if get_node_or_null("StoryCutscenes") != null:
+		return
+	var cutscenes: Node = StoryCutscenesScript.new()
+	cutscenes.name = "StoryCutscenes"
+	add_child(cutscenes)
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.

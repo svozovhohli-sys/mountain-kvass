@@ -20,6 +20,7 @@ const EndingUiScript := preload("res://ui/ending_ui.gd")
 const IntroOverlayScript := preload("res://ui/intro_overlay.gd")
 const MinimapScript := preload("res://ui/minimap.gd")
 const DebtUiScript := preload("res://ui/debt_ui.gd")
+const JournalUiScript := preload("res://ui/journal_ui.gd")
 
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
@@ -48,6 +49,7 @@ var _last_carried_text := ""
 var _ending_ui: Control = null
 var _intro_ui: Control = null
 var _minimap: Control = null
+var _journal_ui: Control = null
 var _loaded_save := false
 ## Полоска замаха броска (ПКМ) — создаётся кодом, в сцене её нет.
 var _throw_charge_bar: ProgressBar = null
@@ -138,6 +140,36 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		perf_box.visible = not perf_box.visible
 		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("journal"):
+		toggle_journal()
+		get_viewport().set_input_as_handled()
+
+
+## Enter: открыть/закрыть «Журнал событий игры» (ui/journal_ui.gd). Не
+## открывается поверх другого оверлея (лавка, диалог, верстак, финал).
+func toggle_journal() -> void:
+	if _journal_ui != null and is_instance_valid(_journal_ui):
+		if bool(_journal_ui.call("is_open")):
+			_journal_ui.call("cancel")
+		return
+	if MinigameBase.any_overlay_open(get_tree()) or _ending_ui != null or _intro_ui != null:
+		return
+	var ui := JournalUiScript.new() as Control
+	if ui == null:
+		return
+	ui.name = "JournalUi"
+	ui.connect("cancelled", _on_journal_closed)
+	ui.connect("finished", _on_journal_closed)
+	$Root.add_child(ui)
+	ui.call("open", {})
+	_journal_ui = ui
+
+
+func _on_journal_closed() -> void:
+	if _journal_ui != null and is_instance_valid(_journal_ui):
+		_journal_ui.queue_free()
+	_journal_ui = null
 
 
 ## Панели инвентаря в HUD больше нет: предметы лежат в мире или в руках.

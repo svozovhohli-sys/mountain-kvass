@@ -13,6 +13,10 @@ extends Control
 @onready var ultra_button: Button = $Panel/Margin/VBox/PresetRow/UltraButton
 @onready var vsync_button: Button = $Panel/Margin/VBox/VsyncButton
 @onready var quit_button: Button = $Panel/Margin/VBox/QuitButton
+@onready var cheat_title: Label = $Panel/Margin/VBox/CheatTitle
+@onready var cheat_all_button: Button = $Panel/Margin/VBox/CheatAllButton
+
+const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 
 ## Подсказка на заблокированных пресетах: на GL Compatibility High/Ultra
 ## молча игнорируются (SDFGI/SSIL/volumetric), поэтому кнопки выключены
@@ -31,7 +35,62 @@ func _ready() -> void:
 	ultra_button.pressed.connect(_on_preset_pressed.bind("ultra"))
 	vsync_button.pressed.connect(_on_vsync_pressed)
 	quit_button.pressed.connect(_on_quit_pressed)
+	# Читы — только в debug-сборке (релизному игроку кнопка не нужна).
+	var debug_build := OS.is_debug_build()
+	cheat_title.visible = debug_build
+	cheat_all_button.visible = debug_build
+	cheat_all_button.pressed.connect(apply_all_upgrades_now)
 	hide()
+
+
+## Чит «Все улучшения сразу»: открывает и собирает всё, что уже доступно по
+## сюжету на текущий момент (чертежи и станки по флагам, тиры станков 2–3,
+## Пахарь и конвейер после расчистки лесопилки, касса лавки после Акта II).
+## Возвращает число применённых улучшений (для теста/лога).
+func apply_all_upgrades_now() -> int:
+	var flags: Dictionary = WorldState.quest_flags
+	var applied := 0
+	# 1. Крафтовые станки тира 1: что уже можно было открыть и собрать.
+	var machines: Array = ["handcart"]
+	if bool(flags.get("first_sale_done", false)) or bool(flags.get("stepan_reward_paid", false)):
+		machines.append_array(["bread_cutter", "label_stamp"])
+	if bool(flags.get("act1_done", false)):
+		machines.append_array(["auto_stirrer", "auto_bottler"])
+	if bool(flags.get("sawmill_cleared", false)):
+		machines.append("greenhouse")
+	for machine_id in machines:
+		if not (WorldState.blueprints_known as Array).has(machine_id):
+			WorldState.apply_intent({"action": "unlock_blueprint", "machine_id": machine_id})
+			applied += 1
+		if not (WorldState.machines_built as Array).has(machine_id):
+			WorldState.apply_intent({"action": "craft_machine", "machine_id": machine_id})
+			applied += 1
+	# 2. Улучшения после лесопилки: тиры станков 2–3, Пахарь 3, конвейер 3.
+	if bool(flags.get("sawmill_cleared", false)):
+		for entry in ShopCatalogScript.STATION_UPGRADES:
+			var station_id := String(entry["station_id"])
+			if int(WorldState.get_station(station_id).get("tier", 0)) < 3:
+				WorldState.apply_intent({"action": "set_station", "station_id": station_id,
+					"data": {"tier": 3}})
+				applied += 1
+		var harvester_id := String(ShopCatalogScript.HARVESTER["station_id"])
+		if int(WorldState.get_station(harvester_id).get("tier", 0)) < 3:
+			WorldState.apply_intent({"action": "set_station", "station_id": harvester_id,
+				"data": {"tier": 3}})
+			applied += 1
+		var level_key := String(ShopCatalogScript.CONVEYOR["flag_level"])
+		if int(flags.get(level_key, 0)) < 3:
+			flags[level_key] = 3
+			EventBus.state_changed.emit("conveyor_level")
+			applied += 1
+	# 3. Касса самообслуживания лавки — после Акта II.
+	if bool(flags.get("act2_done", false)) and not bool(flags.get("has_self_checkout", false)):
+		flags["has_self_checkout"] = true
+		applied += 1
+	EventBus.notification.emit("Чит: все доступные улучшения открыты (%d)" % applied)
+	if visible:
+		_sync_buttons()
+	return applied
 
 
 func _unhandled_input(event: InputEvent) -> void:

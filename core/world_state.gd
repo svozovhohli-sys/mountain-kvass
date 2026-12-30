@@ -58,6 +58,10 @@ var containers: Dictionary = {}
 var contracts: Array = []
 ## Экспортные заказы города (ExportOrders): та же форма массива словарей с `id`.
 var export_orders: Array = []
+## Журнал событий игры (Journal, Enter): [{kind, text, day, time}], всё подряд.
+## Ограничен JOURNAL_LIMIT последними записями; уезжает в сейв.
+const JOURNAL_LIMIT := 400
+var journal: Array = []
 var blueprints_known: Array[String] = []
 var machines_built: Array[String] = []
 var radio: Dictionary = {"on": false, "track_index": 0}
@@ -96,6 +100,7 @@ func reset_new_game() -> void:
 	containers.clear()
 	contracts.clear()
 	export_orders.clear()
+	journal.clear()
 	blueprints_known = []
 	machines_built = []
 	radio = {"on": false, "track_index": 0}
@@ -537,6 +542,7 @@ func to_dict() -> Dictionary:
 		"containers": containers.duplicate(true),
 		"contracts": contract_list,
 		"export_orders": export_orders.duplicate(true),
+		"journal": journal.duplicate(true),
 		"blueprints_known": blueprints_known.duplicate(),
 		"machines_built": machines_built.duplicate(),
 		"quest_flags": quest_flags.duplicate(true),
@@ -596,6 +602,15 @@ func from_dict(data: Dictionary) -> bool:
 		for entry in export_data:
 			if entry is Dictionary and entry.has("id"):
 				export_orders.append((entry as Dictionary).duplicate(true))
+
+	journal = []
+	var journal_data: Variant = data.get("journal", null)
+	if journal_data is Array:
+		for entry in journal_data:
+			if entry is Dictionary and entry.has("text"):
+				journal.append((entry as Dictionary).duplicate(true))
+		while journal.size() > JOURNAL_LIMIT:
+			journal.pop_front()
 
 	blueprints_known = _to_string_array(data.get("blueprints_known", []))
 	machines_built = _to_string_array(data.get("machines_built", []))

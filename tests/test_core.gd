@@ -261,6 +261,7 @@ func _test_input_map() -> void:
 		"toggle_perf_hud": [KEY_F3],
 		"quick_save": [KEY_F5],
 		"quick_load": [KEY_F9],
+		"journal": [KEY_ENTER],
 	}
 	for action in expected:
 		_check(InputMap.has_action(action), "InputMap.has_action(%s)" % action)
