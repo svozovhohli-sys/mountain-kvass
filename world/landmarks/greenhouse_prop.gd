@@ -1,15 +1,22 @@
 extends Node3D
-## Парник у огорода: деревянный каркас, стеклянные стены и кровля (отдельный
+## Парник на лесопилке: деревянный каркас, стеклянные стены и кровля (отдельный
 ## прозрачный материал, сквозь стёкла видны грядки), земляные рядки внутри.
 ## Появляется и включает коллизию, только когда станок «Парник» построен на
 ## верстаке (WorldState.machines_built.has("greenhouse")).
-## Сам читает флаг в _ready и слушает state_changed / game_loaded.
+## Апгрейд «Парник · тир 2 — автопосадка ржи» (магазин города после лесопилки,
+## WorldState.stations["greenhouse"].tier >= 2): парник сам засевает пустые
+## грядки, пока у грядки есть семена ржи (как Пахарь тира 1).
+## Сам читает флаги в _ready и слушает state_changed / game_loaded.
 ## Геометрия: x — ширина (3 м), z — длина (6 м), дверь на торце +Z.
 
 const P := preload("res://assets/models/custom/phase2_props.gd")
 const MACHINE_ID := "greenhouse"
 const SIZE := Vector3(3.0, 2.2, 6.0)
 const DOOR_HALF := 0.46
+## Тир апгрейда «автопосадка» (покупка в магазине города) и такт обхода грядок.
+const AUTO_SEED_TIER := 2
+const AUTO_SEED_TICK := 1.2
+const SEED_ITEM := "rye_seeds"
 
 const WOOD := Color(0.48, 0.34, 0.19)
 const WOOD_LIGHT := Color(0.60, 0.44, 0.25)
@@ -23,10 +30,13 @@ const GREENS_LIGHT := Color(0.48, 0.66, 0.28)
 var _prop: Node3D
 var _glass: MeshInstance3D
 var _collider: CollisionShape3D
+var _label: Label3D
+var _accum := 0.0
 
 
 func _ready() -> void:
 	_build()
+	_build_label()
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.game_loaded.connect(_refresh)
 	_refresh()
@@ -34,6 +44,16 @@ func _ready() -> void:
 
 func is_built() -> bool:
 	return (WorldState.machines_built as Array).has(MACHINE_ID)
+
+
+## Тир апгрейда парника из магазина города: 0 — базовый, 2 — автопосадка ржи.
+func get_tier() -> int:
+	return clampi(int(WorldState.get_station(MACHINE_ID).get("tier", 0)), 0, 3)
+
+
+## Автопосадка включена: парник построен и куплен апгрейд тира 2+.
+func has_auto_seed() -> bool:
+	return is_built() and get_tier() >= AUTO_SEED_TIER
 
 
 func _on_state_changed(_topic: String) -> void:
@@ -51,6 +71,66 @@ func _refresh() -> void:
 			_collider.set_deferred("disabled", not built)
 		else:
 			_collider.disabled = not built
+	if _label != null:
+		var auto := has_auto_seed()
+		_label.visible = auto
+		_label.text = "Парник · автопосадка ржи" if auto else ""
+
+
+## Такт автопосадки: раз в AUTO_SEED_TICK засевает все пустые грядки, у которых
+## есть семена ржи (руки/тачка/пропы у грядки — как у ручной посадки).
+func _process(delta: float) -> void:
+	if not has_auto_seed():
+		_accum = 0.0
+		return
+	_accum += delta
+	if _accum < AUTO_SEED_TICK:
+		return
+	_accum = 0.0
+	tick_once()
+
+
+## Один проход автопосадки (публичная — её же зовёт тест). Возвращает число
+## засеянных грядок.
+func tick_once() -> int:
+	if not has_auto_seed():
+		return 0
+	var tree := get_tree()
+	if tree == null:
+		return 0
+	var plots: Array = tree.get_nodes_in_group("plots")
+	plots.sort_custom(func(a: Node, b: Node) -> bool:
+		return String(a.get("plot_id")) < String(b.get("plot_id")))
+	var planted := 0
+	for plot in plots:
+		if not is_instance_valid(plot):
+			continue
+		var plot_id := String(plot.get("plot_id"))
+		if not String(WorldState.get_plot(plot_id).get("crop", "")).is_empty():
+			continue
+		# Как у Пахаря: без семян у грядки даже не пробуем (plant() сыпал бы
+		# «Нет семян ржи» в уведомления каждый такт).
+		if not bool(plot.call("has_input", SEED_ITEM, 1)):
+			continue
+		if bool(plot.call("plant")):
+			if plot.has_method("_refresh_visual"):
+				plot.call("_refresh_visual")
+			planted += 1
+	return planted
+
+
+func _build_label() -> void:
+	_label = Label3D.new()
+	_label.name = "AutoSeedLabel"
+	_label.font_size = 52
+	_label.pixel_size = 0.0040
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.modulate = Color(1.0, 0.93, 0.76)
+	_label.outline_size = 10
+	_label.outline_modulate = Color(0.10, 0.07, 0.04)
+	_label.position = Vector3(0.0, 3.25, 0.0)
+	_label.visible = false
+	add_child(_label)
 
 
 func _build() -> void:

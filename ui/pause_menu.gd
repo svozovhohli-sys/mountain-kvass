@@ -69,9 +69,13 @@ func apply_all_upgrades_now() -> int:
 	if bool(flags.get("sawmill_cleared", false)):
 		for entry in ShopCatalogScript.STATION_UPGRADES:
 			var station_id := String(entry["station_id"])
-			if int(WorldState.get_station(station_id).get("tier", 0)) < 3:
+			var tiers: Array = entry.get("tiers", [])
+			if tiers.is_empty():
+				continue
+			var max_tier := int((tiers[tiers.size() - 1] as Dictionary).get("tier", 0))
+			if int(WorldState.get_station(station_id).get("tier", 0)) < max_tier:
 				WorldState.apply_intent({"action": "set_station", "station_id": station_id,
-					"data": {"tier": 3}})
+					"data": {"tier": max_tier}})
 				applied += 1
 		var harvester_id := String(ShopCatalogScript.HARVESTER["station_id"])
 		if int(WorldState.get_station(harvester_id).get("tier", 0)) < 3:

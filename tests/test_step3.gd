@@ -677,6 +677,35 @@ func _test_station_tiers() -> void:
 	_check_eq(int(_world.get_station("stepan_labels_01").get("payload", {}).get("count", 0)), 9,
 		"штамп тира 3: 9 бутылок за ход")
 
+	# Парник: апгрейд тира 2 «автопосадка ржи» — после постройки парника.
+	_check(not bool(ui.call("buy_station_upgrade", "greenhouse")),
+		"апгрейд парника без построенного парника не покупается")
+	_world.apply_intent({"action": "craft_machine", "machine_id": "greenhouse"})
+	ItemAccessScript.give_near(self, shop_point, "boards", 4, true)
+	await process_frame
+	money = int(_world.money)
+	_check(bool(ui.call("buy_station_upgrade", "greenhouse")),
+		"Парник · тир 2 — автопосадка ржи куплена за 30 000 ₽ и 4 доски")
+	_check_eq(money - int(_world.money), 30000, "апгрейд парника стоит 30 000 ₽")
+	_check_eq(int(_world.get_station("greenhouse").get("tier", 0)), 2, "парник: тир 2")
+	var greenhouse := _node("Sawmill/GreenhouseProp")
+	_check(greenhouse != null and bool(greenhouse.call("has_auto_seed")),
+		"парник с тиром 2 включает автопосадку")
+	if greenhouse != null:
+		_check(bool(greenhouse.get("_label").visible), "подпись автопосадки у парника видна")
+		# Пустая грядка + семена в руках → парник засевает её сам (plot_01 первая).
+		_carry.call("pick_up", "rye_seeds")
+		var planted_count := int(greenhouse.call("tick_once"))
+		_check_eq(planted_count, 1, "автопосадка парника засеяла пустую грядку")
+		_check_eq(String(_world.get_plot("plot_01").get("crop", "")), "rye",
+			"грядка plot_01 засеяна парником")
+		_check(not bool(_carry.call("is_carrying")), "семя списано из рук")
+		# Без семян повторный такт ничего не делает и не шумит.
+		_check_eq(int(greenhouse.call("tick_once")), 0, "без семян автопосадка молчит")
+		# Сверху тира 2 у парника апгрейдов нет: карточка «всё готово».
+		_check(not bool(ui.call("buy_station_upgrade", "greenhouse")),
+			"выше тира 2 парник не улучшить")
+
 	ui.call("cancel")
 	ui.queue_free()
 	await process_frame
@@ -876,6 +905,8 @@ func _test_cheat_all_upgrades() -> void:
 			"stepan_bottling_01", "stepan_labels_01", "garden_harvester_01"]:
 		_check_eq(int(_world.get_station(station_id).get("tier", 0)), 3,
 			"читом выставлен тир 3: %s" % station_id)
+	_check_eq(int(_world.get_station("greenhouse").get("tier", 0)), 2,
+		"читом куплен апгрейд парника (тир 2 — автопосадка)")
 	_check_eq(int(_world.quest_flags.get("conveyor_level", 0)), 3, "читом куплен конвейер ур. 3")
 	_check(bool(_world.quest_flags.get("has_self_checkout", false)), "читом куплена касса лавки")
 	var harvester := _node("HarvesterProp")

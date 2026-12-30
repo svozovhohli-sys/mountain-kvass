@@ -141,6 +141,19 @@ const STATION_UPGRADES: Array = [
 		],
 	},
 	{
+		"station_id": "greenhouse",
+		"machine": "greenhouse",
+		"name": "Парник",
+		"icon": "seeds",
+		"tiers": [
+			{
+				"tier": 2, "price": 30000, "boards": 4, "fine_boards": 0,
+				"title": "Парник · тир 2 — автопосадка ржи",
+				"description": "Сам засевает пустые грядки, пока у грядки есть семена ржи (как Пахарь тира 1).",
+			},
+		],
+	},
+	{
 		"station_id": "stepan_labels_01",
 		"machine": "label_stamp",
 		"name": "Стол этикеток",
@@ -159,6 +172,7 @@ const STATION_UPGRADES: Array = [
 		],
 	},
 ]
+
 
 
 ## Улучшения лавки: не предметы инвентаря, а одноразовые покупки. Ставятся

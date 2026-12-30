@@ -1485,8 +1485,9 @@ func _render_station_upgrade(entry: Dictionary) -> void:
 	var next: Dictionary = ShopCatalogScript.next_station_tier(entry, current)
 	var icon := String(entry.get("icon", "jar"))
 	var station_name := String(entry.get("name", "Станок"))
+	var max_tier := _max_station_tier(entry)
 	if next.is_empty():
-		_add_upgrade_card(icon, "%s · тир 3 — всё готово" % station_name,
+		_add_upgrade_card(icon, "%s · тир %d — всё готово" % [station_name, max_tier],
 			"Станок улучшен до максимума.", "Куплено", false, "", Callable())
 		return
 	var machine := String(entry.get("machine", ""))
@@ -1507,8 +1508,16 @@ func _render_station_upgrade(entry: Dictionary) -> void:
 		cost_parts.append("улучшенные доски %d/%d" % [have_fine, fine])
 	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
 	_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
-		"Тир %d из 3 · %s" % [int(next["tier"]), " · ".join(cost_parts)],
+		"Тир %d из %d · %s" % [int(next["tier"]), max_tier, " · ".join(cost_parts)],
 		true, "Купить", buy_station_upgrade.bind(station_id), affordable)
+
+
+## Последний (максимальный) тир станка в каталоге: 3 у большинства, 2 у парника.
+func _max_station_tier(entry: Dictionary) -> int:
+	var tiers: Array = entry.get("tiers", [])
+	if tiers.is_empty():
+		return 0
+	return int((tiers[tiers.size() - 1] as Dictionary).get("tier", 0))
 
 
 ## Покупка следующего тира станка (2–3): тир 1 — крафтовый станок с верстака.
