@@ -70,6 +70,11 @@ func _on_state_changed(_topic: String) -> void:
 func _maybe_play() -> void:
 	if _playing or not is_inside_tree():
 		return
+	# Пока долг закрыт и концовка не выбрана, экраном финала владеет EndingUi:
+	# этапные кат-сцены не запускаем, иначе две сцены идут разом и одна из них
+	# возвращает игроку управление и мышь поверх финального экрана.
+	if Story.is_ending_ready():
+		return
 	for stage: Dictionary in STAGES:
 		if not bool(WorldState.quest_flags.get(String(stage["flag"]), false)):
 			continue

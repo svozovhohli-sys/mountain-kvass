@@ -75,6 +75,20 @@ func is_open() -> bool:
 	return _is_open
 
 
+## Экран финала модальный: пока он открыт, игрок не должен ни крутить камеру,
+## ни терять курсор — даже если чужая кат-сцена/окно вернули ему управление.
+func _process(_delta: float) -> void:
+	if not _is_open:
+		return
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and player.has_method("set_input_locked") \
+			and not bool(player.get("input_locked")):
+		player.set_input_locked(true)
+	if DisplayServer.get_name() != "headless" \
+			and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
 # ---------------------------------------------------------------------------
 # Кат-сцены финала
 # ---------------------------------------------------------------------------

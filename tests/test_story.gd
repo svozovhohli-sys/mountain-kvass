@@ -523,7 +523,15 @@ func _test_valley_flow() -> void:
 
 	var ending_ui: Node = hud.get_node_or_null("Root/EndingUi")
 	_check(ending_ui != null, "при долге 0 HUD показывает финальный экран")
+	_check(not bool(_world.quest_flags.get("cutscene_250k_done", false)) \
+			and not bool(_world.quest_flags.get("cutscene_500k_done", false)),
+		"финал не запускает этапные кат-сцены поверх себя")
 	if ending_ui != null:
+		# Чужая сцена/окно вернули управление — экран финала обязан забрать его назад.
+		player.set_input_locked(false)
+		await process_frame
+		await process_frame
+		_check(bool(player.get("input_locked")), "экран финала держит игрока заблокированным")
 		ending_ui.call("choose", "celebrity")
 		ending_ui.call("continue_freeplay")
 		await process_frame
