@@ -27,7 +27,7 @@ const BOTTLE_IDS: Array[String] = [
 	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_kvass_berry",
 	"bottle_kvass_herbal", "bottle_kvass_legend", "bottle_kvass_smoked",
 	"bottle_kvass_honey", "bottle_kvass_ginger", "vinegar_kvass", "empty_bottle",
-	"bottle_vinegar",
+	"bottle_vinegar", "berry_juice", "herb_juice",
 ]
 ## Масштаб мировой бутылки: общий для модели и коллизии.
 const BOTTLE_SCALE := 1.15
@@ -78,7 +78,37 @@ const HERB_TIE := Color(0.60, 0.50, 0.30)
 ## Мешки: сыпучее и хлебное лежит в льняных мешочках, отличается только цветом.
 const SACK_IDS: Array[String] = [
 	"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer",
+	"crushed_grain", "dried_malt", "smoked_malt",
 ]
+
+## Цвета «краски сорта» на кегах, ящиках и пробках (ключ — сорт кваса).
+const SORT_PAINT := {
+	"classic": Color(0.22, 0.42, 0.24),
+	"okroshka": Color(0.80, 0.62, 0.22),
+	"berry": Color(0.66, 0.20, 0.28),
+	"herbal": Color(0.28, 0.50, 0.22),
+	"legend": Color(0.84, 0.66, 0.26),
+	"smoked": Color(0.36, 0.22, 0.14),
+	"honey": Color(0.86, 0.58, 0.16),
+	"ginger": Color(0.62, 0.48, 0.24),
+}
+## Молочный/глиняный, деревянный и прочие цвета новых предметов быта.
+const JUG_CLAY := Color(0.78, 0.62, 0.44)
+const MILK_CREAM := Color(0.90, 0.88, 0.80)
+const POT_GLAZE := Color(0.70, 0.48, 0.26)
+const HONEY_AMBER := Color(0.82, 0.48, 0.08)
+const CHEESE_RIND := Color(0.74, 0.52, 0.22)
+const CHEESE_PASTE := Color(0.90, 0.80, 0.46)
+const GINGER_SKIN := Color(0.78, 0.60, 0.36)
+const GINGER_CUT := Color(0.90, 0.80, 0.52)
+const KEG_WOOD := Color(0.56, 0.36, 0.18)
+const KEG_IRON := Color(0.36, 0.34, 0.32)
+const CRATE_WOOD := Color(0.66, 0.50, 0.30)
+const CRATE_BATTEN := Color(0.46, 0.32, 0.18)
+const BOTTLE_CRATE_GLASS := Color(0.20, 0.32, 0.22)
+const PAPER_SHEET := Color(0.90, 0.86, 0.74)
+const INK_DARK := Color(0.27, 0.22, 0.18)
+const WAX_RED := Color(0.62, 0.16, 0.14)
 
 const KVASS_CLASSIC_GLASS := Color(0.16, 0.30, 0.16)
 const KVASS_OKROSHKA_GLASS := Color(0.52, 0.30, 0.12)
@@ -308,6 +338,20 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 		_engine(root)
 	elif p_item_id == "canister":
 		_canister(root)
+	elif p_item_id == "milk":
+		_milk_jug(root)
+	elif p_item_id == "honey":
+		_honey_pot(root)
+	elif p_item_id == "cheese":
+		_cheese_wheel(root)
+	elif p_item_id == "ginger":
+		_ginger_root(root)
+	elif p_item_id == "empty_keg" or p_item_id.begins_with("keg_"):
+		_keg(root, p_item_id)
+	elif p_item_id.begins_with("crate_"):
+		_crate(root, p_item_id)
+	elif p_item_id == "notebook_page_3":
+		_page(root)
 	else:
 		# Незнакомый id — аккуратный брусок, чтобы предмет всё равно читался.
 		_add_box(root, Vector3(0.22, 0.16, 0.18), Vector3.ZERO,
@@ -328,7 +372,7 @@ static func build_shape(p_item_id: String) -> Shape3D:
 			box.size = Vector3(0.26, 0.16, 0.26)
 		"water_bucket", "wort_bucket", "fermented_kvass", "fermented_kvass_okroshka":
 			box.size = Vector3(0.27, 0.24, 0.27)
-		"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer":
+		"rye_seeds", "rye_grain", "rye_rusks", "rye_flour", "fertilizer", "crushed_grain", "dried_malt", "smoked_malt":
 			box.size = Vector3(0.24, 0.27, 0.22)
 		"yeast":
 			box.size = Vector3(0.16, 0.12, 0.09)
@@ -348,8 +392,24 @@ static func build_shape(p_item_id: String) -> Shape3D:
 			box.size = Vector3(0.62, 0.13, 0.34)
 		"engine":
 			box.size = Vector3(0.50, 0.46, 0.42)
+		"milk":
+			box.size = Vector3(0.24, 0.28, 0.20)
+		"honey":
+			box.size = Vector3(0.22, 0.32, 0.22)
+		"cheese":
+			box.size = Vector3(0.30, 0.16, 0.24)
+		"ginger":
+			box.size = Vector3(0.22, 0.12, 0.16)
+		"notebook_page_3":
+			box.size = Vector3(0.22, 0.27, 0.10)
+		"empty_keg":
+			box.size = Vector3(0.38, 0.31, 0.31)
 		_:
 			box.size = Vector3(0.24, 0.18, 0.20)
+	if p_item_id.begins_with("keg_"):
+		box.size = Vector3(0.38, 0.31, 0.31)
+	elif p_item_id.begins_with("crate_"):
+		box.size = Vector3(0.40, 0.18, 0.29)
 	return box
 
 
@@ -385,9 +445,24 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 			label = VINEGAR_LABEL
 		"empty_bottle":
 			glass = EMPTY_GLASS
-	var body := _add_cylinder(root, 0.045, 0.22, -0.04, glass, 0.25)
-	var shoulder := _add_cylinder(root, 0.036, 0.04, 0.085, glass, 0.25)
-	var neck := _add_cylinder(root, 0.019, 0.09, 0.105, glass, 0.25)
+		"berry_juice":
+			glass = Color(0.46, 0.12, 0.20)
+			label = Color(0.94, 0.86, 0.82)
+		"herb_juice":
+			glass = Color(0.28, 0.44, 0.22)
+			label = Color(0.90, 0.92, 0.76)
+	# Точёный силуэт, как у бутылки в руках (KvassModels.build_kvass_bottle):
+	# корпус с округлым дном, плавные плечики, горлышко с валиком под пробку.
+	var body := _add_lathe(root, [
+		Vector2(0.0, -0.1500), Vector2(0.0360, -0.1500), Vector2(0.0440, -0.1478),
+		Vector2(0.0492, -0.1430), Vector2(0.0500, -0.1386), Vector2(0.0500, 0.0262)],
+		16, glass, 0.25, 0.0)
+	var shoulder := _add_lathe(root, [
+		Vector2(0.0500, 0.0262), Vector2(0.0458, 0.0435), Vector2(0.0412, 0.0570),
+		Vector2(0.0320, 0.0720), Vector2(0.0210, 0.0833)], 16, glass, 0.25, 0.0)
+	var neck := _add_lathe(root, [
+		Vector2(0.0210, 0.0833), Vector2(0.0180, 0.1310), Vector2(0.0238, 0.1376),
+		Vector2(0.0238, 0.1443), Vector2(0.0190, 0.1500)], 14, glass, 0.25, 0.0)
 	# Пустая тара: без этикетки и пробки, стекло светлее и полупрозрачное —
 	# такую бутылку видно с земли сразу, не подходя к ней.
 	if p_item_id != "empty_bottle":
@@ -396,14 +471,19 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 			var world := _autoload("WorldState")
 			if world != null:
 				label_id = String(world.get("active_label_id"))
-		var label_part := _add_cylinder(root, 0.0465, 0.07, -0.035, label, 0.9)
+		var label_part := _add_lathe(root, [Vector2(0.0508, -0.0740), Vector2(0.0508, 0.0040)],
+			16, label, 0.9)
 		label_part.material_override = label_material(label_id, label)
-		_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
-		_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+		_add_lathe(root, [Vector2(0.0522, -0.0125), Vector2(0.0522, 0.0035)], 16,
+			LABEL_ACCENT, 0.9)
+		_add_lathe(root, [Vector2(0.0, 0.1500), Vector2(0.0215, 0.1500),
+			Vector2(0.0215, 0.1780), Vector2(0.0185, 0.1800)], 12, CORK_COLOR, 0.95)
 		# Золотая печать ярмарки: золотой поясок поверх этикетки и ободок под горлышком.
 		if has_golden_mark() and p_item_id.begins_with("bottle_kvass_"):
-			_add_cylinder(root, 0.0482, 0.020, -0.035, GOLD_FOIL, 0.32)
-			_add_cylinder(root, 0.0478, 0.008, 0.004, GOLD_FOIL, 0.32)
+			_add_lathe(root, [Vector2(0.0528, -0.0450), Vector2(0.0528, -0.0250)], 16,
+				GOLD_FOIL, 0.32)
+			_add_lathe(root, [Vector2(0.0516, 0.0060), Vector2(0.0516, 0.0160)], 16,
+				GOLD_FOIL, 0.32)
 	else:
 		var empty_glass := _glass_material(EMPTY_GLASS)
 		for part: MeshInstance3D in [body, shoulder, neck]:
@@ -826,6 +906,15 @@ static func _sack(root: Node3D, p_item_id: String) -> void:
 		"fertilizer":
 			bag = SACK_FERTILIZER
 			tie = SACK_FERTILIZER_TIE
+		"crushed_grain":
+			bag = Color(0.84, 0.76, 0.58)
+			tie = Color(0.60, 0.50, 0.34)
+		"dried_malt":
+			bag = Color(0.74, 0.62, 0.44)
+			tie = Color(0.50, 0.38, 0.24)
+		"smoked_malt":
+			bag = Color(0.52, 0.42, 0.32)
+			tie = Color(0.34, 0.26, 0.20)
 	# Тело: дно -> пузо -> плечи -> перехват -> отворот -> горловина внутрь.
 	var body_profile: Array = [
 		Vector2(0.0000, -0.1350), Vector2(0.0450, -0.1350), Vector2(0.0800, -0.1310),
@@ -1057,6 +1146,241 @@ static func _canister(root: Node3D) -> void:
 	_finish_part(root, body_tool, paint, 0.45, 0.5).name = "CanisterBody"
 	_finish_part(root, stamp_tool, paint_light, 0.42, 0.5).name = "CanisterStamp"
 	_finish_part(root, steel_tool, steel, 0.35, 0.65).name = "CanisterSteel"
+
+
+## Сорт из id кеги/ящика: «keg_classic» / «crate_berry» -> «classic» / «berry».
+static func _sort_of(p_item_id: String) -> String:
+	return p_item_id.trim_prefix("keg_").trim_prefix("crate_")
+
+
+## Краска сорта для кег/ящиков/пробок; у пустой кеги краски нет (альфа 0).
+static func _sort_paint(p_item_id: String) -> Color:
+	if p_item_id == "empty_keg":
+		return Color(0, 0, 0, 0)
+	return SORT_PAINT.get(_sort_of(p_item_id), SORT_PAINT["classic"])
+
+
+## Кувшин молока: глиняная крынка с округлым пузом, ручкой-дугой на боку,
+## горло накрыто льняной салфеткой с бечёвкой. Низ на y = -0.14, верх +0.133.
+static func _milk_jug(root: Node3D) -> void:
+	var jug_tool := SurfaceTool.new()
+	jug_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(jug_tool, [
+		Vector2(0.0, -0.1400), Vector2(0.0500, -0.1400), Vector2(0.0700, -0.1280),
+		Vector2(0.0820, -0.1000), Vector2(0.0860, -0.0500), Vector2(0.0800, 0.0000),
+		Vector2(0.0640, 0.0400), Vector2(0.0450, 0.0700), Vector2(0.0400, 0.0900),
+		Vector2(0.0480, 0.0980), Vector2(0.0480, 0.1080), Vector2(0.0400, 0.1130)],
+		18, 0.0)
+	_tube_tris(jug_tool, [
+		Vector3(0.066, 0.046, 0.0), Vector3(0.104, 0.046, 0.0),
+		Vector3(0.114, 0.074, 0.0), Vector3(0.094, 0.098, 0.0),
+		Vector3(0.050, 0.100, 0.0),
+	], 0.010, 8)
+	_finish_part(root, jug_tool, JUG_CLAY, 0.82).name = "MilkJug"
+	var cap_tool := SurfaceTool.new()
+	cap_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(cap_tool, [Vector2(0.0540, 0.1010), Vector2(0.0550, 0.1120),
+		Vector2(0.0420, 0.1260), Vector2(0.0200, 0.1310), Vector2(0.0, 0.1330)], 16, 0.0)
+	_finish_part(root, cap_tool, MILK_CREAM, 0.95).name = "MilkCloth"
+	var tie_tool := SurfaceTool.new()
+	tie_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(tie_tool, _ring_profile(0.0535, 0.0045, 0.1060, 6), 16, 0.0,
+		Basis.IDENTITY, Vector3.ZERO, true)
+	_finish_part(root, tie_tool, Color(0.62, 0.48, 0.28), 0.95).name = "MilkTie"
+
+
+## Горшочек мёда: обливной глиняный горшок с мёдом по венчик и деревянной
+## ложкой-мешалкой, воткнутой в мёд. Низ на y = -0.16, верх ложки +0.155.
+static func _honey_pot(root: Node3D) -> void:
+	var pot_tool := SurfaceTool.new()
+	pot_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(pot_tool, [
+		Vector2(0.0, -0.1600), Vector2(0.0560, -0.1600), Vector2(0.0840, -0.1460),
+		Vector2(0.0980, -0.1100), Vector2(0.0980, -0.0700), Vector2(0.0860, -0.0300),
+		Vector2(0.0720, 0.0000), Vector2(0.0760, 0.0080), Vector2(0.0740, 0.0160),
+		Vector2(0.0660, 0.0100), Vector2(0.0620, -0.0100)], 18, 0.0)
+	_finish_part(root, pot_tool, POT_GLAZE, 0.5).name = "HoneyPot"
+	var honey_tool := SurfaceTool.new()
+	honey_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(honey_tool, [Vector2(0.0670, -0.0040), Vector2(0.0400, 0.0040),
+		Vector2(0.0180, 0.0060), Vector2(0.0, 0.0065)], 16, 0.0)
+	_finish_part(root, honey_tool, HONEY_AMBER, 0.14, 0.1).name = "HoneyFill"
+	var wood_tool := SurfaceTool.new()
+	wood_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_tube_tris(wood_tool, [Vector3(0.000, 0.000, 0.0), Vector3(0.024, 0.052, 0.0),
+		Vector3(0.050, 0.104, 0.0)], 0.0085, 8)
+	_lathe_tris(wood_tool, [Vector2(0.0, -0.028), Vector2(0.010, -0.022),
+		Vector2(0.018, -0.014), Vector2(0.012, -0.006), Vector2(0.018, 0.002),
+		Vector2(0.012, 0.010), Vector2(0.018, 0.018), Vector2(0.010, 0.024),
+		Vector2(0.0, 0.028)], 12, 0.0, Basis(Vector3.BACK, -0.45), Vector3(0.060, 0.121, 0.0))
+	_finish_part(root, wood_tool, Color(0.74, 0.60, 0.38), 0.8).name = "HoneyDipper"
+
+
+## Круг сыра: головка с румяной коркой и светлой серединой, рядом приставлен
+## отрезанный ломоть. Низ на y = -0.08, верх ломтя +0.072 (коллайдер 0.30x0.16x0.24).
+static func _cheese_wheel(root: Node3D) -> void:
+	var rind_tool := SurfaceTool.new()
+	rind_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(rind_tool, [
+		Vector2(0.0, -0.0800), Vector2(0.1050, -0.0800), Vector2(0.1080, -0.0730),
+		Vector2(0.1080, -0.0180), Vector2(0.1040, -0.0110), Vector2(0.0, -0.0110)],
+		22, 0.0, Basis.IDENTITY, Vector3(-0.030, 0.0, -0.020))
+	_finish_part(root, rind_tool, CHEESE_RIND, 0.8).name = "CheeseRind"
+	var paste_tool := SurfaceTool.new()
+	paste_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(paste_tool, [Vector2(0.0940, -0.0130), Vector2(0.0900, -0.0090),
+		Vector2(0.0, -0.0080)], 20, 0.0, Basis.IDENTITY, Vector3(-0.030, 0.0, -0.020))
+	# Ломоть-клин, приставленный к головке сбоку.
+	_add_superellipsoid(paste_tool, Vector3(0.100, -0.004, 0.028), Vector3(0.034, 0.070, 0.050),
+		Basis.from_euler(Vector3(0.0, deg_to_rad(24.0), deg_to_rad(-14.0))), 0.5, 0.5, 16, 8)
+	_finish_part(root, paste_tool, CHEESE_PASTE, 0.72).name = "CheesePaste"
+
+
+## Корень имбиря: узловатые отростки-дольки с бледным срезом на кончике.
+## Низ на y = -0.06, верх +0.004 (коллайдер 0.22x0.12x0.16).
+static func _ginger_root(root: Node3D) -> void:
+	var skin := SurfaceTool.new()
+	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lobes := [
+		[Vector3(0.0, -0.030, 0.0), Vector3(0.072, 0.030, 0.040), 14.0],
+		[Vector3(0.054, -0.032, 0.026), Vector3(0.044, 0.027, 0.030), -32.0],
+		[Vector3(-0.052, -0.030, -0.022), Vector3(0.046, 0.028, 0.032), 38.0],
+		[Vector3(0.012, -0.034, -0.040), Vector3(0.034, 0.025, 0.028), -12.0],
+		[Vector3(-0.030, -0.026, 0.034), Vector3(0.030, 0.024, 0.024), 20.0]]
+	for lobe in lobes:
+		_add_superellipsoid(skin, lobe[0], lobe[1],
+			Basis(Vector3.UP, deg_to_rad(float(lobe[2]))), 0.72, 0.72, 14, 7)
+	_finish_part(root, skin, GINGER_SKIN, 0.85).name = "GingerRoot"
+	var cut := SurfaceTool.new()
+	cut.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_superellipsoid(cut, Vector3(-0.097, -0.028, -0.040), Vector3(0.011, 0.020, 0.024),
+		Basis.IDENTITY, 0.75, 0.75, 12, 5)
+	_finish_part(root, cut, GINGER_CUT, 0.8).name = "GingerCut"
+
+
+## Кега (пустая или с квасом сорта): дубовая бочка лёжа вдоль X с двумя
+## железными обручами, шпунтом-пробкой и краской сорта по центру.
+## Габарит 0.36 x 0.31 x 0.31 — в коллайдере 0.38 x 0.32 x 0.32.
+static func _keg(root: Node3D, p_item_id: String) -> void:
+	var axis := Basis(Vector3.BACK, PI * 0.5)
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_lathe_tris(wood, [Vector2(0.0, -0.1800), Vector2(0.0980, -0.1800),
+		Vector2(0.1260, -0.1500), Vector2(0.1480, 0.0000), Vector2(0.1260, 0.1500),
+		Vector2(0.0980, 0.1800), Vector2(0.0, 0.1800)], 18, 0.0, axis)
+	if p_item_id != "empty_keg":
+		_lathe_tris(wood, [Vector2(0.0, 0.1400), Vector2(0.0200, 0.1400),
+			Vector2(0.0220, 0.1660), Vector2(0.0180, 0.1720), Vector2(0.0, 0.1730)], 10, 0.0)
+	_finish_part(root, wood, KEG_WOOD, 0.85).name = "KegWood"
+	var iron := SurfaceTool.new()
+	iron.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for hx: float in [-0.126, 0.126]:
+		_lathe_tris(iron, [Vector2(0.1280, -0.0240), Vector2(0.1560, -0.0240),
+			Vector2(0.1560, 0.0240), Vector2(0.1280, 0.0240)], 18, 0.0, axis,
+			Vector3(hx, 0.0, 0.0), true)
+	_finish_part(root, iron, KEG_IRON, 0.5, 0.55).name = "KegHoops"
+	var paint := _sort_paint(p_item_id)
+	if paint.a > 0.0:
+		var band := SurfaceTool.new()
+		band.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_lathe_tris(band, [Vector2(0.1370, -0.0520), Vector2(0.1540, -0.0520),
+			Vector2(0.1540, 0.0520), Vector2(0.1370, 0.0520)], 18, 0.0, axis,
+			Vector3.ZERO, true)
+		_finish_part(root, band, paint, 0.7).name = "KegPaint"
+
+
+## Ящик с шестью бутылками кваса одного сорта: дощатый короб с угловыми
+## стойками, краской сорта на передней стенке и цветными пробками.
+## Низ на y = -0.09, верх пробок +0.109 — в коллайдере 0.40 x 0.22 x 0.29.
+static func _crate(root: Node3D, p_item_id: String) -> void:
+	var paint := _sort_paint(p_item_id)
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var batten := SurfaceTool.new()
+	batten.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_brick(wood, Vector3(0.0, -0.076, 0.0), Vector3(0.370, 0.028, 0.270))
+	for side: float in [-1.0, 1.0]:
+		_add_brick(batten, Vector3(0.0, -0.030, side * 0.130), Vector3(0.370, 0.056, 0.018))
+		_add_brick(batten, Vector3(0.0, 0.040, side * 0.130), Vector3(0.370, 0.048, 0.018))
+		_add_brick(batten, Vector3(side * 0.176, -0.030, 0.0), Vector3(0.018, 0.056, 0.252))
+		_add_brick(batten, Vector3(side * 0.176, 0.040, 0.0), Vector3(0.018, 0.048, 0.252))
+		for zs: float in [-1.0, 1.0]:
+			_add_brick(batten, Vector3(side * 0.176, -0.012, zs * 0.128),
+				Vector3(0.032, 0.156, 0.032))
+	_finish_part(root, wood, CRATE_WOOD, 0.9).name = "CrateBoard"
+	_finish_part(root, batten, CRATE_BATTEN, 0.9).name = "CrateBattens"
+	var glass := SurfaceTool.new()
+	glass.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var caps := SurfaceTool.new()
+	caps.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ix in 3:
+		for iz in 2:
+			var bx := -0.104 + 0.104 * float(ix)
+			var bz := -0.062 + 0.124 * float(iz)
+			_lathe_tris(glass, [Vector2(0.0, -0.062), Vector2(0.026, -0.062),
+				Vector2(0.030, -0.052), Vector2(0.030, 0.028), Vector2(0.020, 0.048),
+				Vector2(0.012, 0.056), Vector2(0.012, 0.086), Vector2(0.0, 0.086)],
+				10, 0.0, Basis.IDENTITY, Vector3(bx, 0.0, bz))
+			_lathe_tris(caps, [Vector2(0.0, 0.086), Vector2(0.014, 0.086),
+				Vector2(0.014, 0.104), Vector2(0.010, 0.108), Vector2(0.0, 0.109)],
+				8, 0.0, Basis.IDENTITY, Vector3(bx, 0.0, bz))
+	_finish_part(root, glass, BOTTLE_CRATE_GLASS, 0.25, 0.05).name = "CrateBottles"
+	_finish_part(root, caps, paint, 0.55).name = "CrateCaps"
+	var label := SurfaceTool.new()
+	label.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_brick(label, Vector3(0.0, 0.010, 0.1405), Vector3(0.180, 0.038, 0.008))
+	_finish_part(root, label, paint, 0.7).name = "CratePaint"
+
+
+## Страница 3/3 из тетради: лист бумаги с рукописными строками и красной
+## сургучной печатью, слегка наклонён к зрителю. Габарит 0.20 x 0.274 x 0.09.
+static func _page(root: Node3D) -> void:
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(-15.0))
+	var paper := SurfaceTool.new()
+	paper.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_superellipsoid(paper, Vector3.ZERO, Vector3(0.100, 0.140, 0.0040),
+		tilt, 0.10, 0.10, 16, 8)
+	_finish_part(root, paper, PAPER_SHEET, 0.92).name = "PagePaper"
+	var ink := SurfaceTool.new()
+	ink.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 5:
+		var y := 0.076 - 0.034 * float(i)
+		if i < 4:
+			_add_brick(ink, Vector3(-0.004, y, 0.0048), Vector3(0.140, 0.0075, 0.0030), tilt)
+		else:
+			_add_brick(ink, Vector3(0.022, y, 0.0048), Vector3(0.090, 0.0075, 0.0030), tilt)
+	_finish_part(root, ink, INK_DARK, 0.9).name = "PageInk"
+	var seal := SurfaceTool.new()
+	seal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_superellipsoid(seal, Vector3(0.060, -0.086, 0.0060), Vector3(0.024, 0.024, 0.0045),
+		tilt, 0.85, 0.85, 12, 5)
+	_finish_part(root, seal, WAX_RED, 0.4).name = "PageSeal"
+
+
+## Гранёный брусок в SurfaceTool (без сглаживания): полки ящиков, строки
+## рукописи. Нормали — по граням, обход разворачивает _tri.
+static func _add_brick(tool: SurfaceTool, center: Vector3, size: Vector3,
+		basis: Basis = Basis.IDENTITY) -> void:
+	var h := size * 0.5
+	for axis in 3:
+		var ua := (axis + 1) % 3
+		var va := (axis + 2) % 3
+		for side: float in [-1.0, 1.0]:
+			var n := Vector3.ZERO
+			n[axis] = side
+			var p := Vector3.ZERO
+			p[axis] = h[axis] * side
+			var u := Vector3.ZERO
+			u[ua] = h[ua]
+			var v := Vector3.ZERO
+			v[va] = h[va]
+			var wn := (basis * n).normalized()
+			var a := center + basis * (p - u - v)
+			var b := center + basis * (p + u - v)
+			var c := center + basis * (p + u + v)
+			var d := center + basis * (p - u + v)
+			_tri(tool, a, b, c, wn, wn, wn)
+			_tri(tool, a, c, d, wn, wn, wn)
 
 
 # ---------------------------------------------------------------------------

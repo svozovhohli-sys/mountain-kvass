@@ -324,10 +324,16 @@ static func build_oven() -> Node3D:
 		var x := -0.18 + 0.09 * float(i)
 		b.ball("ember", Vector3(x, 0.43, 0.50 + 0.025 * float(i % 2)), Vector3(0.055, 0.035, 0.045), 6, 2)
 	b.cyl("dark", Vector3(0.0, 0.47, 0.49), 0.03, 0.03, 0.34, 6, Vector3(0.0, 0.0, 78.0))
-	# Заслонка, приставленная сбоку от топки, с ручкой.
-	b.box("iron", Vector3(0.47, 0.59, 0.55), Vector3(0.24, 0.37, 0.025), Vector3(-5.0, 0.0, 0.0))
-	b.tube("iron", [Vector3(0.42, 0.62, 0.56), Vector3(0.43, 0.62, 0.62),
-		Vector3(0.51, 0.62, 0.62), Vector3(0.52, 0.62, 0.56)], 0.012, 5)
+	# Заслонка стоит на полу и прислонена к переднему краю пода, ручкой наружу.
+	var lid_tilt := deg_to_rad(-16.0)
+	var lid_basis := Basis(Vector3.RIGHT, lid_tilt)
+	var lid_at := Vector3(0.43, 0.206, 0.682)
+	b.box("iron", lid_at, Vector3(0.24, 0.42, 0.025), Vector3(-16.0, 0.0, 0.0))
+	var lid_handle: Array[Vector3] = []
+	for hp: Vector3 in [Vector3(-0.045, 0.055, 0.030), Vector3(-0.045, 0.055, 0.085),
+			Vector3(0.045, 0.055, 0.085), Vector3(0.045, 0.055, 0.030)]:
+		lid_handle.append(lid_at + lid_basis * hp)
+	b.tube("iron", lid_handle, 0.012, 5)
 	# Труба с колпаком.
 	b.box("brick", Vector3(-0.20, 1.69, -0.28), Vector3(0.34, 0.62, 0.34))
 	b.box("brick_light", Vector3(-0.20, 2.02, -0.28), Vector3(0.42, 0.08, 0.42))
@@ -424,7 +430,7 @@ static func build_barrel() -> Node3D:
 		Vector2(0.385, 0.25), Vector2(0.33, 0.46)], 12, lie, false, false)
 	for side: float in [-1.0, 1.0]:
 		b.cyl("pine", axis + Vector3(0.0, 0.0, side * 0.44), 0.325, 0.325, 0.02, 12, lie)
-		b.lathe("oak", axis + Vector3(0.0, 0.0, side * 0.45), [Vector2(0.345, -0.015),
+		b.lathe("oak", axis + Vector3(0.0, 0.0, side * 0.45), [Vector2(0.345, -0.015 * side),
 			Vector2(0.318, 0.015 * side)], 12, lie, false, false)
 	# Четыре железных обруча.
 	for hoop: Vector2 in [Vector2(-0.39, 0.358), Vector2(-0.17, 0.397),
@@ -530,8 +536,8 @@ static func build_workbench() -> Node3D:
 	_legs(b, "dark", Vector2(0.82, 0.29), 0.82, 0.12)
 	_planks(b, "oak", 1.90, 0.78, 0.93, 0.11)
 	_planks(b, "pine", 1.66, 0.62, 0.30, 0.04)
-	# Тиски спереди слева: губки, винт, вороток.
-	b.box("iron", Vector3(-0.68, 0.965, 0.33), Vector3(0.24, 0.07, 0.14))
+	# Тиски спереди слева: плита с выступом под подвижную губку, губки, винт, вороток.
+	b.box("iron", Vector3(-0.68, 0.965, 0.38), Vector3(0.24, 0.07, 0.24))
 	for z: float in [0.34, 0.45]:
 		b.box("iron", Vector3(-0.68, 1.05, z), Vector3(0.24, 0.10, 0.055))
 	b.cyl("steel", Vector3(-0.68, 0.99, 0.51), 0.025, 0.025, 0.12, 8, Vector3(90.0, 0.0, 0.0))
@@ -792,9 +798,9 @@ static func build_retro_radio() -> Node3D:
 		b.box("leather", Vector3(0.089 + 0.026 * float(i), 0.365, 0.167),
 			Vector3(0.004, 0.022 if i % 2 == 0 else 0.013, 0.002))
 	b.box("red", Vector3(0.225, 0.345, 0.168), Vector3(0.006, 0.09, 0.003))
-	# Две рифлёные ручки.
+	# Две рифлёные ручки (насадки прижаты к лицевой панели, без зазора).
 	for x: float in [0.115, 0.27]:
-		var at := Vector3(x, 0.17, 0.175)
+		var at := Vector3(x, 0.17, 0.157)
 		b.cyl("brass", at, 0.048, 0.048, 0.012, 12, Vector3(90.0, 0.0, 0.0))
 		b.cyl("leather", at + Vector3(0.0, 0.0, 0.022), 0.038, 0.034, 0.036, 10, Vector3(90.0, 0.0, 0.0))
 		for i in 8:
@@ -827,7 +833,7 @@ static func build_retro_radio() -> Node3D:
 	material.emission_energy_multiplier = 0.0
 	indicator.mesh.surface_set_material(0, material)
 	indicator.name = "IndicatorMesh"
-	indicator.position = Vector3(0.34, 0.245, 0.174)
+	indicator.position = Vector3(0.305, 0.250, 0.160)
 	root.add_child(indicator)
 	return root
 
@@ -873,7 +879,7 @@ static func build_shop_kiosk() -> Node3D:
 	b.box("dark", Vector3(0.0, 0.05, 0.0), Vector3(2.90, 0.10, 1.90))
 	for x: float in [-1.30, 1.30]:
 		for z: float in [-0.80, 0.80]:
-			b.box("dark", Vector3(x, 1.20, z), Vector3(0.13, 2.20, 0.13))
+			b.box("dark", Vector3(x, 1.25, z), Vector3(0.13, 2.30, 0.13))
 	# Задняя стенка и прилавок из досок.
 	for i in 6:
 		b.box("oak", Vector3(0.0, 0.26 + 0.355 * float(i), -0.82), Vector3(2.60, 0.34, 0.06))
@@ -889,7 +895,9 @@ static func build_shop_kiosk() -> Node3D:
 		b.box("birch", Vector3(side * 0.82, 2.55, 1.14), Vector3(1.78, 0.10, 0.05),
 			Vector3(0.0, 0.0, side * -pitch))
 	b.box("dark", Vector3(0.0, 2.90, 0.05), Vector3(0.14, 0.09, 2.20))
-	var gable: Array = [Vector2(-1.40, 2.30), Vector2(1.40, 2.30), Vector2(0.0, 2.82)]
+	# Фронтоны-щипцы: от верха задней/передней стенки до низа скатов (без щелей).
+	var gable: Array = [Vector2(-1.40, 2.205), Vector2(1.40, 2.205), Vector2(1.40, 2.354),
+		Vector2(0.0, 2.819), Vector2(-1.40, 2.354)]
 	b.extrude("pine", gable, 0.82, 0.88)
 	b.extrude("pine", gable, -0.88, -0.82)
 	b.box("dark", Vector3(0.0, 2.28, 0.86), Vector3(2.76, 0.10, 0.10))

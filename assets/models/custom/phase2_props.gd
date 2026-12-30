@@ -319,7 +319,7 @@ static func build_merchant_lykov() -> Node3D:
 		[0.072, 0.066, 0.056, 0.046], 12, coat)
 	_ellipsoid_smooth(st, Vector3(-0.30, 0.90, 0.17), Vector3(0.042, 0.052, 0.042), 12, 7, SKIN)
 	_tube_smooth(st, [Vector3(-0.30, 0.86, 0.19), Vector3(-0.30, 0.52, 0.24),
-		Vector3(-0.295, 0.10, 0.27)], [0.018, 0.016, 0.015], 10, coat_dark)
+		Vector3(-0.30, 0.025, 0.285)], [0.018, 0.016, 0.015], 10, coat_dark)
 	_tube_smooth(st, [Vector3(0.245, 1.36, 0.0), Vector3(0.285, 1.14, 0.04),
 		Vector3(0.27, 0.98, 0.10)], [0.072, 0.066, 0.050], 12, coat)
 	_ellipsoid_smooth(st, Vector3(0.265, 0.94, 0.12), Vector3(0.044, 0.055, 0.044), 12, 7, SKIN)
@@ -685,6 +685,18 @@ static func _lathe_cap(st: SurfaceTool, origin: Vector3, edge: Vector2, segments
 
 static func _ellipsoid_smooth(st: SurfaceTool, center: Vector3, radii: Vector3,
 		segments: int, rings: int, color: Color, basis: Basis = Basis.IDENTITY) -> void:
+	# Мелкие детали (пуговицы, пальцы, глаза, кисти, каблуки) не читают лишние
+	# сегменты: срезаем сетку по размеру, как KvassModels.Builder.ball.
+	var biggest := maxf(radii.x, maxf(radii.y, radii.z))
+	if biggest < 0.03:
+		segments = mini(segments, 8)
+		rings = mini(rings, 4)
+	elif biggest < 0.055:
+		segments = mini(segments, 10)
+		rings = mini(rings, 6)
+	elif biggest < 0.09:
+		segments = mini(segments, 14)
+		rings = mini(rings, 8)
 	for r in rings:
 		var lat0 := -PI * 0.5 + PI * float(r) / float(rings)
 		var lat1 := -PI * 0.5 + PI * float(r + 1) / float(rings)

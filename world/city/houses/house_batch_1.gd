@@ -40,7 +40,7 @@ static func _house_01(geo: Dictionary) -> Dictionary:
 	# 2–3 этажи: по бокам эркеры, окна и балконы по центру.
 	P.rows(geo, [x - 5.25, x + 5.25], [4.75], fz, front, 0.95, 1.65, trim)
 	P.rows(geo, [x - 5.25, x + 5.25], [7.75], fz, front, 0.95, 1.65, trim)
-	P.rows(geo, [x], [4.75, 7.75], fz, front, 1.0, 2.15, trim, "", "glass_warm")
+	P.rows(geo, [x], [4.94, 7.91], fz, front, 1.0, 1.82, trim, "", "glass_warm")
 	for side: float in [-1.0, 1.0]:
 		P.bay(geo, x + side * 3.2, 6.35, fz, front, 2.0, 4.3, 0.55,
 			"plaster_rose", trim, [5.1, 7.6], [-0.5, 0.5], 0.7, 1.3)
@@ -73,7 +73,7 @@ static func _house_02(geo: Dictionary) -> Dictionary:
 	P.band(geo, "white_trim", x, z, w, d, 7.45, 0.16)
 	P.band(geo, "white_trim", x, z, w, d, 11.20, 0.28)
 	# Кирпичный низ: арочные окна и большая арочная дверь.
-	P.arched_rows(geo, [x - 5.6, x - 2.9, x + 2.9, x + 5.6], [1.9], fz, front, 1.1, 1.55, "cream")
+	P.arched_rows(geo, [x - 5.2, x - 2.9, x + 2.9, x + 5.2], [1.9], fz, front, 1.1, 1.55, "cream")
 	Kit.door_front(geo, x, fz, front, 1.4, 2.35, "door_brown", "cream", true, true, true)
 	# Верх: два ряда арочных окон и белые пилястры.
 	var xs := [x - 5.8, x - 3.45, x - 1.15, x + 1.15, x + 3.45, x + 5.8]
@@ -108,9 +108,10 @@ static func _house_03(geo: Dictionary) -> Dictionary:
 	P.band(geo, "stone_warm", x, z, w, d, 3.35, 0.24)
 	P.band(geo, "stone_warm", x, z, w, d, 6.85, 0.16)
 	P.band(geo, "stone_warm", x, z, w, d, 10.42, 0.26)
-	P.windows_at(geo, [x - 5.8, x - 3.4, x + 3.4, x + 5.8], 1.85, fz, front, 1.15, 1.95, "stone_warm")
+	P.windows_at(geo, [x - 4.6, x - 2.4, x + 2.4, x + 4.6], 1.85, fz, front, 1.15, 1.95, "stone_warm")
 	Kit.door_front(geo, x, fz, front, 1.7, 2.35, "wood_dark", "stone_warm", true, true, true)
-	var xs := [x - 5.9, x - 3.0, x, x + 3.0, x + 5.9]
+	# Верхние этажи: левая колонка сдвинута от круглой угловой башни (x - 5.05).
+	var xs := [x - 4.3, x - 2.15, x, x + 2.15, x + 4.3]
 	P.rows(geo, xs, [5.25], fz, front, 1.05, 1.8, "cream")
 	P.arched_rows(geo, xs, [8.35], fz, front, 1.05, 1.6, "cream")
 	# Угловая башня у левого переднего угла (внутри пятна дома).
@@ -122,8 +123,11 @@ static func _house_03(geo: Dictionary) -> Dictionary:
 	Kit.cyl(geo, "stone_warm", Vector3(tx, h + 0.02, tz), 1.46, 0.24, Vector3.ZERO, "cyl")
 	Kit.cyl(geo, "roof_slate", Vector3(tx, h + 1.35, tz), 1.78, 2.6, Vector3.ZERO, "cone")
 	Kit.ball(geo, "brass", Vector3(tx, h + 2.74, tz), Vector3(0.10, 0.10, 0.10))
-	Kit.window_front(geo, tx, 4.9, tz - 1.28, front, 0.55, 1.3, "cream")
-	Kit.window_front(geo, tx, 8.2, tz - 1.28, front, 0.55, 1.2, "cream")
+	# Плоские наличники-прясла на круглой башне: окна не тонут в изгибе цилиндра.
+	for wy: float in [4.9, 8.2]:
+		var wh := 1.3 if wy < 6.0 else 1.2
+		Kit.box(geo, "cream", Vector3(tx, wy, tz - 1.36), Vector3(0.86, wh + 0.28, 0.28))
+		Kit.window_front(geo, tx, wy, tz - 1.50, -1.0, 0.55, wh, "cream")
 	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.9, 0.5)
 	Kit.chimney(geo, x - 3.6, h, z + 1.2, 1.9, "brick_red")
 	Kit.chimney(geo, x + 4.2, h, z + 1.2, 1.9, "brick_red")

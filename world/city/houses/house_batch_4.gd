@@ -39,7 +39,7 @@ static func _house_13(geo: Dictionary) -> Dictionary:
 	P.windows_at(geo, [x - 3.9, x - 1.6, x + 1.6, x + 3.9], 1.65, fz, front, 0.95, 1.5, trim)
 	Kit.door_front(geo, x, fz, front, 1.2, 2.15, "door_brown", trim, true, true, false)
 	P.windows_at(geo, [x - 3.7, x + 3.7], 5.25, fz, front, 1.0, 1.75, trim)
-	P.windows_at(geo, [x], 5.25, fz, front, 1.0, 2.05, trim, "", "glass_warm")
+	P.windows_at(geo, [x], 5.36, fz, front, 1.0, 1.70, trim, "", "glass_warm")
 	Kit.balcony(geo, x, 4.45, fz, front, 2.7, 0.85, "iron", "wood")
 	P.rows(geo, [x - 3.7, x, x + 3.7], [8.2], fz, front, 0.95, 1.45, trim)
 	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.8, 0.5)
@@ -71,14 +71,14 @@ static func _house_14(geo: Dictionary) -> Dictionary:
 	Kit.door_front(geo, x, fz, front, 1.2, 2.15, "door_brown", trim, true, true, true)
 	P.bay(geo, x - 2.9, 7.15, fz, front, 2.2, 4.0, 0.6, "plaster_cream", trim,
 		[5.95, 8.3], [0.0], 1.35, 1.35)
-	P.rows(geo, [x - 0.8, x + 1.6, x + 4.2], [5.55], fz, front, 1.0, 1.65, trim)
+	P.rows(geo, [x - 0.8, x + 1.6, x + 4.2], [4.69], fz, front, 1.0, 1.6, trim)
 	P.rows(geo, [x - 0.8, x + 1.6, x + 4.2], [8.0], fz, front, 1.0, 1.5, trim)
 	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.9, 0.5)
 	Kit.chimney(geo, x + 4.0, h, z - 1.0, 1.8, "brick_red")
 	for side: float in [-1.0, 1.0]:
-		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 5.55, side, 0.9, 1.45, trim)
+		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 4.69, side, 0.9, 1.45, trim)
 		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 8.0, side, 0.9, 1.4, trim)
-	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [5.55, 8.0], z - d * 0.5, -1.0, 0.9, 1.4, trim)
+	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [4.69, 8.0], z - d * 0.5, -1.0, 0.9, 1.4, trim)
 	return P.collider("House14", x, z, w, d, 12.8)
 
 

@@ -513,11 +513,12 @@ func _model_dryer(b: KvassModels.Builder) -> void:
 		for sz in [-0.30, 0.30]:
 			b.box("dark", Vector3(sx, 0.15, sz), Vector3(0.10, 0.30, 0.10))
 	b.box("oak", Vector3(0.0, 1.15, 0.0), Vector3(1.30, 1.70, 0.80))
-	b.box("ochre", Vector3(0.0, 1.15, 0.405), Vector3(0.92, 1.30, 0.02))
-	b.box("dark", Vector3(0.0, 1.15, 0.42), Vector3(1.06, 1.46, 0.05))
+	# Тёмная рама-обрамление сзади, охристая дверца перед ней, рейки — поверх дверцы.
+	b.box("dark", Vector3(0.0, 1.15, 0.405), Vector3(1.06, 1.46, 0.05))
+	b.box("ochre", Vector3(0.0, 1.15, 0.435), Vector3(0.92, 1.30, 0.03))
 	for i in 4:
-		b.box("pine", Vector3(0.0, 0.60 + float(i) * 0.34, 0.46), Vector3(0.98, 0.07, 0.04))
-	b.box("iron", Vector3(0.42, 1.15, 0.47), Vector3(0.05, 0.22, 0.05))
+		b.box("pine", Vector3(0.0, 0.60 + float(i) * 0.34, 0.47), Vector3(0.98, 0.07, 0.04))
+	b.box("iron", Vector3(0.42, 1.15, 0.50), Vector3(0.05, 0.22, 0.05))
 	b.box("dark", Vector3(0.0, 2.05, 0.0), Vector3(1.48, 0.12, 0.98))
 	b.cyl("iron", Vector3(0.45, 2.30, -0.25), 0.08, 0.08, 0.40, 8)
 
@@ -527,13 +528,14 @@ func _model_smokehouse(b: KvassModels.Builder) -> void:
 	for sx in [-0.52, 0.52]:
 		for sz in [-0.44, 0.44]:
 			b.box("dark", Vector3(sx, 0.28, sz), Vector3(0.12, 0.24, 0.12))
-	b.box("oak", Vector3(0.0, 0.96, 0.0), Vector3(1.16, 1.10, 1.06))
+	b.box("oak", Vector3(0.0, 0.95, 0.0), Vector3(1.16, 1.12, 1.06))
 	b.box("soot", Vector3(0.0, 0.92, 0.54), Vector3(0.62, 0.70, 0.05))
 	b.box("iron", Vector3(0.36, 0.94, 0.57), Vector3(0.05, 0.16, 0.05))
 	for i in 3:
 		b.box("iron", Vector3(-0.28 + float(i) * 0.28, 1.40, 0.57), Vector3(0.04, 0.20, 0.04))
 	b.cyl("dark", Vector3(0.0, 1.68, 0.0), 0.94, 0.16, 0.46, 8)
-	b.cyl("iron", Vector3(0.28, 2.20, -0.22), 0.10, 0.10, 0.66, 8)
+	# Труба уходит внутрь шатра (раньше висела на 13 см выше ската).
+	b.cyl("iron", Vector3(0.28, 2.05, -0.22), 0.10, 0.10, 0.96, 8)
 	b.cyl("soot", Vector3(0.28, 2.55, -0.22), 0.12, 0.12, 0.06, 8)
 
 
@@ -542,16 +544,18 @@ func _model_honey(b: KvassModels.Builder) -> void:
 		for sz in [-0.30, 0.30]:
 			b.box("dark", Vector3(sx, 0.16, sz), Vector3(0.10, 0.32, 0.10))
 	b.box("dark", Vector3(0.0, 0.34, 0.0), Vector3(1.0, 0.08, 0.72))
-	b.lathe("steel", Vector3(0.0, 0.42, 0.0),
+	# Бак стоит на столе (низ на y = 0.38, без зазора).
+	b.lathe("steel", Vector3(0.0, 0.38, 0.0),
 		[Vector2(0.30, 0.0), Vector2(0.34, 0.06), Vector2(0.34, 0.80), Vector2(0.30, 0.86)],
 		12, Vector3.ZERO, true, false)
-	b.cyl("oak", Vector3(0.0, 1.30, 0.0), 0.36, 0.34, 0.08, 12)
-	b.cyl("brass", Vector3(0.0, 1.36, 0.0), 0.08, 0.08, 0.06, 8)
+	b.cyl("oak", Vector3(0.0, 1.26, 0.0), 0.36, 0.34, 0.08, 12)
+	b.cyl("brass", Vector3(0.0, 1.32, 0.0), 0.08, 0.08, 0.06, 8)
 	b.cyl("iron", Vector3(0.48, 0.90, 0.0), 0.035, 0.035, 0.30, 6, Vector3(0.0, 0.0, 90.0))
 	b.box("oak", Vector3(0.64, 0.90, 0.0), Vector3(0.06, 0.36, 0.06))
 	b.box("brass", Vector3(0.0, 0.36, 0.44), Vector3(0.34, 0.05, 0.22))
-	b.box("pine", Vector3(-0.72, 0.45, 0.10), Vector3(0.46, 0.62, 0.44))
-	b.box("ochre", Vector3(-0.72, 0.80, 0.10), Vector3(0.54, 0.08, 0.52))
+	# Улей-колода стоит на земле (низ на y = 0), крышка и леток — по месту.
+	b.box("pine", Vector3(-0.72, 0.31, 0.10), Vector3(0.46, 0.62, 0.44))
+	b.box("ochre", Vector3(-0.72, 0.66, 0.10), Vector3(0.54, 0.08, 0.52))
 	b.box("soot", Vector3(-0.72, 0.22, 0.33), Vector3(0.18, 0.05, 0.04))
 
 
@@ -564,8 +568,9 @@ func _model_cheese(b: KvassModels.Builder) -> void:
 			Vector2(0.39, 0.56), Vector2(0.40, 0.48)], 12, Vector3.ZERO, true, false)
 	b.cyl("linen", Vector3(0.0, 1.26, -0.02), 0.40, 0.40, 0.03, 12)
 	b.cyl("oak", Vector3(0.24, 1.55, -0.02), 0.03, 0.03, 0.62, 6, Vector3(0.0, 0.0, 24.0))
-	b.cyl("ochre", Vector3(-0.58, 0.77, 0.34), 0.13, 0.13, 0.10, 10)
-	b.cyl("ochre", Vector3(-0.58, 0.88, 0.34), 0.11, 0.11, 0.09, 10)
+	# Головки сыра стоят на полке-подставке друг на друге без зазора.
+	b.cyl("ochre", Vector3(-0.58, 0.75, 0.34), 0.13, 0.13, 0.10, 10)
+	b.cyl("ochre", Vector3(-0.58, 0.845, 0.34), 0.11, 0.11, 0.09, 10)
 
 
 func _model_keg(b: KvassModels.Builder) -> void:
@@ -580,10 +585,10 @@ func _model_keg(b: KvassModels.Builder) -> void:
 		b.cyl("oak", Vector3(x, 0.92, 0.0), 0.26, 0.26, 0.62, 12, Vector3(0.0, 0.0, 90.0))
 		for hx in [-0.20, 0.20]:
 			b.cyl("iron", Vector3(x + hx, 0.92, 0.0), 0.275, 0.275, 0.05, 12, Vector3(0.0, 0.0, 90.0))
-	# Пустая кега под стойкой
-	b.cyl("oak", Vector3(0.0, 1.02, 0.10), 0.17, 0.17, 0.54, 10)
-	b.cyl("iron", Vector3(0.0, 1.05, 0.10), 0.18, 0.18, 0.04, 10)
-	b.cyl("iron", Vector3(0.0, 1.24, 0.10), 0.18, 0.18, 0.04, 10)
+	# Запасная кега стоит на земле рядом со станком (раньше была втиснута между бочками).
+	b.cyl("oak", Vector3(-1.28, 0.26, 0.24), 0.17, 0.17, 0.52, 10)
+	b.cyl("iron", Vector3(-1.28, 0.16, 0.24), 0.18, 0.18, 0.04, 10)
+	b.cyl("iron", Vector3(-1.28, 0.38, 0.24), 0.18, 0.18, 0.04, 10)
 
 
 func _model_crate(b: KvassModels.Builder) -> void:
@@ -608,21 +613,23 @@ func _model_crate(b: KvassModels.Builder) -> void:
 
 
 func _model_press(b: KvassModels.Builder) -> void:
+	# Механизм, чан и слив — на одной оси z = 0: винт давит точно в центр чана.
 	b.box("dark", Vector3(0.0, 0.10, 0.10), Vector3(1.10, 0.20, 0.90))
 	for sx in [-0.42, 0.42]:
-		b.box("dark", Vector3(sx, 0.95, -0.10), Vector3(0.14, 1.70, 0.14))
-	b.box("oak", Vector3(0.0, 1.74, -0.10), Vector3(1.10, 0.14, 0.18))
-	b.box("oak", Vector3(0.0, 1.06, -0.10), Vector3(1.0, 0.12, 0.16))
-	b.cyl("iron", Vector3(0.0, 1.10, -0.10), 0.05, 0.05, 1.40, 8)
+		b.box("dark", Vector3(sx, 0.95, 0.0), Vector3(0.14, 1.70, 0.14))
+	b.box("oak", Vector3(0.0, 1.74, 0.0), Vector3(1.10, 0.14, 0.18))
+	b.box("oak", Vector3(0.0, 1.06, 0.0), Vector3(1.0, 0.12, 0.16))
+	b.cyl("iron", Vector3(0.0, 1.10, 0.0), 0.05, 0.05, 1.40, 8)
 	for i in 4:
-		b.cyl("steel", Vector3(0.0, 0.70 + float(i) * 0.26, -0.10), 0.07, 0.07, 0.05, 8)
-	b.cyl("iron", Vector3(0.0, 1.98, -0.10), 0.04, 0.04, 0.72, 6, Vector3(0.0, 0.0, 90.0))
-	b.lathe("oak", Vector3(0.0, 0.20, 0.16),
+		b.cyl("steel", Vector3(0.0, 0.70 + float(i) * 0.26, 0.0), 0.07, 0.07, 0.05, 8)
+	b.cyl("iron", Vector3(0.0, 1.85, 0.0), 0.04, 0.04, 0.72, 6, Vector3(0.0, 0.0, 90.0))
+	b.lathe("oak", Vector3(0.0, 0.20, 0.0),
 		[Vector2(0.30, 0.0), Vector2(0.34, 0.10), Vector2(0.34, 0.50), Vector2(0.30, 0.54)],
 		10, Vector3.ZERO, true, false)
-	b.cyl("red", Vector3(0.0, 0.72, 0.16), 0.30, 0.30, 0.05, 10)
-	b.box("steel", Vector3(0.0, 0.30, 0.54), Vector3(0.10, 0.06, 0.22))
-	b.cyl("oak", Vector3(0.36, 0.24, 0.46), 0.10, 0.11, 0.26, 8)
+	b.cyl("red", Vector3(0.0, 0.72, 0.0), 0.30, 0.30, 0.05, 10)
+	b.box("steel", Vector3(0.0, 0.30, 0.42), Vector3(0.10, 0.06, 0.22))
+	# Ведро стоит на основании рядом со сливом (раньше висело в воздухе).
+	b.cyl("oak", Vector3(0.44, 0.33, 0.42), 0.10, 0.11, 0.26, 8)
 
 
 func _model_icehouse(b: KvassModels.Builder) -> void:
@@ -631,11 +638,13 @@ func _model_icehouse(b: KvassModels.Builder) -> void:
 	b.box("oak", Vector3(0.0, 0.55, 0.0), Vector3(1.40, 0.72, 1.00))
 	for y in [0.24, 0.86]:
 		b.box("iron", Vector3(0.0, y, 0.0), Vector3(1.44, 0.06, 1.04))
-	b.box("dark", Vector3(-0.36, 0.98, 0.0), Vector3(0.66, 0.10, 1.04))
-	b.box("dark", Vector3(0.36, 0.98, 0.0), Vector3(0.66, 0.10, 1.04))
-	b.box("iron", Vector3(0.0, 1.02, 0.50), Vector3(0.18, 0.06, 0.05))
-	b.box("glass", Vector3(-1.0, 0.28, 0.22), Vector3(0.42, 0.50, 0.50))
-	b.cyl("steel", Vector3(0.96, 0.30, -0.20), 0.14, 0.12, 0.36, 8)
+	# Две створки крышки лежат на срубе (низ на y = 0.91), ручка — на стыке.
+	b.box("dark", Vector3(-0.36, 0.96, 0.0), Vector3(0.66, 0.10, 1.04))
+	b.box("dark", Vector3(0.36, 0.96, 0.0), Vector3(0.66, 0.10, 1.04))
+	b.box("iron", Vector3(0.0, 0.98, 0.50), Vector3(0.18, 0.06, 0.05))
+	# Ледяной блок вплотную к срубу и ведро на земле.
+	b.box("glass", Vector3(-0.93, 0.25, 0.22), Vector3(0.42, 0.50, 0.50))
+	b.cyl("steel", Vector3(0.96, 0.18, -0.20), 0.14, 0.12, 0.36, 8)
 
 
 func _model_crusher(b: KvassModels.Builder) -> void:
@@ -647,9 +656,10 @@ func _model_crusher(b: KvassModels.Builder) -> void:
 	b.cyl("iron", Vector3(0.0, 0.72, 0.30), 0.06, 0.06, 0.16, 8, Vector3(90.0, 0.0, 0.0))
 	b.box("pine", Vector3(0.0, 1.32, -0.08), Vector3(0.78, 0.42, 0.62))
 	b.box("soot", Vector3(0.0, 1.54, -0.08), Vector3(0.60, 0.05, 0.46))
-	b.cyl("iron", Vector3(0.44, 0.72, 0.34), 0.035, 0.035, 0.36, 6, Vector3(0.0, 0.0, 90.0))
+	# Кривошип идёт от втулки валика к рукояти (раньше висел в 20 см от валика).
+	b.cyl("iron", Vector3(0.34, 0.72, 0.34), 0.035, 0.035, 0.60, 6, Vector3(0.0, 0.0, 90.0))
 	b.box("oak", Vector3(0.64, 0.72, 0.34), Vector3(0.06, 0.34, 0.06))
-	b.box("linen", Vector3(0.0, 0.34, 0.46), Vector3(0.40, 0.10, 0.26))
+	b.box("linen", Vector3(0.0, 0.33, 0.46), Vector3(0.40, 0.10, 0.26))
 
 
 func _model_mash(b: KvassModels.Builder) -> void:
@@ -674,22 +684,30 @@ func _model_cellar(b: KvassModels.Builder) -> void:
 	for side in [-1.0, 1.0]:
 		b.box("pine", Vector3(side * 0.32, 0.47, 0.0), Vector3(0.62, 0.08, 0.88),
 			Vector3(0.0, 0.0, side * 9.0))
-		b.box("iron", Vector3(side * 0.08, 0.52, 0.0), Vector3(0.08, 0.05, 0.14))
-	for sx in [-0.62, 0.62]:
-		b.box("dark", Vector3(sx, 0.90, -0.52), Vector3(0.10, 1.50, 0.10))
-	b.box("dark", Vector3(0.0, 1.66, -0.20), Vector3(1.50, 0.08, 1.20), Vector3(18.0, 0.0, 0.0))
-	b.box("iron", Vector3(0.0, 1.36, -0.44), Vector3(0.04, 0.22, 0.04))
-	b.cyl("glow", Vector3(0.0, 1.20, -0.44), 0.06, 0.08, 0.16, 6)
+		b.box("iron", Vector3(side * 0.08, 0.49, 0.0), Vector3(0.08, 0.05, 0.14))
+	# Навес на четырёх стойках: задние выше, передние ниже — обе пары подпирают скат.
+	b.box("dark", Vector3(-0.60, 0.9365, -0.48), Vector3(0.10, 1.473, 0.10))
+	b.box("dark", Vector3(0.60, 0.9365, -0.48), Vector3(0.10, 1.473, 0.10))
+	b.box("dark", Vector3(-0.60, 0.9035, 0.28), Vector3(0.10, 1.047, 0.10))
+	b.box("dark", Vector3(0.60, 0.9035, 0.28), Vector3(0.10, 1.047, 0.10))
+	b.box("dark", Vector3(0.0, 1.62, -0.20), Vector3(1.50, 0.08, 1.20), Vector3(18.0, 0.0, 0.0))
+	# Крюк подвешен к настилу, фонарь — к крюку.
+	b.box("iron", Vector3(0.0, 1.55, -0.44), Vector3(0.04, 0.22, 0.04))
+	b.cyl("glow", Vector3(0.0, 1.37, -0.44), 0.06, 0.08, 0.16, 6)
 
 
 func _model_rubble(b: KvassModels.Builder) -> void:
+	# Штабель-завал: брёвна лежат друг на друге по круговой укладке (радиус r,
+	# шаг между центрами 2r, верхний ряд в ложбинах нижнего), без висящих в воздухе.
 	var along_x := Vector3(0.0, 0.0, 90.0)
 	var along_z := Vector3(90.0, 0.0, 0.0)
-	b.cyl("dark", Vector3(-0.12, 0.18, -0.36), 0.18, 0.18, 1.40, 8, along_x)
-	b.cyl("oak", Vector3(0.10, 0.18, 0.0), 0.18, 0.18, 1.44, 8, along_x)
-	b.cyl("dark", Vector3(-0.06, 0.18, 0.36), 0.18, 0.18, 1.36, 8, along_x)
-	b.cyl("oak", Vector3(0.06, 0.48, -0.18), 0.17, 0.17, 1.28, 8, along_x)
-	b.cyl("dark", Vector3(-0.04, 0.48, 0.18), 0.17, 0.17, 1.30, 8, along_x)
-	b.cyl("oak", Vector3(-0.36, 0.68, 0.02), 0.16, 0.16, 1.16, 8, along_z)
-	b.cyl("dark", Vector3(0.36, 0.68, -0.04), 0.16, 0.16, 1.12, 8, along_z)
-	b.cyl("oak", Vector3(0.02, 0.88, 0.0), 0.15, 0.15, 1.0, 8, along_x)
+	# Нижний ряд (r = 0.18, y = 0.18): три бревна вдоль X.
+	for z: float in [-0.36, 0.0, 0.36]:
+		b.cyl("dark" if z != 0.0 else "oak", Vector3(0.04 * signf(z), 0.18, z), 0.18, 0.18, 1.40, 8, along_x)
+	# Второй ряд (r = 0.17): два бревна в ложбинах, y = 0.18 + sqrt(0.35² - 0.18²) = 0.48.
+	for z: float in [-0.18, 0.18]:
+		b.cyl("oak" if z < 0.0 else "dark", Vector3(-0.05 * signf(z), 0.48, z), 0.17, 0.17, 1.30, 8, along_x)
+	# Третье бревно поперёк (вдоль Z) поверх второго ряда: y = 0.48 + (0.17 + 0.17) = 0.82.
+	b.cyl("oak", Vector3(0.0, 0.82, 0.0), 0.17, 0.17, 1.30, 8, along_z)
+	# Малое бревно сверху сбоку: опирается на поперечное, y = 0.82 + sqrt(0.30² - 0.22²) = 1.024.
+	b.cyl("dark", Vector3(0.22, 1.024, 0.0), 0.13, 0.13, 1.00, 8, along_x)

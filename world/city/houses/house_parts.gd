@@ -168,13 +168,13 @@ static func rows_side(geo: Dictionary, x_wall: float, zs: Array, ys: Array, side
 		side_windows(geo, x_wall, zs, float(y), side, ww, wh, trim, shutters, glass_mat)
 
 
-## Арочные завершения над окнами (полувалик в цвете наличника) — для «архитектуры
-## губернского Пскова»: дом Батова, Гельдта, Курбатова.
+## Арочные завершения над окнами — сегментный клинчатый архивольт над рамой
+## (для «архитектуры губернского Пскова»: дома Батова, Гельдта, Курбатова).
 static func arches(geo: Dictionary, xs: Array, y: float, h: float, wall_z: float,
 		front: float, ww: float, trim: String = "white_trim") -> void:
 	for raw in xs:
-		Kit.put(geo, trim, Vector3(float(raw), y + h * 0.5 + 0.02, wall_z + front * 0.02),
-			Vector3(ww * 0.5 + 0.15, 0.36, 0.14), Vector3.ZERO, "ball")
+		Kit.arch_voussoirs(geo, trim, float(raw), y + h * 0.5 + 0.11, wall_z, front,
+			ww * 0.5 + 0.04, ww * 0.24, 0.13, 0.14, 5, true)
 
 
 ## Ряды арочных окон: rows() + arches() на каждом этаже.

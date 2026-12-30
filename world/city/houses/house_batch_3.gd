@@ -63,7 +63,8 @@ static func _house_10(geo: Dictionary) -> Dictionary:
 	P.base(geo, x, z, w, d, "plaster_sage", h)
 	P.band(geo, trim, x, z, w, d, 3.70, 0.18)
 	P.band(geo, trim, x, z, w, d, 7.00, 0.22)
-	P.windows_at(geo, [x - 4.3, x + 4.3], 2.0, fz, front, 0.95, 1.55, trim)
+	# Окна — в простенках между колоннами портика (колонны на x = ±1.35 и ±4.0).
+	P.windows_at(geo, [x - 5.05, x - 2.675, x + 2.675, x + 5.05], 2.0, fz, front, 0.95, 1.55, trim)
 	# Портик: настил, четыре колонны, антаблемент, ступень.
 	Kit.box(geo, trim, Vector3(x, 0.18, fz + front * 0.95), Vector3(9.4, 0.36, 2.6))
 	Kit.box(geo, "stone", Vector3(x, 0.09, fz + front * 2.45), Vector3(3.0, 0.18, 0.5))
@@ -71,7 +72,7 @@ static func _house_10(geo: Dictionary) -> Dictionary:
 		Kit.cyl(geo, trim, Vector3(cx, 3.21, fz + front * 1.2), 0.17, 5.7)
 	Kit.box(geo, trim, Vector3(x, 6.15, fz + front * 0.95), Vector3(9.6, 0.42, 2.2))
 	Kit.door_front(geo, x, fz + front * 0.9, front, 1.15, 2.25, "door_brown", trim, false, true, false)
-	P.rows(geo, [x - 4.2, x, x + 4.2], [5.0], fz, front, 0.95, 1.45, trim)
+	P.rows(geo, [x - 5.05, x -2.675, x, x + 2.675, x + 5.05], [5.0], fz, front, 0.9, 1.45, trim)
 	P.gable_x_roof(geo, "roof_slate", "plaster_sage", x, z, w, d, h, 2.1, 0.5)
 	Kit.chimney(geo, x - 4.2, h, z - 1.2, 1.8, "brick_red")
 	Kit.chimney(geo, x + 4.2, h, z - 1.2, 1.8, "brick_red")
@@ -129,13 +130,13 @@ static func _house_12(geo: Dictionary) -> Dictionary:
 	Kit.door_front(geo, x, fz, front, 1.2, 2.15, "door_brown", trim, true, true, true)
 	P.bay(geo, x, 7.05, fz, front, 3.0, 4.3, 0.65, "plaster_rose", trim,
 		[5.95, 8.35], [-0.62, 0.62], 0.9, 1.35)
-	P.rows(geo, [x - 4.5, x + 4.5], [5.55], fz, front, 1.0, 1.65, trim)
+	P.rows(geo, [x - 4.5, x + 4.5], [4.69], fz, front, 1.0, 1.6, trim)
 	P.rows(geo, [x - 4.5, x + 4.5], [8.0], fz, front, 1.0, 1.5, trim)
 	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.9, 0.5)
 	Kit.chimney(geo, x - 3.9, h, z - 1.1, 1.9, "brick_red")
 	Kit.chimney(geo, x + 3.9, h, z - 1.1, 1.9, "brick_red")
 	for side: float in [-1.0, 1.0]:
-		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 5.55, side, 0.9, 1.45, trim)
+		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 4.69, side, 0.9, 1.45, trim)
 		P.side_windows(geo, x + side * w * 0.5, [z - 2.0, z + 2.0], 8.0, side, 0.9, 1.4, trim)
-	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [5.55, 8.0], z - d * 0.5, -1.0, 0.9, 1.4, trim)
+	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [4.69, 8.0], z - d * 0.5, -1.0, 0.9, 1.4, trim)
 	return P.collider("House12", x, z, w, d, 12.4)

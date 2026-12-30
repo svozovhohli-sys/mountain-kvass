@@ -32,6 +32,8 @@ const BOTTLE_COLORS := {
 	"bottle_kvass_ginger": [Color(0.42, 0.30, 0.13), Color(0.93, 0.82, 0.58)],
 	"vinegar_kvass": [Color(0.72, 0.76, 0.66), Color(0.90, 0.90, 0.86)],
 	"empty_bottle": [Color(0.74, 0.78, 0.72), Color(0.90, 0.90, 0.86)],
+	"berry_juice": [Color(0.46, 0.12, 0.20), Color(0.94, 0.86, 0.82)],
+	"herb_juice": [Color(0.28, 0.44, 0.22), Color(0.90, 0.92, 0.76)],
 }
 
 ## id, которые рисует PhysProp (чтобы не дублировать код моделей в мире и в руках).
@@ -45,7 +47,8 @@ const KVASS_BUCKET_COLORS := {
 	"fermented_kvass_okroshka": Color(0.62, 0.36, 0.08),
 }
 
-const SACK_IDS: Array[String] = ["rye_seeds", "rye_flour", "fertilizer"]
+const SACK_IDS: Array[String] = ["rye_seeds", "rye_flour", "fertilizer",
+	"crushed_grain", "dried_malt", "smoked_malt"]
 
 ## Группа узла поверхности жидкости: по ней HeldItemAnchor находит, что плескать.
 const SLOSH_GROUP := "held_slosh"
@@ -87,8 +90,13 @@ static func build(item_id: String, label_id: String = "") -> Node3D:
 		_herbs(root)
 	elif item_id == "yeast":
 		_jar(root)
-	elif item_id == "canister":
-		# Канистра — та же модель, что лежит в мире (PhysProp.build_visual).
+	elif item_id == "canister" or item_id == "engine" \
+			or item_id == "boards" or item_id == "fine_boards" or item_id == "wood" \
+			or item_id == "milk" or item_id == "honey" or item_id == "cheese" \
+			or item_id == "ginger" or item_id == "empty_keg" or item_id == "notebook_page_3" \
+			or item_id.begins_with("keg_") or item_id.begins_with("crate_"):
+		# Канистра, двигатель, доски, молоко/мёд/сыр/имбирь, кеги, ящики и страница —
+		# те же модели, что лежат в мире (PhysProp.build_visual).
 		_from_phys_prop(root, item_id)
 	else:
 		_fallback(root, item_id)
@@ -547,6 +555,18 @@ static func _sack(root: Node3D, item_id: String) -> void:
 			bag = Color(0.40, 0.32, 0.21)
 			band = Color(0.30, 0.45, 0.24)
 			fill = Color(0.32, 0.24, 0.15)
+		"crushed_grain":
+			bag = Color(0.84, 0.76, 0.58)
+			band = Color(0.60, 0.50, 0.34)
+			fill = Color(0.80, 0.68, 0.42)
+		"dried_malt":
+			bag = Color(0.74, 0.62, 0.44)
+			band = Color(0.50, 0.38, 0.24)
+			fill = Color(0.64, 0.46, 0.24)
+		"smoked_malt":
+			bag = Color(0.52, 0.42, 0.32)
+			band = Color(0.34, 0.26, 0.20)
+			fill = Color(0.42, 0.30, 0.20)
 	# Тело: дно -> пузо -> перехват -> отворот -> горловина внутрь (замкнутый профиль).
 	var body: Array = [
 		Vector2(0.0000, 0.0000), Vector2(0.0400, 0.0020), Vector2(0.0740, 0.0110),

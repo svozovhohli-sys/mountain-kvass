@@ -65,7 +65,7 @@ static func _house_06(geo: Dictionary) -> Dictionary:
 	P.windows_at(geo, [x - 3.8, x + 3.8], 1.75, fz, front, 1.1, 1.6, trim)
 	Kit.door_front(geo, x - 0.3, fz, front, 1.25, 2.2, "door_brown", trim, true, true, true)
 	P.windows_at(geo, [x - 3.6, x + 3.6], 4.75, fz, front, 1.0, 1.75, trim)
-	P.windows_at(geo, [x], 4.75, fz, front, 1.0, 2.05, trim, "", "glass_warm")
+	P.windows_at(geo, [x], 5.0, fz, front, 1.0, 1.9, trim, "", "glass_warm")
 	Kit.balcony(geo, x, 3.95, fz, front, 2.6, 0.85, "iron", "wood")
 	P.rows(geo, [x - 3.6, x, x + 3.6], [7.95], fz, front, 1.0, 1.5, trim)
 	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.8, 0.5)
@@ -125,7 +125,8 @@ static func _house_08(geo: Dictionary) -> Dictionary:
 	P.band(geo, trim, x, z, w, d, 3.55, 0.20)
 	P.band(geo, trim, x, z, w, d, 6.95, 0.14)
 	P.band(geo, trim, x, z, w, d, 10.18, 0.26)
-	P.pilasters(geo, [x - 5.15, x - 1.85, x + 1.85, x + 5.15], 3.65, 10.05, fz, front, trim, 0.32, 0.10)
+	# Пилястры вынесены за наличники окон 2–3 этажей (раньше срезали край стекла).
+	P.pilasters(geo, [x - 5.15, x - 2.55, x + 2.55, x + 5.15], 3.65, 10.05, fz, front, trim, 0.32, 0.10)
 	P.windows_at(geo, [x - 4.1, x - 1.9, x + 1.9, x + 4.1], 1.75, fz, front, 1.0, 1.65, trim)
 	Kit.door_front(geo, x, fz, front, 1.25, 2.2, "door_brown", trim, true, true, true)
 	var xs := [x - 4.0, x - 1.35, x + 1.35, x + 4.0]

@@ -407,37 +407,92 @@ static func window_side(geo: Dictionary, x: float, y: float, z: float, side: flo
 				Vector3(0.06, h + 0.04, 0.32))
 
 
+## Сегментная арка-архивольт над проёмом: count клинчатых камней по дуге эллипса
+## с центром (x, cy), внутренними полуосями half_w/rise и шириной band.
+## z — плоскость стены, front — её нормаль (±1); арка выступает из стены на ~0.12 м.
+static func arch_voussoirs(geo: Dictionary, mat: String, x: float, cy: float, z: float,
+		front: float, half_w: float, rise: float, band: float = 0.13,
+		depth: float = 0.16, count: int = 5, keystone: bool = true) -> void:
+	ensure_materials(geo)
+	var prev := Vector2(half_w, 0.0)
+	for i in count:
+		var a := PI * float(i + 1) / float(count)
+		var next := Vector2(cos(a) * half_w, sin(a) * rise)
+		var mid := (prev + next) * 0.5
+		var outward := Vector2(mid.x / maxf(half_w * half_w, 0.0001),
+			mid.y / maxf(rise * rise, 0.0001))
+		outward = outward.normalized() if outward.length_squared() > 1e-8 else Vector2.UP
+		var tangent := next - prev
+		var center2 := mid + outward * band * 0.5
+		box(geo, mat, Vector3(x + center2.x, cy + center2.y, z + front * 0.04),
+			Vector3(tangent.length() + 0.035, band, depth), Vector3(0.0, 0.0, tangent.angle()))
+		prev = next
+	if keystone:
+		box(geo, mat, Vector3(x, cy + rise + band * 0.5 + 0.005, z + front * 0.05),
+			Vector3(clampf(half_w * 0.32, 0.15, 0.26), band + 0.09, depth + 0.03))
+
+
+## Эллиптический веер (арочное завершение двери/окна) в плоскости XY:
+## треугольники от центра (x, cy) к дуге (half_w, rise), плоскость z, нормаль front.
+static func arch_fan(geo: Dictionary, mat: String, x: float, cy: float, z: float,
+		front: float, half_w: float, rise: float, segments: int = 8) -> void:
+	ensure_materials(geo)
+	if not (geo["mats"] as Dictionary).has(mat):
+		return
+	var tmp := SurfaceTool.new()
+	tmp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := Vector3(0.0, 0.0, front)
+	var c := Vector3(x, cy, z)
+	for i in segments:
+		var a0 := PI * float(i) / float(segments)
+		var a1 := PI * float(i + 1) / float(segments)
+		var p0 := Vector3(x + cos(a0) * half_w, cy + sin(a0) * rise, z)
+		var p1 := Vector3(x + cos(a1) * half_w, cy + sin(a1) * rise, z)
+		for v: Vector3 in [c, p0, p1]:
+			tmp.set_normal(n)
+			tmp.set_uv(Vector2((v.x - x) / maxf(half_w, 0.001), (v.y - cy) / maxf(rise, 0.001)))
+			tmp.add_vertex(v)
+	_tool(geo, mat).append_from(tmp.commit(), 0, Transform3D.IDENTITY)
+
+
 ## Дверь на фасаде: полотно, косяки, порог-ступень, ручка; canopy — козырёк.
+## arch = true — арочное завершение (веер полотна, клинчатый архивольт и замок).
 static func door_front(geo: Dictionary, x: float, z: float, front: float,
 		w: float = 1.0, h: float = 2.0, door_mat: String = "door_brown",
 		trim: String = "stone", canopy: bool = true, step: bool = true,
 		arch: bool = false) -> void:
 	var fz := z + front * 0.04
 	box(geo, door_mat, Vector3(x, h * 0.5 + 0.06, fz), Vector3(w, h, 0.10))
-	if arch:
-		# Арочное завершение: каменная дуга сзади и полотно-дуга спереди.
-		put(geo, trim, Vector3(x, h + 0.04, fz + front * 0.015),
-			Vector3(w * 0.5 + 0.20, 0.44, 0.18), Vector3.ZERO, "ball")
-		put(geo, door_mat, Vector3(x, h - 0.02, fz + front * 0.075),
-			Vector3(w * 0.5 - 0.01, 0.32, 0.06), Vector3.ZERO, "ball")
-	for side: float in [-1.0, 1.0]:
-		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.07), h * 0.5 + 0.12, fz + front * 0.02),
-			Vector3(0.14, h + 0.24, 0.18))
-	if not arch:
-		box(geo, trim, Vector3(x, h + 0.16, fz + front * 0.02), Vector3(w + 0.36, 0.16, 0.20))
 	# Филенки двери и латунная ручка.
 	box(geo, "wood_dark", Vector3(x, h * 0.60, fz + front * 0.055), Vector3(w * 0.62, h * 0.26, 0.03))
 	box(geo, "wood_dark", Vector3(x, h * 0.28, fz + front * 0.055), Vector3(w * 0.62, h * 0.24, 0.03))
 	ball(geo, "brass", Vector3(x + w * 0.30, h * 0.46, fz + front * 0.08), Vector3(0.045, 0.045, 0.045))
+	var canopy_y := h + 0.42
+	if arch:
+		var spring := h + 0.06
+		var rise := w * 0.28
+		var band := 0.13
+		arch_fan(geo, door_mat, x, spring, fz + front * 0.05, front, w * 0.5, rise, 8)
+		arch_voussoirs(geo, trim, x, spring, fz, front, w * 0.5, rise, band, 0.16, 7, true)
+		for side: float in [-1.0, 1.0]:
+			box(geo, trim, Vector3(x + side * (w * 0.5 + 0.07), spring * 0.5, fz + front * 0.02),
+				Vector3(0.14, spring, 0.18))
+		canopy_y = spring + rise + band + 0.08
+	else:
+		for side: float in [-1.0, 1.0]:
+			box(geo, trim, Vector3(x + side * (w * 0.5 + 0.07), h * 0.5 + 0.12, fz + front * 0.02),
+				Vector3(0.14, h + 0.24, 0.18))
+		box(geo, trim, Vector3(x, h + 0.16, fz + front * 0.02), Vector3(w + 0.36, 0.16, 0.20))
 	if step:
 		box(geo, "stone", Vector3(x, 0.10, z + front * 0.42), Vector3(w + 0.50, 0.20, 0.72))
 	if canopy:
-		if arch:
-			box(geo, "roof_brown", Vector3(x, h + 0.62, z + front * 0.42), Vector3(w + 0.70, 0.08, 0.86),
-				Vector3(front * 0.20, 0.0, 0.0))
-		else:
-			box(geo, "roof_brown", Vector3(x, h + 0.42, z + front * 0.42), Vector3(w + 0.70, 0.08, 0.86),
-				Vector3(front * 0.20, 0.0, 0.0))
+		box(geo, "roof_brown", Vector3(x, canopy_y, z + front * 0.42), Vector3(w + 0.70, 0.08, 0.86),
+			Vector3(front * 0.20, 0.0, 0.0))
+		# Два деревянных кронштейна: от стены к настилу козырька (вне арки).
+		var bx_off := w * 0.5 + (0.27 if arch else 0.20)
+		for side: float in [-1.0, 1.0]:
+			put(geo, "wood_dark", Vector3(x + side * bx_off, canopy_y - 0.20, z + front * 0.21),
+				Vector3(0.07, 0.56, 0.07), Vector3(front * 0.75, 0.0, 0.0), "box")
 
 
 ## Полосатый навес-маркиза над витриной/крыльцом.
@@ -455,10 +510,16 @@ static func awning(geo: Dictionary, x: float, y: float, z: float, front: float,
 	box(geo, "metal", Vector3(x, y - 0.40, z_out), Vector3(w + 0.06, 0.035, 0.035))
 
 
-## Балкон с перилами (front — сторона фасада).
+## Балкон с перилами (front — сторона фасада) на двух кронштейнах-подкосах.
 static func balcony(geo: Dictionary, x: float, y: float, z: float, front: float,
 		w: float, depth: float = 0.85, rail_mat: String = "iron", deck_mat: String = "wood") -> void:
 	box(geo, deck_mat, Vector3(x, y, z + front * depth * 0.5), Vector3(w, 0.10, depth))
+	# Кронштейны под настилом: от стены к передней трети балкона.
+	for side: float in [-1.0, 1.0]:
+		var bx := x + side * (w * 0.5 - 0.24)
+		put(geo, rail_mat, Vector3(bx, y - 0.325, z + front * depth * 0.31),
+			Vector3(0.06, sqrt(0.45 * 0.45 + depth * depth * 0.62 * 0.62), 0.06),
+			Vector3(front * atan2(depth * 0.62, 0.45), 0.0, 0.0), "box")
 	box(geo, rail_mat, Vector3(x, y + 0.92, z + front * (depth - 0.04)), Vector3(w, 0.06, 0.06))
 	for side: float in [-1.0, 1.0]:
 		box(geo, rail_mat, Vector3(x + side * w * 0.5, y + 0.50, z + front * (depth - 0.04)),
