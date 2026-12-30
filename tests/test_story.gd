@@ -588,7 +588,8 @@ func _test_acts_2_to_5() -> void:
 	_check_eq(_count_notes(notes, "Итого 250 000"), 1, "письмо 250k не дублируется")
 	notification_signal.disconnect(on_note)
 
-	# Школа: нужны три квеста и все основные станки; флаг school_unlocked открывает сразу.
+	# Школа: нужны три квеста, все основные станки и все 8 поручений горожан;
+	# флаг school_unlocked (старые сейвы) открывает школу сразу.
 	_world.reset_new_game()
 	_check(not bool(_story.is_school_ending_unlocked()), "школа закрыта в начале игры")
 	for flag in ["stepan_quest_done", "nina_quest_done", "ignat_quest_done"]:
@@ -596,10 +597,17 @@ func _test_acts_2_to_5() -> void:
 	_check(not bool(_story.is_school_ending_unlocked()), "школа закрыта без станков")
 	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter", "auto_bottler"]:
 		_world.machines_built.append(machine_id)
-	_check(bool(_story.is_school_ending_unlocked()), "школа открыта: квесты + все станки")
+	_check(not bool(_story.is_school_ending_unlocked()),
+		"школа закрыта без поручений горожан (квесты и станки есть)")
+	var help_script: Script = load("res://core/city_help.gd")
+	for resident in ["CitizenFyodor", "CitizenMarya", "CitizenProkhor", "CitizenEgor", "Walker02", "Walker05"]:
+		for errand in help_script.call("errands_of", resident):
+			_world.quest_flags[help_script.call("errand_flag", String((errand as Dictionary)["id"]))] = true
+	_check(bool(_story.is_school_ending_unlocked()),
+		"школа открыта: квесты + все станки + все 8 поручений горожан")
 	_world.reset_new_game()
 	_world.quest_flags["school_unlocked"] = true
-	_check(bool(_story.is_school_ending_unlocked()), "школа открыта по флагу school_unlocked")
+	_check(bool(_story.is_school_ending_unlocked()), "школа открыта по флагу school_unlocked (старый сейв)")
 	_world.reset_new_game()
 
 
@@ -651,17 +659,36 @@ func _test_acts_3_to_5_gameplay() -> void:
 	_check(city != null, "зона города есть")
 	_check(city != null and city.get_node_or_null("CityHouses") != null,
 		"в городе есть дома (CityHouses)")
+	_check(city != null and city.get_node_or_null("CityPskov") != null,
+		"в городе есть псковские ориентиры (CityPskov)")
+	_check(city != null and city.get_node_or_null("CityDecor") != null,
+		"в городе есть благоустройство (CityDecor)")
 	var house_bodies := 0
+	var pskov_bodies := 0
 	if city != null:
 		for child in city.get_children():
 			if String(child.name).begins_with("HouseBody_"):
 				house_bodies += 1
-	_check(house_bodies == 20, "в городе 20 домов с коллизиями (%d)" % house_bodies)
+			elif String(child.name).begins_with("PskovBody_"):
+				pskov_bodies += 1
+	_check(house_bodies == 17, "в городе 17 домов-прототипов с коллизиями (%d)" % house_bodies)
+	_check(pskov_bodies == 6, "в городе 6 псковских ориентиров и памятников с коллизиями (%d)" % pskov_bodies)
 	_check(city.get_node_or_null("CityParking") != null, "у магазинов есть парковки (CityParking)")
-	_check(city.get_node_or_null("CityGreenery") != null, "фонари и деревья города на месте (CityGreenery)")
+	_check(city.get_node_or_null("CityGreenery") != null, "фонари, липы и деревья города на месте (CityGreenery)")
+	var city_smoke := city.get_node_or_null("CitySmoke") if city != null else null
+	_check(city_smoke != null and city_smoke.get_child_count() == 4,
+		"из труб 4 домов идёт дым (CitySmoke)")
 	var residents := city.get_node_or_null("Residents") if city != null else null
 	_check(residents != null and residents.get_child_count() == 4,
 		"в городе 4 жителя с репликами")
+	var walkers := city.get_node_or_null("Walkers") if city != null else null
+	_check(walkers != null and walkers.get_child_count() == 6,
+		"в городе 6 ходячих горожан (Walkers)")
+	if city != null:
+		var city_consts: Dictionary = (city.get_script() as Script).get_script_constant_map()
+		_check_eq((city_consts.get("PARKING_LOTS", []) as Array).size(), 2, "в городе две парковки")
+		_check_eq(int(city_consts.get("PARKING_BAYS", 0)), 6, "на каждой парковке 6 боксов")
+		_check_eq(float(city_consts.get("END_X", 0.0)), 334.0, "компактный город заканчивается на x=334")
 	var fair := city.get_node_or_null("Fair") if city != null else null
 	_check(fair != null, "ярмарка на перевале стоит в городе")
 	if fair != null:
@@ -680,7 +707,7 @@ func _test_acts_3_to_5_gameplay() -> void:
 	var supply = load("res://ui/shop_ui.gd").new()
 	supply.name = "SupplyUiStory"
 	supply.mode = "city_supply"
-	supply.shop_point = Vector3(480.0, 0.0, 59.0)
+	supply.shop_point = Vector3(292.0, 0.0, 59.0)
 	supply.title = "Магазин товаров"
 	_valley.get_node("MinigameLayer").add_child(supply)
 	await process_frame
@@ -841,12 +868,18 @@ func _test_acts_3_to_5_gameplay() -> void:
 	_check(bool(_world.quest_flags.get("ignat_quest_done", false)),
 		"квест Игната закрыт (ignat_quest_done)")
 	await _close_layer_dialog("MasterIgnatDialog")
-	# Школа: три личных квеста + 5 основных станков.
+	# Школа: три личных квеста + 5 основных станков + все поручения горожан.
 	for machine_id in ["handcart", "label_stamp", "auto_stirrer", "bread_cutter", "auto_bottler"]:
 		if not (_world.machines_built as Array).has(machine_id):
 			_world.machines_built.append(machine_id)
+	_check(not bool(_story.is_school_ending_unlocked()),
+		"без поручений горожан школа ещё закрыта")
+	var help_script2: Script = load("res://core/city_help.gd")
+	for resident in ["CitizenFyodor", "CitizenMarya", "CitizenProkhor", "CitizenEgor", "Walker02", "Walker05"]:
+		for errand in help_script2.call("errands_of", resident):
+			_world.quest_flags[help_script2.call("errand_flag", String((errand as Dictionary)["id"]))] = true
 	_check(bool(_story.is_school_ending_unlocked()),
-		"три личных квеста и станки открывают школу квасоваров")
+		"три личных квеста, станки и все 8 поручений горожан открывают школу квасоваров")
 
 	# --- Акт IV: три ярмарки, шторм, «Легенда долины», золотой знак -------
 	_world.reset_new_game()
@@ -915,7 +948,7 @@ func _test_acts_3_to_5_gameplay() -> void:
 	var supply2 = load("res://ui/shop_ui.gd").new()
 	supply2.name = "SupplyUiLegend"
 	supply2.mode = "city_supply"
-	supply2.shop_point = Vector3(480.0, 0.0, 59.0)
+	supply2.shop_point = Vector3(292.0, 0.0, 59.0)
 	supply2.title = "Магазин товаров"
 	_valley.get_node("MinigameLayer").add_child(supply2)
 	await process_frame

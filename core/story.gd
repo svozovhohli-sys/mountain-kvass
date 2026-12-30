@@ -106,6 +106,7 @@ const MAIN_MACHINES: Array[String] = [
 const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
 const StoryQuestsScript := preload("res://core/story_quests.gd")
+const CityHelpScript := preload("res://core/city_help.gd")
 
 ## Станки, которые закрывают веху автоматизации (Фаза 2.2).
 const AUTOMATION_MACHINES: Array[String] = [
@@ -370,8 +371,9 @@ func is_remote_market_open() -> bool:
 	return _flag(FLAG_REMOTE_MARKET_OPEN) or _flag(FLAG_ACT3_DONE)
 
 
-## Секретная концовка «school»: закрыты квесты троицы и собраны основные станки
-## (или флаг school_unlocked уже выставлен).
+## Секретная концовка «school»: закрыты квесты троицы, собраны основные станки
+## и сданы все поручения горожан (или флаг school_unlocked уже выставлен —
+## старые сейвы остаются открытыми).
 func is_school_ending_unlocked() -> bool:
 	if _flag(FLAG_SCHOOL_UNLOCKED):
 		return true
@@ -379,7 +381,8 @@ func is_school_ending_unlocked() -> bool:
 
 
 ## Ставит school_unlocked, как только выполнены условия школы. Флаг попадает в сейв,
-## так что концовка не теряется после загрузки. Вызывается из refresh() и при крафте станка.
+## так что концовка не теряется после загрузки. Вызывается из refresh(), при крафте
+## станка и после сдачи поручения горожанину (CityHelp.turn_in).
 func refresh_school_unlock() -> void:
 	if _flag(FLAG_SCHOOL_UNLOCKED):
 		return
@@ -388,6 +391,8 @@ func refresh_school_unlock() -> void:
 
 
 func _school_conditions_met() -> bool:
+	if not CityHelpScript.all_done():
+		return false
 	if not (_flag(FLAG_STEPAN_QUEST_DONE) and _flag(FLAG_NINA_QUEST_DONE) and _flag(FLAG_IGNAT_QUEST_DONE)):
 		return false
 	for machine_id in MAIN_MACHINES:

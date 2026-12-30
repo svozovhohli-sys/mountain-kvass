@@ -47,6 +47,7 @@ const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
 const StoryQuestsScript := preload("res://core/story_quests.gd")
+const CityHelpScript := preload("res://core/city_help.gd")
 ## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
 ## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
@@ -275,7 +276,7 @@ func herbal_price() -> int:
 
 ## «Легенда долины»: идеальное качество, цена фиксированная (420 ₽) плюс бонусы.
 func legend_price() -> int:
-	return StoryQuestsScript.sale_price(ShopCatalogScript.LEGEND_PRICE, _is_own_shop())
+	return _sale_price(ShopCatalogScript.LEGEND_PRICE, LEGEND_BOTTLE)
 
 
 ## Своя лавка у дороги (Акт V).
@@ -283,9 +284,19 @@ func _is_own_shop() -> bool:
 	return mode == "own_shop"
 
 
-## Итоговая цена продажи: золотой знак качества (+20%) и наценка своей лавки.
-func _sale_price(base: int) -> int:
-	return StoryQuestsScript.sale_price(base, _is_own_shop())
+## Итоговая цена продажи: золотой знак качества (+20%), наценка своей лавки и —
+## только в «Лавке города» (city_sales) — бонус за поручения горожан.
+func _sale_price(base: int, item_id: String = "") -> int:
+	var extra := 1.0
+	if mode == "city_sales" and not item_id.is_empty():
+		extra = CityHelpScript.sale_multiplier(item_id)
+	return StoryQuestsScript.sale_price(base, _is_own_shop(), extra)
+
+
+## Цена для карточки «Продажа кваса»: в «Лавке города» показываем итоговую с
+## бонусом горожан, в остальных режимах — прежнюю базовую цену.
+func _card_price(base: int, item_id: String) -> int:
+	return _sale_price(base, item_id) if mode == "city_sales" else base
 
 
 ## В своей лавке торга нет: продажа в один клик, как с кассой самообслуживания.
@@ -310,7 +321,7 @@ func sell_bottle() -> void:
 	if not _consume(BOTTLE, 1):
 		_set_status("Нет бутылок кваса")
 		return
-	var price := _sale_price(bottle_price())
+	var price := _sale_price(bottle_price(), BOTTLE)
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Продано за %d ₽" % price)
@@ -325,7 +336,7 @@ func sell_okroshka() -> void:
 	if not _consume(OKROSHKA_BOTTLE, 1):
 		_set_status("Нет бутылок окрошечного")
 		return
-	var price := _sale_price(okroshka_price())
+	var price := _sale_price(okroshka_price(), OKROSHKA_BOTTLE)
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Окрошечный продан за %d ₽" % price)
@@ -357,7 +368,7 @@ func sell_berry() -> void:
 	if not _consume(BERRY_BOTTLE, 1):
 		_set_status("Нет бутылок ягодного")
 		return
-	var price := _sale_price(berry_price())
+	var price := _sale_price(berry_price(), BERRY_BOTTLE)
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Ягодный продан за %d ₽" % price)
@@ -371,7 +382,7 @@ func sell_herbal() -> void:
 	if not _consume(HERBAL_BOTTLE, 1):
 		_set_status("Нет бутылок травяного")
 		return
-	var price := _sale_price(herbal_price())
+	var price := _sale_price(herbal_price(), HERBAL_BOTTLE)
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
 	_set_status("Травяной продан за %d ₽" % price)
@@ -638,20 +649,26 @@ func _haggle_speed() -> float:
 	return float(_current_client().get("speed", HaggleScript.DEFAULT_SPEED))
 
 
+## База для торга: в «Лавке города» — уже с золотым знаком и бонусом горожан,
+## в остальных режимах — прежняя цена прейскуранта.
+func _haggle_base(base: int, item_id: String) -> int:
+	return _sale_price(base, item_id) if mode == "city_sales" else base
+
+
 func sell_bottle_haggled() -> void:
-	start_haggle(BOTTLE, bottle_price(), _haggle_speed())
+	start_haggle(BOTTLE, _haggle_base(bottle_price(), BOTTLE), _haggle_speed())
 
 
 func sell_okroshka_haggled() -> void:
-	start_haggle(OKROSHKA_BOTTLE, okroshka_price(), _haggle_speed())
+	start_haggle(OKROSHKA_BOTTLE, _haggle_base(okroshka_price(), OKROSHKA_BOTTLE), _haggle_speed())
 
 
 func sell_berry_haggled() -> void:
-	start_haggle(BERRY_BOTTLE, berry_price(), _haggle_speed())
+	start_haggle(BERRY_BOTTLE, _haggle_base(berry_price(), BERRY_BOTTLE), _haggle_speed())
 
 
 func sell_herbal_haggled() -> void:
-	start_haggle(HERBAL_BOTTLE, _sale_price(herbal_price()), _haggle_speed())
+	start_haggle(HERBAL_BOTTLE, _sale_price(herbal_price(), HERBAL_BOTTLE), _haggle_speed())
 
 
 func sell_legend_haggled() -> void:
@@ -1014,7 +1031,7 @@ func _rebuild() -> void:
 				"bottle",
 				"Бутылка кваса — классика",
 				"Ржаной сорт. Этикетка — косметика, на цену не влияет.",
-				bottle_price(),
+				_card_price(bottle_price(), BOTTLE),
 				_have(BOTTLE),
 				sell_bottle_pressed,
 				sell_bottle_haggled
@@ -1024,7 +1041,7 @@ func _rebuild() -> void:
 				"bottle_okroshka",
 				"Бутылка кваса — окрошечный",
 				"Летний сорт, лавка берёт дороже.",
-				okroshka_price(),
+				_card_price(okroshka_price(), OKROSHKA_BOTTLE),
 				_have(OKROSHKA_BOTTLE),
 				sell_okroshka_pressed,
 				sell_okroshka_haggled
@@ -1034,7 +1051,7 @@ func _rebuild() -> void:
 				"bottle_berry",
 				"Бутылка кваса — ягодный",
 				"Настой на лесных ягодах: рубиновый, с кислинкой.",
-				berry_price(),
+				_card_price(berry_price(), BERRY_BOTTLE),
 				_have(BERRY_BOTTLE),
 				sell_berry_pressed,
 				sell_berry_haggled
@@ -1044,7 +1061,7 @@ func _rebuild() -> void:
 				"bottle_herbal",
 				"Бутылка кваса — травяной",
 				"Настой на диких травах: лёгкий, луговой.",
-				herbal_price(),
+				_card_price(herbal_price(), HERBAL_BOTTLE),
 				_have(HERBAL_BOTTLE),
 				sell_herbal_pressed,
 				sell_herbal_haggled

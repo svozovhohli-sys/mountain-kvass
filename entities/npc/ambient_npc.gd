@@ -152,6 +152,7 @@ const IGNAT_FREEPLAY_LINES: Array[String] = [
 ]
 
 const StoryQuestsScript := preload("res://core/story_quests.gd")
+const CityHelpScript := preload("res://core/city_help.gd")
 
 var _dialog: MinigameBase = null
 
@@ -168,12 +169,19 @@ func set_body(body: Node3D) -> void:
 
 
 func get_prompt(_player: Node) -> String:
+	if CityHelpScript.has_resident(name) \
+			and CityHelpScript.can_turn_in(name, _tree(), _origin()):
+		return "[E] Отдать: %s" % speaker
 	return prompt
 
 
 func interact(_player: Node) -> void:
 	# Повторный [E] не должен открывать второй диалог поверх первого.
 	if _dialog != null:
+		return
+	# Горожане с поручениями (CityHelp): просьба, сдача предметов, благодарность.
+	if CityHelpScript.has_resident(name):
+		_interact_city_help()
 		return
 	# Шторм (Акт IV): соседи бесплатно латают сломанные станки.
 	if StoryQuestsScript.storm_active():
@@ -185,6 +193,60 @@ func interact(_player: Node) -> void:
 			_open_dialog([line])
 			return
 	_show_dialog()
+
+
+## Диалог горожанина с поручением: если предметы уже при нём — сдать, иначе
+## попросить и объяснить, чего не хватает. После всех поручений жителя — тёплые
+## реплики. Без уведомлений: только диалог.
+func _interact_city_help() -> void:
+	var tree := _tree()
+	var origin := _origin()
+	var result: Dictionary = CityHelpScript.turn_in(name, tree, origin)
+	if bool(result.get("ok", false)):
+		var lines: Array = CityHelpScript.thanks_lines(String(result.get("id", "")))
+		if bool(result.get("resident_done", false)):
+			lines.append_array(CityHelpScript.warm_lines(name))
+		if lines.is_empty():
+			lines.append("Спасибо за помощь!")
+		_open_dialog(lines)
+		return
+	var errand: Dictionary = CityHelpScript.next_errand(name)
+	if errand.is_empty():
+		_open_dialog(CityHelpScript.warm_lines(name))
+		return
+	var lines: Array = CityHelpScript.ask_lines(name)
+	var missing := CityHelpScript.missing_text(name, tree, origin)
+	if missing.is_empty():
+		lines.append("Принеси, что просил, — тогда и рассчитаемся.")
+	else:
+		lines.append("Нужно: %s. Не хватает: %s." % [
+			StoryQuestsScript.items_text(errand["items"]), missing])
+	_open_dialog(lines)
+
+
+func _tree() -> SceneTree:
+	return get_tree() if is_inside_tree() else null
+
+
+func _origin() -> Vector3:
+	return global_position if is_inside_tree() else Vector3.ZERO
+
+
+## Пауза ходячего горожанина во время диалога: set_talking реализует
+## city_walker.gd — ищем его на самом NPC, родителе-ходоке или дочернем узле.
+func _set_talking(talking: bool) -> void:
+	var target: Node = null
+	if has_method("set_talking"):
+		target = self
+	elif get_parent() != null and get_parent().has_method("set_talking"):
+		target = get_parent()
+	else:
+		for child in get_children():
+			if child.has_method("set_talking"):
+				target = child
+				break
+	if target != null:
+		target.call("set_talking", talking)
 
 
 func _build_collider() -> void:
@@ -240,6 +302,7 @@ func _open_dialog(lines: Array, dialog: DialogUi = null) -> void:
 		dialog.finished.connect(_on_dialog_finished)
 		dialog.cancelled.connect(_on_dialog_finished)
 		_dialog = dialog
+	_set_talking(true)
 	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
 	if layer != null:
 		layer.add_child(dialog)
@@ -482,3 +545,4 @@ func _on_dialog_finished(_result: Variant = {}) -> void:
 		if is_instance_valid(_dialog):
 			_dialog.queue_free()
 		_dialog = null
+		_set_talking(false)

@@ -80,11 +80,110 @@ const EMISSIVE := {
 }
 
 static var _prims: Dictionary = {}
+static var _textures: Dictionary = {}
 
 
 ## Новая пустая заготовка батча: {tools: {mat: SurfaceTool}, mats: {mat: Material}, extra: []}.
 static func new_geo() -> Dictionary:
 	return {"tools": {}, "mats": {}, "extra": []}
+
+
+## Процедурный узор материала (64×64, L8): «пластик» убираем мятой штукатуркой,
+## кирпичной кладкой, рядами черепицы, древесными волокнами и листвой.
+## Текстура умножается на albedo_color и повторяется в мировых метрах (triplanar).
+static func _pattern_texture(kind: String) -> ImageTexture:
+	if _textures.has(kind):
+		return _textures[kind]
+	var size := 64
+	var img := Image.create(size, size, false, Image.FORMAT_L8)
+	for y in size:
+		for x in size:
+			var fx := float(x)
+			var fy := float(y)
+			var v := 1.0
+			match kind:
+				"plaster":
+					# Тонкая шероховатая штукатурка: только мелкое зерно, без волн.
+					v = 0.955 + 0.022 * (_hash2(x, y, 17) - 0.5) \
+						+ 0.012 * sin(TAU * fx / size * 6.0 + cos(TAU * fy / size * 5.0)) \
+						+ 0.010 * sin(TAU * (fx - fy) / size * 3.0)
+					if _hash2(x, y, 53) > 0.985:
+						v -= 0.06
+				"brick":
+					var row := int(fy / 8.0)
+					var off := 8 if row % 2 == 1 else 0
+					var bx := int((x + off) / 16.0) % 4
+					if y % 8 == 0 or (x + off) % 16 == 0:
+						v = 0.97
+					else:
+						v = 0.80 + _hash2(bx, row, 5) * 0.13 + (_hash2(x, y, 3) - 0.5) * 0.06
+				"roof":
+					var row := int(fy / 8.0)
+					var off2 := 4 if row % 2 == 1 else 0
+					var tx := int((x + off2) / 8.0) % 8
+					if y % 8 == 0:
+						v = 0.72
+					elif (x + off2) % 8 == 0:
+						v = 0.80
+					else:
+						v = 0.86 + _hash2(tx, row, 11) * 0.14 + (fy - float(int(fy / 8.0) * 8)) * 0.004
+				"wood":
+					var grain := 0.5 + 0.5 * sin(TAU * (fy / size * 4.0 + 0.35 * sin(TAU * fx / size * 2.0)))
+					v = 0.82 + 0.12 * grain + (_hash2(x, y, 23) - 0.5) * 0.05
+				"stone":
+					var row2 := int(fy / 8.0)
+					var off3 := 8 if row2 % 2 == 1 else 0
+					var sx2 := int((x + off3) / 16.0) % 4
+					if y % 8 == 0 or (x + off3) % 16 == 0:
+						v = 0.93
+					else:
+						v = 0.84 + _hash2(sx2, row2, 31) * 0.12 + (_hash2(x, y, 7) - 0.5) * 0.05
+				"leaves":
+					var n := sin(TAU * fx / size * 4.0 + sin(TAU * fy / size * 3.0) * 2.4) \
+						* sin(TAU * fy / size * 5.0 + 1.1)
+					v = 0.72 + 0.28 * (0.5 + 0.5 * n) + (_hash2(x, y, 41) - 0.5) * 0.18
+			v = clampf(v, 0.0, 1.0)
+			img.set_pixel(x, y, Color(v, v, v))
+	var tex := ImageTexture.create_from_image(img)
+	_textures[kind] = tex
+	return tex
+
+
+static func _hash2(x: int, y: int, salt: int) -> float:
+	var h: int = (x * 374761393 + y * 668265263 + salt * 1442695041) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	return float(h & 0xffff) / 65535.0
+
+
+## Наложить процедурный узор на материал (triplanar в координатах вершин батча,
+## то есть в мировых метрах): scale — число повторов узора на метр.
+static func apply_pattern(material: StandardMaterial3D, kind: String, scale: float = 1.0) -> void:
+	if kind.is_empty() or material == null:
+		return
+	material.albedo_texture = _pattern_texture(kind)
+	material.uv1_triplanar = true
+	material.uv1_scale = Vector3(scale, scale, scale)
+	material.uv1_triplanar_sharpness = 4.0
+
+
+## Какой узор положен ключу палитры (пусто — без узора: стекло, металл, ткань).
+static func pattern_of(key: String) -> Array:
+	if key.begins_with("plaster_") or key == "cream":
+		return ["plaster", 2.0]
+	if key == "white_trim":
+		return ["plaster", 2.6]
+	if key.begins_with("brick_"):
+		return ["brick", 1.0]
+	if key.begins_with("roof_"):
+		return ["roof", 1.15]
+	if key in ["wood", "wood_light", "wood_dark"] or key.begins_with("timber") \
+			or key.begins_with("door_") or key.begins_with("shutter_"):
+		return ["wood", 1.8]
+	if key in ["stone", "stone_dark", "stone_warm"]:
+		return ["stone", 0.9]
+	if key == "foliage":
+		return ["leaves", 2.2]
+	return []
 
 
 static func ensure_materials(geo: Dictionary) -> void:
@@ -102,6 +201,19 @@ static func ensure_materials(geo: Dictionary) -> void:
 			material.emission_enabled = true
 			material.emission = EMISSIVE[key]
 			material.emission_energy_multiplier = 0.9
+		# Убираем «пластиковый» блик: матовые стены почти без зеркального отклика,
+		# стекло — полузеркальное, металл/латунь — металлические.
+		if key in ["glass", "glass_warm"]:
+			material.metallic = 0.35
+			material.metallic_specular = 0.45
+		elif key in ["metal", "iron", "brass"]:
+			material.metallic = 0.55
+			material.metallic_specular = 0.45
+		else:
+			material.metallic_specular = 0.12
+		var pattern := pattern_of(key)
+		if not pattern.is_empty():
+			apply_pattern(material, String(pattern[0]), float(pattern[1]))
 		mats[key] = material
 
 

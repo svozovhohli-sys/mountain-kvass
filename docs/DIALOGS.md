@@ -121,7 +121,7 @@
 
 - `creditor` — «Остаться в долине» (4 строки: «Миллион закрыт. Ты выдыхаешь — и впервые за год смотришь не на цифры, а на долину.» … «Домик, печь, ручей. Квас теперь варят не ради долга, а потому что это твоя жизнь.»).
 - `celebrity` — «Уехать в город» (3 строки: «Ты возвращаешься в город — не беглецом с распиской, а мастером, чьего кваса ждут.» …).
-- `school` — «Открыть школу квасоваров» (4 строки: «Бывший сарай: три верстака, пять учеников…» … «На чистой странице тетради ты пишешь: „Вари с людьми“.»); доступна при `school_unlocked` (квесты Степана, Нины, Игната + 5 основных станков `MAIN_MACHINES`).
+- `school` — «Открыть школу квасоваров» (4 строки: «Бывший сарай: три верстака, пять учеников…» … «На чистой странице тетради ты пишешь: „Вари с людьми“.»); доступна при `school_unlocked` (квесты Степана, Нины, Игната + 5 основных станков `MAIN_MACHINES` + все 8 поручений горожан, `core/city_help.gd`).
 
 **Экран выбора** (`EndingUi._show_choice()`): заголовок «Долг закрыт»; «Вечером у крыльца останавливается машина. Друг из прошлой жизни — тот, кого ты не видел с самого отъезда.»; «— Слышал, ты расплатился. Одолжи немного? Не под проценты, не с распиской. Просто прошу.»; «Оба ответа — не „правильный“ и „неправильный“. Выбор только за тобой.» (или «Все три ответа…», если школа открыта). Кнопки: «Дать в долг — круг замкнётся» (`creditor`), «Отказать — уехать в город» (`celebrity`), «Открыть школу квасоваров — вари с людьми» (`school`). Подсказка: «После эпилога можно остаться в долине: хозяйство и все станки сохранятся.»
 
@@ -232,3 +232,9 @@
 ---
 
 *Сверено с исходниками: `entities/npc/stepan_npc.gd`, `entities/npc/ambient_npc.gd`, `world/valley/valley_builder.gd` (реплики жителей), `core/story.gd`, `core/story_quests.gd`, `core/journal.gd`, `world/landmarks/mailbox_interactable.gd`, `world/landmarks/notebook_page.gd`, `world/landmarks/merchant_npc.gd`, `world/landmarks/fair_interactable.gd`, `world/landmarks/creditor_visitor.gd`, `world/landmarks/roadside_shop_prop.gd`, `world/landmarks/cold_prep_prop.gd`, `ui/intro_overlay.gd`, `ui/ending_ui.gd`, `ui/cutscene_player.gd`, `world/city/city_intro.gd`, `world/city/city_zone.gd` (горожане), `world/sawmill/sawmill_intro.gd`, `world/story_cutscenes.gd`, `world/sawmill/sawmill_*.gd`, `world/valley/conveyor.gd`, `ui/pause_menu.gd`, `ui/shop_ui.gd`.*
+
+## Помощь горожанам (город, core/city_help.gd)
+
+- 6 жителей с поручениями: CitizenFyodor (Фёдор), CitizenMarya (Марья), CitizenProkhor (Прохор), CitizenEgor (Егор), Walker02 (Студент), Walker05 (Мастеровой).
+- Реплики: RESIDENTS[имя].errands[i].ask (просьба), 	hanks (благодарность после сдачи), warm (тёплые реплики, когда все поручения жителя сданы). Пока предметов не хватает — диалог с «Не хватает: …»; при готовых предметах подсказка [E] Отдать: ….
+- Уведомлений EventBus.notification, шкал, журнала и HUD у механики нет.

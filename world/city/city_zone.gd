@@ -1,8 +1,9 @@
 extends Node3D
-## Город за восточным порталом дороги (x +70): плоская земля, дорога за
-## пределами сетки ландшафта долины (она кончается на x = ±120), два
-## кирпично-каменных павильона у обочины («Лавка города» и «Магазин товаров»),
-## жилые дома с жителями, фонари и ярмарка на перевале (Акт IV).
+## Город за восточным порталом дороги (x +70) — компактный центр Пскова:
+## Октябрьский проспект (дорога z 56..62), пешеходная улица Ленина (z 62.6..71.3),
+## Детский парк с Поганкиными палатами, церковью Василия на Горке и Двором
+## Постникова, Октябрьская площадь с ярмаркой и памятником княгине Ольге,
+## ПсковГУ, Дом Советов, 17 домов-прототипов, жители, ходячие горожане и декор.
 ## Геометрия процедурная, собрана в батчи по материалам (1 материал = 1 draw call).
 
 const ShopInteractableScript := preload("res://world/landmarks/shop_interactable.gd")
@@ -10,8 +11,11 @@ const FairInteractableScript := preload("res://world/landmarks/fair_interactable
 const Phase2PropsScript := preload("res://assets/models/custom/phase2_props.gd")
 const AmbientNpcScript := preload("res://entities/npc/ambient_npc.gd")
 const HouseKitScript := preload("res://world/city/house_kit.gd")
-## 20 домов города четырьмя пакетами по 5 (см. docs/CITY_MAP.md):
-## house_batch_1 — дома 01–05, batch_2 — 06–10, batch_3 — 11–15, batch_4 — 16–20.
+const PskovLandmarksScript := preload("res://world/city/pskov_landmarks.gd")
+const CityDecorScript := preload("res://world/city/city_decor.gd")
+const CityWalkerScript := preload("res://world/city/city_walker.gd")
+## 17 домов-прототипов Пскова четырьмя пакетами (см. docs/CITY_MAP.md):
+## house_batch_1 — дома 01–04, batch_2 — 05–08, batch_3 — 09–12, batch_4 — 13–17.
 const HOUSE_BATCHES: Array = [
 	preload("res://world/city/houses/house_batch_1.gd"),
 	preload("res://world/city/houses/house_batch_2.gd"),
@@ -19,39 +23,99 @@ const HOUSE_BATCHES: Array = [
 	preload("res://world/city/houses/house_batch_4.gd"),
 ]
 
-## Точка ярмарки на перевале: южная сторона дороги, между домами.
-const FAIR_POINT := Vector3(315.0, 0.0, 47.0)
-## Парковки у магазинов: прямоугольники на южной стороне дороги напротив лавки
-## города (x=150) и магазина товаров (x=480). Центр по X = прилавок, z-центр 50:
-## боксы стоят у южного края (z 45..50), проезд к дороге — z 50..55.5.
-const PARKING_LOTS: Array[Vector3] = [Vector3(150.0, 0.0, 50.0), Vector3(480.0, 0.0, 50.0)]
-const PARKING_HALF_W := 13.0
-const PARKING_DEPTH := 11.0
-## Горожане: [имя узла, подпись, позиция, поворот, реплики].
+## Ярмарка на Октябрьской площади (южная сторона проспекта, у Детского парка).
+const FAIR_POINT := Vector3(195.5, 0.0, 45.6)
+## Парковки у магазинов: (153, 50.5) и (292, 50.5), 19×10 м, по 6 боксов.
+const PARKING_LOTS: Array[Vector3] = [Vector3(153.0, 0.0, 50.5), Vector3(292.0, 0.0, 50.5)]
+const PARKING_HALF_W := 9.5
+const PARKING_DEPTH := 10.0
+const PARKING_BAYS := 6
+## Горожане со стоячими репликами: [имя узла, подпись, позиция, поворот, реплики].
+## Имена CitizenFyodor / CitizenMarya / CitizenProkhor / CitizenEgor — ключи
+## поручений помощи горожанам (core/city_help.gd).
 const RESIDENTS: Array = [
-	["CitizenFyodor", "Горожанин Фёдор", Vector3(146.0, 0.0, 63.6), 180.0,
+	["CitizenFyodor", "Горожанин Фёдор", Vector3(140.5, 0.0, 63.9), 180.0,
 		["Слышал, ты квас с гор привёз? Лавка города берёт охотно — народ у нас придирчивый.", "Главное — не вези порошок. У нас тут всё настоящее любят."]],
-	["CitizenMarya", "Купчиха Марья", Vector3(474.0, 0.0, 63.6), 180.0,
+	["CitizenMarya", "Купчиха Марья", Vector3(287.2, 0.0, 63.8), 180.0,
 		["В магазине товаров и рецепты кваса продают. Купишь рецепт — сваришь сорт, не дожидаясь ярмарки.", "Доски с лесопилки у нас в цене: город строится."]],
-	["CitizenProkhor", "Почтальон Прохор", Vector3(262.0, 0.0, 53.6), 0.0,
+	["CitizenProkhor", "Почтальон Прохор", Vector3(267.0, 0.0, 70.0), 180.0,
 		["Письма из города доходят быстро. А вот в горы — как повезёт.", "Кредитор твой, говорят, сам в город захаживает. Хмурый, а квас хвалит."]],
-	["CitizenEgor", "Староста Егор", Vector3(308.0, 0.0, 54.5), 0.0,
-		["Ярмарка на перевале — три раза в год: весной, летом и осенью. Судьи строгие, но справедливые.", "Сдашь партию к столу — глядишь, и золотой знак получишь."]],
+	["CitizenEgor", "Староста Егор", Vector3(200.9, 0.0, 45.9), -90.0,
+		["Ярмарка на Октябрьской площади — три раза в год: весной, летом и осенью. Судьи строгие, но справедливые.", "Сдашь партию к столу — глядишь, и золотой знак получишь."]],
+]
+## Ходячие горожане: [имя узла, подпись, скорость, [точки маршрута], реплики].
+## Walker02 (Студент, ул. Ленина) и Walker05 (Мастеровой, перед домами) дают
+## поручения помощи (core/city_help.gd); остальные — просто гуляют и беседуют.
+const WALKERS: Array = [
+	["Walker01", "Горожанка с корзиной", 0.95,
+		[Vector3(165.0, 0.0, 54.3), Vector3(280.0, 0.0, 54.3)],
+		["Октябрьский проспект — главный в городе: от моста до самого центра.", "Летом липы на улице Ленина цветут — весь квартал пахнет."]],
+	["Walker02", "Студент", 1.10,
+		[Vector3(136.0, 0.0, 64.3), Vector3(286.0, 0.0, 64.3)],
+		["ПсковГУ на Ленина, 2 — белый, с колоннами. Мимо не пройдёшь.", "Дом Чернова с эркерами — самый нарядный на улице."]],
+	["Walker03", "Горожанка", 1.0,
+		[Vector3(211.0, 0.0, 51.5), Vector3(279.5, 0.0, 51.5)],
+		["Детский парк раньше был губернаторским садом, а теперь тут гуляют все.", "Двор Постникова с оранжевыми крышами — как с картинки."]],
+	["Walker04", "Почтенный горожанин", 0.9,
+		[Vector3(237.4, 0.0, 40.4), Vector3(237.4, 0.0, 54.2)],
+		["В Поганкиных палатах — картинная галерея, сокровищница русской иконы.", "У памятника княгине Ольге всегда кто-нибудь да фотографируется."]],
+	["Walker05", "Мастеровой", 1.05,
+		[Vector3(153.5, 0.0, 69.3), Vector3(230.5, 0.0, 69.3)],
+		["Дом Батова на Ленина, 8 — купеческий особняк, а рядом — дом Гельдта, красного кирпича.", "На Некрасова раньше была Губернаторская улица."]],
+	["Walker06", "Приказчик", 1.0,
+		[Vector3(124.5, 0.0, 36.8), Vector3(198.5, 0.0, 36.8)],
+		["Дом купца Курбатова на Советской, 42 — с вальмовой крышей, крепкий.", "У церкви Василия на Горке и венчают, и просто заходят свечку поставить."]],
+]
+
+## Фонари Октябрьского проспекта (по обе стороны) и липы: [x, z, масштаб].
+const LAMP_X: Array = [128.0, 168.0, 207.0, 246.0, 280.0, 324.0]
+const TREES: Array = [
+	# Липы пешеходной улицы Ленина (z=63.3).
+	[137.0, 63.3, 0.95], [158.0, 63.3, 1.0], [187.0, 63.3, 0.95], [218.0, 63.3, 1.0],
+	[234.5, 63.3, 0.9], [266.0, 63.3, 0.95], [276.0, 63.3, 0.95], [308.0, 63.3, 1.0],
+	[321.0, 63.3, 0.95],
+	# Газон Поганкиных палат.
+	[140.2, 41.6, 0.95], [140.2, 54.0, 0.9],
+	# Холм церкви Василия на Горке.
+	[169.3, 41.4, 0.9], [184.4, 41.4, 0.85], [184.4, 51.0, 0.85],
+	# Октябрьская площадь.
+	[187.2, 42.4, 0.85], [207.6, 41.2, 0.85], [207.8, 54.0, 0.8],
+	# Детский парк.
+	[214.0, 49.2, 0.9], [224.0, 41.0, 1.0], [232.5, 41.0, 0.9],
+	[259.5, 48.8, 0.85], [261.0, 41.8, 0.95], [271.0, 45.6, 0.9], [277.5, 41.6, 0.95],
+	[263.5, 54.2, 0.8], [279.0, 53.4, 0.8],
+	# Газон перед ПсковГУ.
+	[204.0, 36.9, 0.95], [230.0, 36.9, 0.95],
+	# Южные дворы.
+	[133.2, 24.0, 0.9], [148.2, 23.8, 0.85], [162.3, 24.1, 0.9], [177.5, 23.6, 0.85],
+	[196.0, 24.0, 0.9], [243.0, 24.0, 0.85], [255.3, 24.1, 0.9], [268.5, 24.0, 0.85],
+	[278.5, 29.0, 0.95], [279.5, 37.0, 0.85],
+	# Юго-восточный угол.
+	[284.5, 30.0, 0.95], [296.0, 27.5, 0.9], [306.0, 34.0, 1.0], [320.0, 32.0, 0.9],
+	[330.5, 29.5, 0.95], [288.0, 38.0, 0.85], [300.0, 39.2, 0.9], [331.5, 37.5, 0.9],
+	[331.0, 43.0, 0.85],
+	# Северные дворы за домами 1–8.
+	[128.5, 85.0, 0.95], [142.0, 82.5, 0.85], [146.0, 90.0, 0.95], [160.0, 86.5, 0.9],
+	[172.0, 90.5, 0.9], [184.0, 84.0, 0.85], [196.0, 89.0, 0.9], [208.0, 85.0, 0.85],
+	[222.0, 90.0, 0.95], [236.0, 84.5, 0.85], [250.0, 88.5, 0.9], [259.0, 84.0, 0.85],
+	# Сквер у Дома Советов.
+	[270.0, 75.6, 1.0], [281.0, 75.6, 1.0], [305.0, 75.6, 1.0], [317.0, 75.6, 0.95],
+	[329.5, 75.8, 1.0], [270.5, 84.5, 0.95], [284.0, 88.0, 1.0], [299.0, 84.5, 0.95],
+	[313.0, 88.5, 1.0], [329.0, 84.0, 0.95], [305.0, 81.0, 0.9], [322.0, 81.0, 0.9],
 ]
 
 const START_X := 120.0
-const END_X := 520.0
+const END_X := 334.0
 ## Дорога долины уже лежит на x −85..85, поэтому городская продолжает её с 85.
 const ROAD_START_X := 85.0
 const ROAD_Z := 59.0
 const ROAD_WIDTH := 6.0
-const GROUND_MIN_Z := 19.0
-const GROUND_MAX_Z := 99.0
+const GROUND_MIN_Z := 22.0
+const GROUND_MAX_Z := 94.0
 
-## Точки будущих лавки и магазина (1D/1E). Между ними 330 м: пикап на
-## 11 м/с проходит это за 30 с (плюс ~2 с на разгон и торможение).
-const CITY_SALES_POINT := Vector3(150.0, 0.0, ROAD_Z)
-const CITY_SUPPLY_POINT := Vector3(480.0, 0.0, ROAD_Z)
+## Точки лавки города (x=146) и магазина товаров (x=292) на Октябрьском проспекте.
+const CITY_SALES_POINT := Vector3(146.0, 0.0, ROAD_Z)
+const CITY_SUPPLY_POINT := Vector3(292.0, 0.0, ROAD_Z)
 ## Павильон стоит у обочины: центр за краем полосы (z 56..62) на её ширину.
 const STALL_SIZE := Vector3(4.0, 3.0, 3.0)
 const PAVILION_Z := ROAD_Z + ROAD_WIDTH + STALL_SIZE.z * 0.5
@@ -70,13 +134,15 @@ func _ready() -> void:
 	_build_parking()
 	_build_shops()
 	_build_houses()
+	_build_decor()
 	_build_street_props()
 	_build_fair()
 	_build_residents()
+	_build_walkers()
 
 
 ## Две точки города: лавка города (продажа кваса) и магазин товаров
-## (расходники). Между ними ~30 с на пикапе (см. CITY_SALES_POINT).
+## (расходники/рецепты). Между ними 146 м по Октябрьскому проспекту.
 func _build_shops() -> void:
 	_add_shop(
 		make_shop("CitySalesShop", "shop_city_sales", "city_sales",
@@ -203,6 +269,7 @@ func _shop_material(key: String, color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.9
+	material.metallic_specular = 0.14
 	match key:
 		"metal":
 			material.metallic = 0.55
@@ -221,6 +288,16 @@ func _shop_material(key: String, color: Color) -> StandardMaterial3D:
 			material.emission_enabled = true
 			material.emission = Color(1.0, 0.70, 0.34)
 			material.emission_energy_multiplier = 1.6
+		"brick", "brick_alt":
+			HouseKitScript.apply_pattern(material, "brick", 1.0)
+		"stone", "stone_dark":
+			HouseKitScript.apply_pattern(material, "stone", 0.9)
+		"cream":
+			HouseKitScript.apply_pattern(material, "plaster", 0.9)
+		"wood", "wood_light":
+			HouseKitScript.apply_pattern(material, "wood", 1.8)
+		"roof", "roof_alt", "roof_dark":
+			HouseKitScript.apply_pattern(material, "roof", 1.15)
 	return material
 
 
@@ -831,14 +908,18 @@ func _shop_facade_supply(geo: Dictionary) -> void:
 # Дома, фонари, деревья, ярмарка и жители города
 # ---------------------------------------------------------------------------
 
-func _house_mat(color: Color, roughness: float = 0.9, emission: Color = Color(0, 0, 0)) -> StandardMaterial3D:
+func _house_mat(color: Color, roughness: float = 0.9, emission: Color = Color(0, 0, 0),
+		pattern: String = "", pattern_scale: float = 1.0) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = roughness
+	material.metallic_specular = 0.14
 	if emission != Color(0, 0, 0):
 		material.emission_enabled = true
 		material.emission = emission
 		material.emission_energy_multiplier = 0.8
+	if not pattern.is_empty():
+		HouseKitScript.apply_pattern(material, pattern, pattern_scale)
 	return material
 
 
@@ -851,18 +932,26 @@ func _gcyl(geo: Dictionary, mat: String, pos: Vector3, radius: float, height: fl
 	_geo_put(geo, mat, Transform3D.IDENTITY, pos, Vector3(radius, height, radius), rot, prim)
 
 
-## 20 жилых домов (4 пакета по 5, см. world/city/houses/): общий батч по
-## материалам `CityHouses` + коробка-коллайдер `HouseBody_HouseNN` на дом.
+## Городская застройка: 17 домов-прототипов Пскова (4 пакета, общий батч
+## `CityHouses`) + псковские ориентиры (`CityPskov`: Поганкины палаты, Двор
+## Постникова, церковь Василия на Горке, ПсковГУ, Дом Советов, памятник Ольге).
+## На каждый объём — StaticBody3D-коллайдер (`HouseBody_HouseNN` / `PskovBody_*`),
+## дым из труб домов с записью "stack" в коллайдере, вывески ориентиров.
 func _build_houses() -> void:
 	var geo: Dictionary = HouseKitScript.new_geo()
 	var colliders: Array = []
+	var stacks: Array = []
 	for batch in HOUSE_BATCHES:
 		colliders.append_array(batch.build(geo))
 	HouseKitScript.finish(geo, self, "CityHouses")
+	var lm_geo: Dictionary = HouseKitScript.new_geo()
+	colliders.append_array(PskovLandmarksScript.build(lm_geo))
+	HouseKitScript.finish(lm_geo, self, "CityPskov")
 	for raw in colliders:
 		var entry: Dictionary = raw
+		var id := String(entry.get("name", "House"))
 		var body := StaticBody3D.new()
-		body.name = "HouseBody_%s" % String(entry.get("name", "House"))
+		body.name = ("HouseBody_%s" % id) if id.begins_with("House") else ("PskovBody_%s" % id)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var shape := BoxShape3D.new()
@@ -872,54 +961,109 @@ func _build_houses() -> void:
 		collider.position = entry.get("pos", Vector3.ZERO)
 		body.add_child(collider)
 		add_child(body)
+		if entry.has("stack"):
+			stacks.append(entry["stack"])
+	_build_signs()
+	if not stacks.is_empty():
+		var smoke_holder := Node3D.new()
+		smoke_holder.name = "CitySmoke"
+		add_child(smoke_holder)
+		for stack in stacks:
+			var smoke := AmbientFx.smoke(12)
+			smoke.position = stack
+			smoke_holder.add_child(smoke)
 
 
-## Фонари вдоль дороги и деревья за домами: один батч по материалам (`CityGreenery`).
+## Фонари Октябрьского проспекта и липы улицы Ленина, парка и скверов:
+## один батч по материалам (`CityGreenery`).
 func _build_street_props() -> void:
 	var geo := {"tools": {}, "mats": {}, "extra": []}
 	var mats := {
 		"lamp": _house_mat(Color(1.0, 0.86, 0.52), 0.3, Color(1.0, 0.70, 0.34)),
 		"metal": _house_mat(Color(0.16, 0.17, 0.19), 0.5),
-		"foliage": _house_mat(Color(0.24, 0.38, 0.19)),
-		"trunk": _house_mat(Color(0.36, 0.26, 0.17)),
+		"foliage": _house_mat(Color(0.24, 0.38, 0.19), 0.95, Color(0, 0, 0), "leaves", 1.6),
+		"foliage_light": _house_mat(Color(0.34, 0.50, 0.25), 0.95, Color(0, 0, 0), "leaves", 1.8),
+		"trunk": _house_mat(Color(0.36, 0.26, 0.17), 0.95, Color(0, 0, 0), "wood", 2.0),
 	}
 	for key in mats:
 		geo["mats"][key] = mats[key]
 
-	# Фонари вдоль дороги с обеих сторон.
-	var lamp_x := 132.0
-	while lamp_x <= 505.0:
-		for side: float in [-1.0, 1.0]:
-			var lz := ROAD_Z + side * 4.0
-			_gcyl(geo, "metal", Vector3(lamp_x, 1.65, lz), 0.065, 3.3)
-			_gbox(geo, "metal", Vector3(lamp_x, 3.30, lz), Vector3(0.42, 0.06, 0.06))
-			_gcyl(geo, "lamp", Vector3(lamp_x, 3.12, lz), 0.15, 0.28, Vector3.ZERO, "lantern")
-			_gcyl(geo, "metal", Vector3(lamp_x, 3.32, lz), 0.21, 0.12, Vector3.ZERO, "cone")
-		lamp_x += 46.0
+	# Фонари вдоль проспекта с обеих сторон (юг — кроме полос парковок).
+	for raw in LAMP_X:
+		var lx := float(raw)
+		for lz: float in [62.8, 54.6]:
+			if lz < 59.0 and _in_parking(lx):
+				continue
+			_gcyl(geo, "metal", Vector3(lx, 1.75, lz), 0.065, 3.5)
+			_gbox(geo, "metal", Vector3(lx, 3.50, lz), Vector3(0.46, 0.06, 0.06))
+			_gcyl(geo, "lamp", Vector3(lx, 3.30, lz), 0.16, 0.30, Vector3.ZERO, "lantern")
+			_gcyl(geo, "metal", Vector3(lx, 3.52, lz), 0.22, 0.13, Vector3.ZERO, "cone")
 
-	# Деревья за домами и у обочин (юг и север).
-	var trees: Array = [
-		[168.0, 27.0, 1.0], [214.0, 25.0, 1.15], [268.0, 26.0, 0.95],
-		[330.0, 25.0, 1.1], [398.0, 27.0, 1.0], [444.0, 26.0, 1.2],
-		[498.0, 28.0, 0.95], [176.0, 88.0, 1.1], [228.0, 90.0, 1.0],
-		[282.0, 88.0, 1.2], [326.0, 90.0, 0.95], [382.0, 88.0, 1.1],
-		[432.0, 90.0, 1.0], [470.0, 88.0, 1.15], [126.0, 90.0, 1.0],
-		[126.0, 26.0, 0.95], [510.0, 84.0, 1.05], [508.0, 30.0, 1.0],
-	]
-	for raw in trees:
+	# Липы: пешеходная улица Ленина, парк, скверы и дворы.
+	for raw in TREES:
 		var tx := float(raw[0])
 		var tz := float(raw[1])
 		var ts := float(raw[2])
-		_gcyl(geo, "trunk", Vector3(tx, 1.25 * ts, tz), 0.17 * ts, 2.5 * ts)
-		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx, 3.3 * ts, tz),
-			Vector3(1.55 * ts, 1.95 * ts, 1.55 * ts), Vector3.ZERO, "ball")
-		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx + 0.55 * ts, 2.7 * ts, tz + 0.2 * ts),
-			Vector3(1.05 * ts, 1.25 * ts, 1.05 * ts), Vector3.ZERO, "ball")
+		_gcyl(geo, "trunk", Vector3(tx, 1.25 * ts, tz), 0.16 * ts, 2.5 * ts)
+		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx, 3.25 * ts, tz),
+			Vector3(1.45 * ts, 1.85 * ts, 1.45 * ts), Vector3.ZERO, "ball")
+		_geo_put(geo, "foliage_light", Transform3D.IDENTITY,
+			Vector3(tx + 0.5 * ts, 2.65 * ts, tz + 0.2 * ts),
+			Vector3(0.98 * ts, 1.15 * ts, 0.98 * ts), Vector3.ZERO, "ball")
+		_geo_put(geo, "foliage", Transform3D.IDENTITY,
+			Vector3(tx - 0.45 * ts, 2.75 * ts, tz - 0.25 * ts),
+			Vector3(0.88 * ts, 1.05 * ts, 0.88 * ts), Vector3.ZERO, "ball")
 
 	_finish_geo(geo, self, "CityGreenery")
 
 
-## Парковки у магазинов: асфальт, бордюр, разметка на 8 боксов, колёсные
+func _in_parking(x: float) -> bool:
+	for center in PARKING_LOTS:
+		if absf(x - center.x) < PARKING_HALF_W + 0.5:
+			return true
+	return false
+
+
+## Декорации центра: мощение, газоны, разметка, ограды, болларды, лавки,
+## клумбы, гирлянды и баннер (бавч `CityDecor`).
+func _build_decor() -> void:
+	if get_node_or_null("CityDecor") != null:
+		return
+	var geo := {"tools": {}, "mats": {}, "extra": []}
+	CityDecorScript.build(geo)
+	_finish_geo(geo, self, "CityDecor")
+
+
+## Таблички-вывески ориентиров и баннер над проспектом (Label3D).
+func _build_signs() -> void:
+	if get_node_or_null("PskovSigns") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "PskovSigns"
+	add_child(holder)
+	_sign(holder, "PogankinySign", "ПОГАНКИНЫ ПАЛАТЫ", Vector3(128.8, 6.55, 52.24), 0.0, 0.0030)
+	_sign(holder, "PostnikovSign", "ДВОР ПОСТНИКОВА", Vector3(247.0, 6.05, 47.08), 0.0, 0.0027)
+	_sign(holder, "PskovGUSign", "ПСКОВГУ", Vector3(217.0, 15.55, 35.14), 0.0, 0.0085)
+	_sign(holder, "SovetovSign", "ДОМ СОВЕТОВ", Vector3(247.0, 11.35, 70.31), 180.0, 0.0038)
+	_sign(holder, "BannerSign", "ОКТЯБРЬСКИЙ ПРОСПЕКТ", Vector3(195.93, 3.68, 59.0), -90.0, 0.0026)
+
+
+func _sign(holder: Node3D, node_name: String, text: String, pos: Vector3, rot_y: float,
+		pixel: float) -> void:
+	var label := Label3D.new()
+	label.name = node_name
+	label.text = text
+	label.font_size = 64
+	label.pixel_size = pixel
+	label.modulate = Color(1.0, 0.94, 0.80)
+	label.outline_size = 10
+	label.outline_modulate = Color(0.12, 0.09, 0.06)
+	label.position = pos
+	label.rotation_degrees = Vector3(0.0, rot_y, 0.0)
+	holder.add_child(label)
+
+
+## Парковки у магазинов: асфальт, бордюр, разметка на 6 боксов, колёсные
 ## упоры, вывеска «ПАРКОВКА» и синий знак «P». Батч по материалам (CityParking).
 func _build_parking() -> void:
 	if get_node_or_null("CityParking") != null:
@@ -928,10 +1072,10 @@ func _build_parking() -> void:
 	var mats := {
 		"asphalt": _house_mat(Color(0.25, 0.26, 0.27), 0.96),
 		"line": _house_mat(Color(0.90, 0.88, 0.78), 0.9),
-		"kerb": _house_mat(Color(0.62, 0.60, 0.56)),
-		"post": _house_mat(Color(0.24, 0.18, 0.12)),
+		"kerb": _house_mat(Color(0.62, 0.60, 0.56), 0.9, Color(0, 0, 0), "stone", 0.9),
+		"post": _house_mat(Color(0.24, 0.18, 0.12), 0.9, Color(0, 0, 0), "wood", 2.0),
 		"sign": _house_mat(Color(0.16, 0.34, 0.62), 0.7),
-		"stop": _house_mat(Color(0.45, 0.44, 0.42)),
+		"stop": _house_mat(Color(0.45, 0.44, 0.42), 0.9, Color(0, 0, 0), "stone", 1.2),
 	}
 	for key in mats:
 		geo["mats"][key] = mats[key]
@@ -951,8 +1095,8 @@ func _build_parking() -> void:
 		for sx: float in [-1.0, 1.0]:
 			_gbox(geo, "kerb", Vector3(cx + sx * (half_w - 0.05), 0.09, cz),
 				Vector3(0.22, 0.18, depth))
-		# разметка: 8 боксов 3.0 м у южного края (z 45.2..50.0), проезд к дороге.
-		var bays := 8
+		# разметка: 6 боксов у южного края (z 45.65..50.45), проезд к дороге.
+		var bays := PARKING_BAYS
 		var bay_w := (half_w * 2.0 - 2.0) / float(bays)
 		var row_z := cz - 2.45
 		for i in bays + 1:
@@ -999,7 +1143,7 @@ func _build_parking() -> void:
 	_finish_geo(geo, self, "CityParking")
 
 
-## Ярмарка на перевале (Акт IV): интерактивная точка у южной обочины.
+## Ярмарка на Октябрьской площади (Акт IV): интерактивная точка в Детском парке.
 func _build_fair() -> void:
 	if get_node_or_null("Fair") != null:
 		return
@@ -1037,6 +1181,44 @@ func _build_residents() -> void:
 		npc.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
 			hats[index % hats.size()]))
 		holder.add_child(npc)
+
+
+## Ходячие горожане: 6 маршрутов (тротуары, улица Ленина, дорожки парка,
+## променад у домов). Реплики — как у статичных жителей; Walker02 и Walker05
+## дополнительно дают поручения помощи (core/city_help.gd).
+func _build_walkers() -> void:
+	if get_node_or_null("Walkers") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "Walkers"
+	add_child(holder)
+	var coats := [
+		Color(0.36, 0.26, 0.36), Color(0.24, 0.32, 0.46), Color(0.52, 0.32, 0.24),
+		Color(0.30, 0.30, 0.26), Color(0.42, 0.30, 0.18), Color(0.26, 0.38, 0.28)]
+	var hats := [
+		Color(0.30, 0.16, 0.22), Color(0.16, 0.18, 0.26), Color(0.42, 0.26, 0.14),
+		Color(0.16, 0.16, 0.18), Color(0.22, 0.16, 0.10), Color(0.18, 0.24, 0.16)]
+	for index in WALKERS.size():
+		var raw: Array = WALKERS[index]
+		var walker: AmbientNpc = CityWalkerScript.new()
+		walker.name = String(raw[0])
+		walker.speaker = String(raw[1])
+		walker.prompt = "[E] Поговорить: %s" % String(raw[1])
+		var lines: Array[String] = []
+		for line in (raw[4] as Array):
+			lines.append(String(line))
+		walker.lines = lines
+		walker.collider_radius = 0.40
+		walker.collider_height = 1.82
+		var pts: Array[Vector3] = []
+		for p in (raw[3] as Array):
+			pts.append(p as Vector3)
+		walker.set("waypoints", pts)
+		walker.set("speed", float(raw[2]))
+		walker.set("pause_seconds", 2.0)
+		walker.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
+			hats[index % hats.size()]))
+		holder.add_child(walker)
 
 
 # ---------------------------------------------------------------------------

@@ -451,7 +451,7 @@ func _test_refuel() -> void:
 	_check(bool(_world.quest_flags.get("pickup_fueled", false)),
 		"[E] с канистрой ставит флаг pickup_fueled")
 	_check(not bool(_carry.call("is_carrying")), "канистра израсходована и убрана из рук")
-	_check_eq(float(_truck.call("drive_max_x")), 520.0, "после заправки граница X = 520")
+	_check_eq(float(_truck.call("drive_max_x")), 334.0, "после заправки граница X = 334")
 	_world.reset_new_game()
 
 

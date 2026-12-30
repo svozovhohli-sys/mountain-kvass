@@ -556,13 +556,15 @@ static func golden_mark() -> bool:
 	return _flag("fair_golden_mark")
 
 
-## Итоговая цена продажи: золотой знак (+20%) и наценка своей лавки.
-static func sale_price(base: int, own_shop: bool = false) -> int:
+## Итоговая цена продажи: золотой знак (+20%), наценка своей лавки и внешний
+## множитель (например, бонус «Лавки города» за поручения горожан, CityHelp).
+static func sale_price(base: int, own_shop: bool = false, extra_multiplier: float = 1.0) -> int:
 	var price := float(base)
 	if golden_mark():
 		price *= GOLDEN_MARK_MULTIPLIER
 	if own_shop:
 		price *= own_price_multiplier()
+	price *= extra_multiplier
 	return maxi(1, int(round(price)))
 
 

@@ -354,7 +354,7 @@ func _test_harvester() -> void:
 	_check(harvester.global_position.distance_to(plot1.global_position) < 12.0,
 		"Пахарь стоит у огорода")
 
-	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var shop_point := Vector3(292.0, 0.0, 59.0)
 	var supply_ui = load("res://ui/shop_ui.gd").new()
 	supply_ui.name = "HarvesterShopUi"
 	supply_ui.mode = "city_supply"
@@ -578,7 +578,7 @@ func _test_station_tiers() -> void:
 	_world.reset_new_game()
 	await process_frame
 	var props_before := _snapshot_props()
-	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var shop_point := Vector3(292.0, 0.0, 59.0)
 	var ui = load("res://ui/shop_ui.gd").new()
 	ui.name = "TierShopUi"
 	ui.mode = "city_supply"
@@ -730,7 +730,7 @@ func _test_conveyor() -> void:
 	_check_eq(int(conveyor.call("get_level")), 0, "до покупки конвейер не куплен (уровень 0)")
 	_check(not bool(conveyor.get("_visual").visible), "некупленный конвейер не виден")
 	_check_eq(String(conveyor.call("get_prompt", _player)), "", "некупленный конвейер не даёт подсказку")
-	var shop_point := Vector3(480.0, 0.0, 59.0)
+	var shop_point := Vector3(292.0, 0.0, 59.0)
 	var ui = load("res://ui/shop_ui.gd").new()
 	ui.name = "ConveyorShopUi"
 	ui.mode = "city_supply"
