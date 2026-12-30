@@ -81,3 +81,15 @@
 - **env_high.tres**: SDFGI-ячейка 0.8, объёмный туман 64 м + GI inject 0.2; удалены мёртвые свойства SSAO.
 - **GraphicsSettings**: ключи пресетов `debanding`, `anisotropic`, `mesh_lod`, `fsr_sharpness`; high — дебайнд, 8×, LOD 0.5, FSR 0.35; ultra — дебайнд, 16×, LOD 0.25; low/medium без изменений (4×, LOD 1.0). `_apply_renderer_limits` пишет их в Viewport и ProjectSettings.
 - **Проверка**: `test_presets` 128/0 (было 94; +34 проверки Forward+/Ultra, включая SubViewport); Forward+ на машине разработки не стартует (нет Vulkan/D3D12), визуал не снимался — только свойства 4.4.1 через ClassDB и тесты.
+
+
+### Фиксы: машина в городе, горожане, скамейки, заборы, гора, исток, дождь, кат-сцены, шаги, рынок (30.12.2026, ночь)
+
+- **Машина в городе** (`entities/vehicle/pickup_truck.gd::_ground_height`): для x >= 120 земля — плоская плита CityGround (y = 0); раньше `terrain_height` за сеткой долины давал холмы, и пикап у въезда вставал на невидимый склон (тангаж до 25°, +1–3.4 м). Проверено headless-пробой: x 40→245, y 0.02, pitch 0, без препятствий.
+- **Город**: `CityWalker` качает ноги `LegL`/`LegR` (`Phase2Props.build_citizen_walker`; размах до 0.5 рад, проверено); лавки `BENCHES` развёрнуты сиденьем к улице/дорожке (Ленина — на юг, парк z 50.1 — на юг, z 52.9 — на север, SE-двор — на юг); `_build_fence_colliders` — коллизии всех 17 оград/ворот; юго-западный дом больше не в горе: `make_mountain_ring_mesh` recess с `all_rows`, сектор 1.32 рад сдвинут на −8 м.
+- **Исток ручья** (`valley_builder.gd::_build_stream_source`): родник в каменной горке на западном склоне (x ≈ −69) и двухступенчатый каскад по камням и рельефу до русла (x = −46); плиты воды в батче `water`, камни/пена в `stone/stone_dark/trim`; коридор истока очищен от деревьев, травы и валунов.
+- **Дождь**: `valley.gd` — пасмурное небо/солнце/ambient (`_rain_overcast`); `valley_life.gd` — 24 тёмные тучи `StormClouds` + потемнение обычных облаков; `valley_audio.gd` — третий синтез-канал `RainPlayer` (шелест + гул); `light_rain.gd` — под крышами капли не рисуются (`COVER_RECTS` + луч вверх) и дождь включается при загрузке сейва дождливого дня (`game_loaded`).
+- **Кат-сцены** (`ui/cutscene_player.gd`): HUD скрывается на время сцены и возвращается до вызова `on_done`.
+- **Шаги** (`entities/player/player_footsteps.gd`): синтез переведён на шумовые слои топ/касание/шорох (без тонального синуса), тише на 4 дБ, уже разброс тона.
+- **Рынок**: `RemoteMarketInteractable` и метка/подпись/легенда на миникарте скрыты до открытия перевала (`Story.is_remote_market_open` / `act3_done`).
+- **Проверка**: test_step2 136, test_story 242, test_pickup 103, test_minimap 69, test_city_help — PASS; `--quit-after 30` чисто; живые скриншоты: исток, дождь (день 8), горожане, SW-дом.

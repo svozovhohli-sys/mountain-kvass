@@ -74,6 +74,10 @@ func _ready() -> void:
 	# EventBus — автолоад; сигнал проверяем, чтобы узел жил и в урезанной сцене.
 	if EventBus.has_signal("day_changed"):
 		EventBus.day_changed.connect(_on_day_changed)
+	# Загрузка сейва с «дождливым» днём должна сразу включать дождь, не дожидаясь
+	# следующей смены дня.
+	if EventBus.has_signal("game_loaded"):
+		EventBus.game_loaded.connect(_refresh_weather)
 	# Сбрасываем флаг: если set_force_rain() вызвали до add_child(), первый
 	# _refresh_weather() должен пройти путь включения (snap + prewarm).
 	_rain_active = false
