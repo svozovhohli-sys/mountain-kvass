@@ -100,6 +100,9 @@ const HANDCART_PROP_POSITION := Vector3(12.9, 0.0, -8.8)
 ## Лесопилка за западным тоннелем (x -120..-236, Акт II): зона сама строит
 ## землю, двор, завал из 16 брёвен-пропов и штабель.
 const SawmillZoneScript := preload("res://world/sawmill/sawmill_zone.gd")
+## Хутор (открывается с Акта III, x 36…58, z 20…40): зона сама строит станции,
+## пасеку, погреб и завал и скрыта, пока не закрыт Акт III (см. Hutor.is_open).
+const HutorZoneScript := preload("res://world/hutor/hutor_zone.gd")
 ## Ворота лесопилки: проём в стене хребта у западного портала (x -70) —
 ## открываются после 50 000 ₽ (act2_done).
 const SawmillGateScript := preload("res://world/landmarks/sawmill_gate.gd")
@@ -338,6 +341,7 @@ func _ready() -> void:
 	_ensure_story_cutscenes()
 	_ensure_late_story_props()
 	_ensure_sawmill()
+	_ensure_hutor()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
 	_ensure_quest_guide()
@@ -610,6 +614,16 @@ func _ensure_sawmill() -> void:
 	var sawmill: Node3D = SawmillZoneScript.new()
 	sawmill.name = "Sawmill"
 	add_child(sawmill)
+
+
+## Хутор у восточной околицы (открывается с Акта III): зона создаётся один раз
+## и сама решает, когда ей быть видимой (Hutor.is_open). Идемпотентно по имени.
+func _ensure_hutor() -> void:
+	if get_node_or_null("Hutor") != null:
+		return
+	var hutor: Node3D = HutorZoneScript.new()
+	hutor.name = "Hutor"
+	add_child(hutor)
 
 
 ## Ворота лесопилки: коллизии стены хребта и задник западного портала.

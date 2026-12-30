@@ -23,6 +23,7 @@ extends StationInteractable
 
 const FermentingScript := preload("res://ui/minigames/fermenting_minigame.gd")
 const SmokyHoneyScript := preload("res://ui/minigames/smoky_honey_minigame.gd")
+const HutorScript := preload("res://core/hutor.gd")
 
 const WORT := "wort_bucket"
 const YEAST := "yeast"
@@ -40,11 +41,19 @@ const AMBIENT_TEMP := 18.0
 const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
 const SORT_OKROSHKA := Ids.FLAVOR_OKROSHKA
 const SORT_LEGEND := "legend"
+const SORT_SMOKED := "smoked"
+const SORT_HONEY := "honey"
+const SORT_GINGER := "ginger"
 const SORT_NAMES := {
 	SORT_CLASSIC: "классический ржаной",
 	SORT_OKROSHKA: "окрошечный (без сахара, 19 ч)",
 	SORT_LEGEND: "«Легенда долины» (идеальное качество)",
+	SORT_SMOKED: "копчёный (с копчёным солодом)",
+	SORT_HONEY: "медовый (с мёдом)",
+	SORT_GINGER: "имбирный (с имбирём)",
 }
+## Морс/основа настоя: сорт добавки → предмет, дающий +1 бутылку партии.
+const JUICE_ITEM := {"berry": "berry_juice", "herbal": "herb_juice"}
 
 const FERMENT_NAMES := {
 	"under": "недоброд",
@@ -82,6 +91,12 @@ func get_prompt(_player: Node) -> String:
 		return "[E] Нужно ведро сусла"
 	if not has_input(YEAST):
 		return "[E] Нужна закваска (дрожжи)"
+	var ingredient := _sort_ingredient()
+	if not ingredient.is_empty():
+		if not has_input(ingredient):
+			return "[E] Нужен ингредиент для сорта: %s" % StoryQuestsScript.item_name(ingredient)
+		return "[E] Заложить партию: %d порций кваса (нужен %s)   [Shift+E] дымок для сот" % [
+			output_qty(), StoryQuestsScript.item_name(ingredient).to_lower()]
 	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % output_qty()
 
 
@@ -130,6 +145,10 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_input(YEAST):
 		EventBus.notification.emit("Нужна закваска")
 		return null
+	var ingredient := _sort_ingredient()
+	if not ingredient.is_empty() and not has_input(ingredient):
+		EventBus.notification.emit("Нужен ингредиент для сорта: %s" % StoryQuestsScript.item_name(ingredient))
+		return null
 	return FermentingScript.new()
 
 
@@ -170,9 +189,16 @@ func ferment(quality: String) -> bool:
 	if not has_input(YEAST):
 		EventBus.notification.emit("Нужна закваска")
 		return false
+	var sort := current_sort()
+	var ingredient := String(HutorScript.SORT_INGREDIENT.get(sort, ""))
+	if not ingredient.is_empty() and not has_input(ingredient):
+		EventBus.notification.emit("Нужен ингредиент для сорта: %s" % StoryQuestsScript.item_name(ingredient))
+		return false
 	if not take_input(WORT):
 		return false
 	if not consume_item(YEAST, 1):
+		return false
+	if not ingredient.is_empty() and not consume_item(ingredient, 1):
 		return false
 
 	var mode := quality if FERMENT_NAMES.has(quality) else "optimal"
@@ -181,10 +207,10 @@ func ferment(quality: String) -> bool:
 	if mode == "optimal" and StoryQuestsScript.cold_season():
 		mode = "under"
 		EventBus.notification.emit("В мастерской холодно: брожение вялое. Утеплите мастерскую у сарая.")
-	var sort := current_sort()
 	# Добавку сусла запоминаем для розлива: бочка варит базовый fermented_kvass,
 	# а сорт бутылки (ягодная / травяная / классическая) выбирается на розливе.
-	var additive := batch_additive()
+	# Новые хуторские сорта не смешиваются с ягодной/травяной добавкой.
+	var additive := "" if HutorScript.NEW_SORTS.has(sort) else batch_additive()
 	var item := VINEGAR if mode == "over" else _batch_item_for(sort)
 	WorldState.batch_quality["ferment"] = mode
 	# Партия ушла в бочку: котёл снова холодный, сорт — на следующую партию.
@@ -201,11 +227,18 @@ func ferment(quality: String) -> bool:
 	})
 	# Готовая партия идёт в мир: в руки, в тачку или кучей у бочки.
 	var out_qty := output_qty()
+	# Морс/основа настоя рядом с бочкой: +1 бутылка партии, ингредиент списывается.
+	var juice_note := ""
+	var juice_item := String(JUICE_ITEM.get(additive, ""))
+	if not juice_item.is_empty() and has_input(juice_item) and consume_item(juice_item, 1):
+		out_qty += 1
+		juice_note = " · морс: +1"
 	give_output(item, out_qty)
 	var additive_note := " · %s добавка" % ADDITIVE_NAMES[additive] if additive != "" else ""
 	EventBus.notification.emit(
-		"Брожение (%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, FERMENT_NAMES[mode], out_qty]
+		"Брожение (%s%s%s): %s (+%d)" % [SORT_NAMES[sort], additive_note, juice_note, FERMENT_NAMES[mode], out_qty]
 	)
+	HutorScript.note_use("barrel")
 	return true
 
 
@@ -218,7 +251,14 @@ func current_sort() -> String:
 	var sort := String(WorldState.batch_quality.get("sort", SORT_CLASSIC))
 	if sort == SORT_LEGEND and not StoryQuestsScript.legend_available():
 		return SORT_CLASSIC
+	if HutorScript.NEW_SORTS.has(sort) and not HutorScript.is_open():
+		return SORT_CLASSIC
 	return sort if SORT_NAMES.has(sort) else SORT_CLASSIC
+
+
+## Предмет-ингредиент для выбранного нового сорта ("" — сорту не нужен).
+func _sort_ingredient() -> String:
+	return String(HutorScript.SORT_INGREDIENT.get(current_sort(), ""))
 
 
 func wort_temp() -> float:
@@ -230,12 +270,22 @@ func is_wort_hot() -> bool:
 
 
 ## Следующий сорт по кругу: классика → окрошечный → «Легенда долины» (если
-## куплен рецепт после летней ярмарки) → классика.
+## куплен рецепт после летней ярмарки) → копчёный → медовый → имбирный (если
+## открыт хутор) → классика.
 func _next_sort() -> String:
-	if current_sort() == SORT_CLASSIC:
+	var cur := current_sort()
+	if cur == SORT_CLASSIC:
 		return SORT_OKROSHKA
-	if current_sort() == SORT_OKROSHKA:
-		return SORT_LEGEND if StoryQuestsScript.legend_available() else SORT_CLASSIC
+	if cur == SORT_OKROSHKA:
+		if StoryQuestsScript.legend_available():
+			return SORT_LEGEND
+		return SORT_SMOKED if HutorScript.is_open() else SORT_CLASSIC
+	if cur == SORT_LEGEND:
+		return SORT_SMOKED if HutorScript.is_open() else SORT_CLASSIC
+	if cur == SORT_SMOKED:
+		return SORT_HONEY if HutorScript.is_open() else SORT_CLASSIC
+	if cur == SORT_HONEY:
+		return SORT_GINGER if HutorScript.is_open() else SORT_CLASSIC
 	return SORT_CLASSIC
 
 

@@ -20,6 +20,10 @@ const SUPPLY_GOODS: Array = [
 	# Доски с лесопилки (волна 3): своя доска с пилорамы дешевле магазинной.
 	{"item_id": "boards", "price": 28, "icon": "boards"},
 	{"item_id": "fine_boards", "price": 85, "icon": "boards_fine"},
+	# Хуторские расходники: молоко и имбирь для новых сортов, пустая кега под опт.
+	{"item_id": "milk", "price": 25, "icon": "jar"},
+	{"item_id": "ginger", "price": 40, "icon": "seeds"},
+	{"item_id": "empty_keg", "price": 120, "icon": "metal"},
 ]
 
 ## Скупка лесных даров: излишки сбора лавка принимает поштучно. Цены ниже

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "bottle_kvass_ginger"
+display_name = "Бутылка кваса имбирного"
+description = "Бодрящий имбирный квас: жгучая свежесть и цитрусовая цедра. Хорош зимой и после дороги."
+tags = Array[String](["bottle", "kvass", "sale"])
+stack_max = 12
+base_price = 250
+label_slot = true

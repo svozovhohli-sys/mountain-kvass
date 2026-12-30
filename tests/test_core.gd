@@ -15,12 +15,16 @@ const EXPECTED_COUNTS := {
 	# +2 предмета boards/fine_boards (лесопилка, волна 3), +1 engine (фургон)
 	# и +1 sawmill_log (длинные брёвна завала).
 	# +1 предмет bottle_kvass_legend («Легенда долины», Акт IV).
-	"items": 31,
-	"recipes": 7,
-	# +1 чертёж и +1 станок greenhouse (парник, лесопилка, волна 3).
-	"blueprints": 6,
-	"machines": 6,
-	"flavors": 2,
+	# Хутор (Акт III): +3 бутылки (smoked/honey/ginger), +10 ингредиентов
+	# (milk, cheese, honey, ginger, dried_malt, smoked_malt, berry_juice,
+	# herb_juice, crushed_grain, empty_keg), +notebook_page_3, +16 упаковок
+	# (crate_*/keg_* для 8 сортов), +3 рецепта розлива, +10 станков и чертежей,
+	# +3 новых сорта (smoked, honey, ginger).
+	"items": 61,
+	"recipes": 10,
+	"blueprints": 16,
+	"machines": 16,
+	"flavors": 5,
 }
 const TEST_SLOT := 99
 const TEST_LABEL_ID := "test_lbl"

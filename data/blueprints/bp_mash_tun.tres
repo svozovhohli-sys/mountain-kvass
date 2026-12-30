@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_mash_tun"
+display_name = "Чертёж: Заторный чан"
+machine_id = "mash_tun"
+source_landmark = "hutor"
+required_resources = {
+"boards": 4,
+"fine_boards": 1,
+"scrap_metal": 2,
+}
+tier = 1
+description = "Дубовый чан с мешалкой: из дроблёного зерна и воды готовит затор — сразу готовое сусло. С чаном +1 ведро к закладке."

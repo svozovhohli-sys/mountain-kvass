@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_honey_extractor"
+display_name = "Чертёж: Медогонка"
+machine_id = "honey_extractor"
+source_landmark = "hutor"
+required_resources = {
+"boards": 2,
+"scrap_metal": 2,
+"fine_boards": 1,
+}
+tier = 1
+description = "Ручная центрифуга для рамок: качает мёд из сот. С ней пасека даёт 2 банки мёда в день вместо одной."

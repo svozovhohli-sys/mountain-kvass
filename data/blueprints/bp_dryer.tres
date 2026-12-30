@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_dryer"
+display_name = "Чертёж: Сушилка"
+machine_id = "dryer"
+source_landmark = "hutor"
+required_resources = {
+"pine_wood": 3,
+"boards": 2,
+}
+tier = 1
+description = "Полки с тёплым поддувом: сушит ржаное зерно в солод для копчения. На хуторе даёт +1 сушёный солод к закладке."

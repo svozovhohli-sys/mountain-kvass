@@ -19,6 +19,7 @@ extends StationInteractable
 ## сам — [E] запускает автомат без мини-игры. Уровень ровный («ok»), то есть
 ## автоматизация экономит время и нервы, но не даёт качества выше идеальной руки.
 
+const HutorScript := preload("res://core/hutor.gd")
 const KVASS := "fermented_kvass"
 const OKROSHKA_KVASS := "fermented_kvass_okroshka"
 const BOTTLE := "empty_bottle"
@@ -32,6 +33,12 @@ const PRODUCT_BY_ADDITIVE := {"berry": PRODUCT_BERRY, "herbal": PRODUCT_HERBAL}
 ## «Легенда долины» (Акт IV): сорт bottle_sort = "legend" даёт свою бутылку.
 const PRODUCT_LEGEND := "bottle_kvass_legend"
 const SORT_LEGEND := "legend"
+## Новые хуторские сорта: bottle_sort → бутылка (как в Hutor.SORT_BOTTLES).
+const PRODUCT_BY_SORT := {
+	"smoked": "bottle_kvass_smoked",
+	"honey": "bottle_kvass_honey",
+	"ginger": "bottle_kvass_ginger",
+}
 
 ## Сорта берём из Ids (core/ids.gd): строки не расползаются по коду.
 const SORT_CLASSIC := Ids.FLAVOR_CLASSIC_RYE
@@ -124,6 +131,7 @@ func bottle(quality: String = "ok", auto: bool = false) -> bool:
 		"station_id": station_id,
 		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
 	})
+	HutorScript.note_use("bottling")
 	# Тир 2–3 (дозатор-наполнитель): из той же порции выходит +1/+2 бутылки.
 	var out_qty := 1 + tier_bonus()
 	if auto:
@@ -163,9 +171,14 @@ func batch_item() -> String:
 func product_for(item_id: String) -> String:
 	if item_id == OKROSHKA_KVASS:
 		return PRODUCT_OKROSHKA
-	# «Легенда долины»: базовый fermented_kvass, сорт последней партии — legend.
-	if item_id == KVASS and String(WorldState.batch_quality.get("bottle_sort", SORT_CLASSIC)) == SORT_LEGEND:
-		return PRODUCT_LEGEND
+	if item_id == KVASS:
+		var sort := String(WorldState.batch_quality.get("bottle_sort", SORT_CLASSIC))
+		# «Легенда долины»: базовый fermented_kvass, сорт последней партии — legend.
+		if sort == SORT_LEGEND:
+			return PRODUCT_LEGEND
+		# Новые хуторские сорта: своя бутылка на сорт.
+		if PRODUCT_BY_SORT.has(sort):
+			return String(PRODUCT_BY_SORT[sort])
 	# Партия с добавкой сусла даёт свой сорт бутылки, а не классику.
 	var additive := batch_additive()
 	if PRODUCT_BY_ADDITIVE.has(additive):

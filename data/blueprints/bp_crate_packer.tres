@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_crate_packer"
+display_name = "Чертёж: Упаковщик «Дюжина»"
+machine_id = "crate_packer"
+source_landmark = "hutor"
+required_resources = {
+"boards": 3,
+"scrap_metal": 2,
+"rope": 1,
+}
+tier = 1
+description = "Направляющие и пресс-плита: сами укладывают 12 бутылок в ящик — без мини-игры «Дюжина»."

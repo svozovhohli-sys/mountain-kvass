@@ -27,6 +27,9 @@ const BOTTLE_COLORS := {
 	"bottle_kvass_berry": [Color(0.38, 0.10, 0.18), Color(0.95, 0.83, 0.85)],
 	"bottle_kvass_herbal": [Color(0.24, 0.36, 0.15), Color(0.88, 0.92, 0.70)],
 	"bottle_kvass_legend": [Color(0.56, 0.36, 0.10), Color(0.96, 0.88, 0.60)],
+	"bottle_kvass_smoked": [Color(0.26, 0.14, 0.08), Color(0.72, 0.56, 0.40)],
+	"bottle_kvass_honey": [Color(0.62, 0.40, 0.10), Color(0.96, 0.83, 0.42)],
+	"bottle_kvass_ginger": [Color(0.42, 0.30, 0.13), Color(0.93, 0.82, 0.58)],
 	"vinegar_kvass": [Color(0.72, 0.76, 0.66), Color(0.90, 0.90, 0.86)],
 	"empty_bottle": [Color(0.74, 0.78, 0.72), Color(0.90, 0.90, 0.86)],
 }
@@ -117,6 +120,21 @@ static func _bottle(root: Node3D, item_id: String, label_id: String) -> void:
 			"LabelMesh":
 				instance.material_override = PhysProp.label_material(label, spec[1])
 	root.add_child(bottle)
+	# Золотая печать ярмарки: медальон-наклейка на этикетке (флаг fair_golden_mark).
+	if item_id.begins_with("bottle_kvass_") and PhysProp.has_golden_mark():
+		var seal := MeshInstance3D.new()
+		seal.name = "GoldSeal"
+		var disc := CylinderMesh.new()
+		disc.top_radius = 0.017
+		disc.bottom_radius = 0.017
+		disc.height = 0.006
+		disc.radial_segments = 12
+		disc.material = _material(Color(0.90, 0.72, 0.28), 0.32, 0.55)
+		seal.mesh = disc
+		seal.position = Vector3(0.0, 0.105, 0.0525)
+		seal.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+		seal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bottle.add_child(seal)
 
 
 ## Ведро: точёный корпус (плавная пятка, лёгкое сужение, округлые плечики),

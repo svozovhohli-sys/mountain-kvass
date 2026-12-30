@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "berry_juice"
+display_name = "Ягодный морс"
+description = "Свежий морс из лесных ягод. Если стоит в тачке рядом с бочкой, ягодный настой даёт +1 бутылку."
+tags = Array[String](["ingredient", "juice"])
+stack_max = 12
+base_price = 65
+label_slot = false

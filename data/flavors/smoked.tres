@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="FlavorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/flavor_data.gd" id="1_flv"]
+
+[resource]
+script = ExtResource("1_flv")
+id = "smoked"
+display_name = "Копчёный"
+base_price_min = 230
+base_price_max = 290
+recipe_ref = "recipe_bottle_smoked"

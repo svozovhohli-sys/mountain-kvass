@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_press"
+display_name = "Чертёж: Пресс-давильня"
+machine_id = "press"
+source_landmark = "hutor"
+required_resources = {
+"pine_wood": 4,
+"scrap_metal": 2,
+"rope": 1,
+}
+tier = 1
+description = "Винтовой пресс с корзиной: давит ягоды в морс и травы в настой-основу. Даёт +1 к выходу морса/настоя."

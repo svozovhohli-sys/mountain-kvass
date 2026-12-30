@@ -19,6 +19,7 @@ extends StationInteractable
 ## Штамп НЕ спавнит и не съедает бутылки: он только копирует этикетку на уже
 ## существующую партию, никаких фейковых или неподбираемых дубликатов и никакого дюпа.
 
+const HutorScript := preload("res://core/hutor.gd")
 const BOTTLE_COUNT := 3
 ## Все сорта кваса, которые штампуются на столе: классика, окрошечный, ягодный
 ## и травяной. Список нужен только для подсчёта готовой тары рядом со станком.
@@ -93,6 +94,7 @@ func alt_interact(player: Node) -> void:
 		"data": {"state": "stamped", "payload": {"label_id": label_id, "count": count}},
 	})
 	EventBus.notification.emit("Штамп: этикетка размножена на %d шт." % count)
+	HutorScript.note_use("labels")
 
 
 ## Сколько бутылок штампует один ход: 3 базово, тир 2–3 — 6 и 9.
@@ -203,6 +205,7 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	if label_id.is_empty():
 		return
 	_apply_label(label_id, BOTTLE_COUNT)
+	HutorScript.note_use("labels")
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_cheese_dairy"
+display_name = "Чертёж: Сыроварня"
+machine_id = "cheese_dairy"
+source_landmark = "hutor"
+required_resources = {
+"boards": 3,
+"scrap_metal": 1,
+"cloth": 1,
+}
+tier = 1
+description = "Чан с прессом и формами: варит сыр из молока. С ней из 2 кувшинов выходит 2 головки."

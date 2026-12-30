@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "keg_ginger"
+display_name = "Кега кваса (имбирный, 12 л)"
+description = "Дубовая кега 12 литров имбирного. Оптовая продажа: +10% к цене бутылок."
+tags = Array[String](["keg", "kvass", "sale"])
+stack_max = 1
+base_price = 3300
+label_slot = false

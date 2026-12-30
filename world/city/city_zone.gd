@@ -14,6 +14,7 @@ const HouseKitScript := preload("res://world/city/house_kit.gd")
 const PskovLandmarksScript := preload("res://world/city/pskov_landmarks.gd")
 const CityDecorScript := preload("res://world/city/city_decor.gd")
 const CityWalkerScript := preload("res://world/city/city_walker.gd")
+const RoleNpcScript := preload("res://world/landmarks/role_npc.gd")
 ## 17 домов-прототипов Пскова четырьмя пакетами (см. docs/CITY_MAP.md):
 ## house_batch_1 — дома 01–04, batch_2 — 05–08, batch_3 — 09–12, batch_4 — 13–17.
 const HOUSE_BATCHES: Array = [
@@ -139,6 +140,7 @@ func _ready() -> void:
 	_build_fair()
 	_build_residents()
 	_build_walkers()
+	_build_role_npcs()
 
 
 ## Две точки города: лавка города (продажа кваса) и магазин товаров
@@ -1219,6 +1221,42 @@ func _build_walkers() -> void:
 		walker.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
 			hats[index % hats.size()]))
 		holder.add_child(walker)
+
+
+## Сюжетные горожане с ролями: водитель Пётр (экспорт +10%), повариха Аксинья
+## (скупает сыр), трое судей ярмарки у прилавка на Октябрьской площади.
+func _build_role_npcs() -> void:
+	if get_node_or_null("RoleNpcs") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "RoleNpcs"
+	add_child(holder)
+	var roles := [
+		["DriverNpc", "Водитель Пётр", "driver", Vector3(150.8, 0.0, 64.1), 180.0,
+			Color(0.24, 0.30, 0.42), Color(0.16, 0.16, 0.20)],
+		["CookNpc", "Повариха Аксинья", "cook", Vector3(204.2, 0.0, 44.9), -85.0,
+			Color(0.56, 0.34, 0.26), Color(0.92, 0.88, 0.78)],
+		["Judge1", "Судья-старшина", "judge", Vector3(192.4, 0.0, 42.9), 0.0,
+			Color(0.28, 0.24, 0.20), Color(0.14, 0.12, 0.10)],
+		["Judge2", "Судья-купец", "judge", Vector3(195.6, 0.0, 42.5), 0.0,
+			Color(0.34, 0.28, 0.40), Color(0.20, 0.16, 0.22)],
+		["Judge3", "Судья-трактирщик", "judge", Vector3(198.8, 0.0, 42.9), 0.0,
+			Color(0.30, 0.36, 0.28), Color(0.18, 0.20, 0.14)],
+	]
+	for raw in roles:
+		var npc: AmbientNpc = RoleNpcScript.new()
+		npc.name = String(raw[0])
+		npc.speaker = String(raw[1])
+		npc.prompt = "[E] Поговорить: %s" % String(raw[1])
+		npc.set("role", String(raw[2]))
+		var no_lines: Array[String] = []
+		npc.lines = no_lines
+		npc.collider_radius = 0.45
+		npc.collider_height = 1.82
+		npc.position = raw[3] as Vector3
+		npc.rotation_degrees.y = float(raw[4])
+		npc.set_body(Phase2PropsScript.build_citizen(raw[5] as Color, raw[6] as Color))
+		holder.add_child(npc)
 
 
 # ---------------------------------------------------------------------------

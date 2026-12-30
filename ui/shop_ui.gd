@@ -48,6 +48,7 @@ const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 const CityHelpScript := preload("res://core/city_help.gd")
+const HutorScript := preload("res://core/hutor.gd")
 ## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
 ## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
@@ -68,6 +69,10 @@ const OKROSHKA_BOTTLE := "bottle_kvass_okroshka"
 const BERRY_BOTTLE := "bottle_kvass_berry"
 const HERBAL_BOTTLE := "bottle_kvass_herbal"
 const LEGEND_BOTTLE := "bottle_kvass_legend"
+const SMOKED_BOTTLE := "bottle_kvass_smoked"
+const HONEY_BOTTLE := "bottle_kvass_honey"
+const GINGER_BOTTLE := "bottle_kvass_ginger"
+const NEW_SORT_BOTTLES: Array[String] = [SMOKED_BOTTLE, HONEY_BOTTLE, GINGER_BOTTLE]
 const VINEGAR := "vinegar_kvass"
 
 ## База цены новых сортов. Качество партии множит её (quality_factor), как и
@@ -279,6 +284,47 @@ func legend_price() -> int:
 	return _sale_price(ShopCatalogScript.LEGEND_PRICE, LEGEND_BOTTLE)
 
 
+## Базовая цена предмета из ItemData (новые бутылки, ящики и кеги).
+func _item_base_price(item_id: String) -> int:
+	var item: ItemData = Registry.get_item(item_id) if Registry != null else null
+	return maxi(1, int(item.base_price)) if item != null else 1
+
+
+## Новые хуторские сорта: база ItemData × качество партии (как у настоев).
+func _sort_bottle_price(item_id: String) -> int:
+	return price_with_quality_multiplier(_item_base_price(item_id), WorldState.batch_quality)
+
+
+func smoked_price() -> int:
+	return _sort_bottle_price(SMOKED_BOTTLE)
+
+
+func honey_price() -> int:
+	return _sort_bottle_price(HONEY_BOTTLE)
+
+
+func ginger_price() -> int:
+	return _sort_bottle_price(GINGER_BOTTLE)
+
+
+## Опт: ящик/кега — база ItemData (12 бутылок +10%) × множители режима.
+## Для предпросмотра на карточке (не списывает выдержку).
+func wholesale_price(item_id: String) -> int:
+	return _sale_price(_item_base_price(item_id), item_id)
+
+
+## Реальная продажа: списать выдержку и умножить цену на AGED_MULTIPLIER (×1.27).
+func _sale_with_aged(price: int, item_id: String) -> Dictionary:
+	var aged := HutorScript.consume_aged(item_id)
+	if aged:
+		price = int(round(float(price) * HutorScript.AGED_MULTIPLIER))
+	return {"price": price, "aged": aged}
+
+
+func _aged_suffix(aged: bool) -> String:
+	return " (выдержанный +27%)" if aged else ""
+
+
 ## Своя лавка у дороги (Акт V).
 func _is_own_shop() -> bool:
 	return mode == "own_shop"
@@ -321,10 +367,11 @@ func sell_bottle() -> void:
 	if not _consume(BOTTLE, 1):
 		_set_status("Нет бутылок кваса")
 		return
-	var price := _sale_price(bottle_price(), BOTTLE)
+	var deal := _sale_with_aged(_sale_price(bottle_price(), BOTTLE), BOTTLE)
+	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Продано за %d ₽" % price)
+	_set_status("Продано за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -336,10 +383,11 @@ func sell_okroshka() -> void:
 	if not _consume(OKROSHKA_BOTTLE, 1):
 		_set_status("Нет бутылок окрошечного")
 		return
-	var price := _sale_price(okroshka_price(), OKROSHKA_BOTTLE)
+	var deal := _sale_with_aged(_sale_price(okroshka_price(), OKROSHKA_BOTTLE), OKROSHKA_BOTTLE)
+	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Окрошечный продан за %d ₽" % price)
+	_set_status("Окрошечный продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -368,10 +416,11 @@ func sell_berry() -> void:
 	if not _consume(BERRY_BOTTLE, 1):
 		_set_status("Нет бутылок ягодного")
 		return
-	var price := _sale_price(berry_price(), BERRY_BOTTLE)
+	var deal := _sale_with_aged(_sale_price(berry_price(), BERRY_BOTTLE), BERRY_BOTTLE)
+	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Ягодный продан за %d ₽" % price)
+	_set_status("Ягодный продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -382,10 +431,11 @@ func sell_herbal() -> void:
 	if not _consume(HERBAL_BOTTLE, 1):
 		_set_status("Нет бутылок травяного")
 		return
-	var price := _sale_price(herbal_price(), HERBAL_BOTTLE)
+	var deal := _sale_with_aged(_sale_price(herbal_price(), HERBAL_BOTTLE), HERBAL_BOTTLE)
+	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Травяной продан за %d ₽" % price)
+	_set_status("Травяной продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -396,11 +446,79 @@ func sell_legend() -> void:
 	if not _consume(LEGEND_BOTTLE, 1):
 		_set_status("Нет бутылок «Легенды долины»")
 		return
-	var price := legend_price()
+	var deal := _sale_with_aged(legend_price(), LEGEND_BOTTLE)
+	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("«Легенда долины» продана за %d ₽" % price)
+	_set_status("«Легенда долины» продана за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
+
+
+## Новые хуторские сорта: общий путь продажи и выдержки.
+func _sell_new_sort(item_id: String, base: int, title: String, fail_text: String) -> void:
+	if _haggle != null:
+		return
+	if not _consume(item_id, 1):
+		_set_status(fail_text)
+		return
+	var deal := _sale_with_aged(_sale_price(base, item_id), item_id)
+	var price := int(deal["price"])
+	WorldState.apply_intent({"action": "add_money", "amount": price})
+	_mark_first_sale()
+	_set_status("%s продан за %d ₽%s" % [title, price, _aged_suffix(bool(deal["aged"]))])
+	_rebuild()
+
+
+func sell_smoked() -> void:
+	_sell_new_sort(SMOKED_BOTTLE, smoked_price(), "Копчёный", "Нет бутылок копчёного")
+
+
+func sell_honey() -> void:
+	_sell_new_sort(HONEY_BOTTLE, honey_price(), "Медовый", "Нет бутылок медового")
+
+
+func sell_ginger() -> void:
+	_sell_new_sort(GINGER_BOTTLE, ginger_price(), "Имбирный", "Нет бутылок имбирного")
+
+
+func sell_smoked_pressed() -> void:
+	if _instant_sale():
+		sell_smoked()
+		return
+	sell_smoked_haggled()
+
+
+func sell_honey_pressed() -> void:
+	if _instant_sale():
+		sell_honey()
+		return
+	sell_honey_haggled()
+
+
+func sell_ginger_pressed() -> void:
+	if _instant_sale():
+		sell_ginger()
+		return
+	sell_ginger_haggled()
+
+
+## Опт: продать 1 ящик или кегу по базе ItemData × множители режима.
+func sell_wholesale(item_id: String) -> bool:
+	if _haggle != null:
+		return false
+	if not (HutorScript.is_crate(item_id) or HutorScript.is_keg(item_id)):
+		_set_status("Лавка берёт оптом только ящики и кеги")
+		return false
+	if not _consume(item_id, 1):
+		_set_status("Нет: %s" % _item_name(item_id))
+		return false
+	var deal := _sale_with_aged(_sale_price(_item_base_price(item_id), item_id), item_id)
+	var price := int(deal["price"])
+	WorldState.apply_intent({"action": "add_money", "amount": price})
+	_mark_first_sale()
+	_set_status("%s продан за %d ₽%s" % [_item_name(item_id), price, _aged_suffix(bool(deal["aged"]))])
+	_rebuild()
+	return true
 
 
 ## Кнопка «Продать» ягодного: без кассы самообслуживания уводит в торг.
@@ -675,6 +793,18 @@ func sell_legend_haggled() -> void:
 	start_haggle(LEGEND_BOTTLE, legend_price(), _haggle_speed())
 
 
+func sell_smoked_haggled() -> void:
+	start_haggle(SMOKED_BOTTLE, _haggle_base(smoked_price(), SMOKED_BOTTLE), _haggle_speed())
+
+
+func sell_honey_haggled() -> void:
+	start_haggle(HONEY_BOTTLE, _haggle_base(honey_price(), HONEY_BOTTLE), _haggle_speed())
+
+
+func sell_ginger_haggled() -> void:
+	start_haggle(GINGER_BOTTLE, _haggle_base(ginger_price(), GINGER_BOTTLE), _haggle_speed())
+
+
 func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
 	var paid := int(result.get("price", 0))
 	var zone := String(result.get("zone", "ok"))
@@ -684,17 +814,20 @@ func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
 		_set_status("Товар закончился — сделка не состоялась")
 		_rebuild()
 		return
+	var deal := _sale_with_aged(paid, item_id)
+	paid = int(deal["price"])
 	if paid > 0:
 		WorldState.apply_intent({"action": "add_money", "amount": paid})
 	_mark_first_sale()
+	var aged_note := _aged_suffix(bool(deal["aged"]))
 	match zone:
 		"good":
-			EventBus.notification.emit("Выгодная сделка! +25%% к выручке: %d ₽" % paid)
-			_set_status("Выгодная сделка! Покупатель заплатил %d ₽ (+25%%)" % paid)
+			EventBus.notification.emit("Выгодная сделка! +25%% к выручке: %d ₽%s" % [paid, aged_note])
+			_set_status("Выгодная сделка! Покупатель заплатил %d ₽ (+25%%)%s" % [paid, aged_note])
 		"walked":
-			_set_status("Покупатель сбил цену: %d ₽ (−15%%)" % paid)
+			_set_status("Покупатель сбил цену: %d ₽ (−15%%)%s" % [paid, aged_note])
 		_:
-			_set_status("Обычная цена: %d ₽" % paid)
+			_set_status("Обычная цена: %d ₽%s" % [paid, aged_note])
 	_rebuild()
 
 
@@ -964,6 +1097,9 @@ func _kind_known(item_id: String) -> bool:
 	elif item_id == LEGEND_BOTTLE:
 		if not StoryQuestsScript.legend_available():
 			return false
+	elif NEW_SORT_BOTTLES.has(item_id):
+		if not HutorScript.is_open():
+			return false
 	else:
 		return false
 	var flag := "seen_" + item_id
@@ -1076,6 +1212,38 @@ func _rebuild() -> void:
 				sell_legend_pressed,
 				sell_legend_haggled
 			)
+		if _kind_known(SMOKED_BOTTLE):
+			_add_sell_card(
+				"bottle_smoked",
+				"Бутылка кваса — копчёный",
+				"Копчёный солод: дымок и ржаная корка.",
+				_card_price(smoked_price(), SMOKED_BOTTLE),
+				_have(SMOKED_BOTTLE),
+				sell_smoked_pressed,
+				sell_smoked_haggled
+			)
+		if _kind_known(HONEY_BOTTLE):
+			_add_sell_card(
+				"bottle_honey",
+				"Бутылка кваса — медовый",
+				"Липовый мёд с пасеки: мягкий, золотистый.",
+				_card_price(honey_price(), HONEY_BOTTLE),
+				_have(HONEY_BOTTLE),
+				sell_honey_pressed,
+				sell_honey_haggled
+			)
+		if _kind_known(GINGER_BOTTLE):
+			_add_sell_card(
+				"bottle_ginger",
+				"Бутылка кваса — имбирный",
+				"Жгучий имбирный корень: согревает в стужу.",
+				_card_price(ginger_price(), GINGER_BOTTLE),
+				_have(GINGER_BOTTLE),
+				sell_ginger_pressed,
+				sell_ginger_haggled
+			)
+		if mode == "city_sales" or mode == "own_shop":
+			_render_wholesale_cards()
 		if _kind_known(VINEGAR):
 			_add_sell_card(
 				"vinegar",
@@ -1171,6 +1339,26 @@ func _add_sell_card(
 		buttons.add_child(haggle)
 
 	_sell_flow.add_child(card)
+
+
+## Опт (лавка города и своя лавка): карточки только для имеющихся ящиков и кег.
+func _render_wholesale_cards() -> void:
+	for sort in HutorScript.SORT_ORDER:
+		for item_id in [HutorScript.crate_item(sort), HutorScript.keg_item(sort)]:
+			var have := _have(item_id)
+			if have <= 0:
+				continue
+			var is_crate := HutorScript.is_crate(item_id)
+			var aged_hint := " · есть выдержанные (+27%)" if HutorScript.aged_count(item_id) > 0 else ""
+			_add_sell_card(
+				"boards" if is_crate else "metal",
+				_item_name(item_id),
+				"12 бутылок · опт +10%" + aged_hint,
+				_card_price(_item_base_price(item_id), item_id),
+				have,
+				sell_wholesale.bind(item_id),
+				Callable()
+			)
 
 
 ## Секция «Заказы долины»: добрать заказы на сегодня и нарисовать карточки.
@@ -2069,6 +2257,12 @@ static func item_icon(kind: String) -> Texture2D:
 			_paint_bottle(image, Color(0.32, 0.5, 0.26), Color(0.85, 0.9, 0.6))
 		"bottle_legend":
 			_paint_bottle(image, Color(0.78, 0.56, 0.16), Color(0.98, 0.92, 0.62))
+		"bottle_smoked":
+			_paint_bottle(image, Color(0.32, 0.22, 0.16), Color(0.86, 0.72, 0.42))
+		"bottle_honey":
+			_paint_bottle(image, Color(0.78, 0.58, 0.16), Color(0.98, 0.84, 0.35))
+		"bottle_ginger":
+			_paint_bottle(image, Color(0.68, 0.62, 0.24), Color(0.85, 0.92, 0.6))
 		"vinegar":
 			_paint_bottle(image, Color(0.5, 0.28, 0.16), Color(0.85, 0.8, 0.66))
 		"boards":

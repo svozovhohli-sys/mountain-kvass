@@ -25,10 +25,12 @@ extends StationInteractable
 
 const BrewingScript := preload("res://ui/minigames/brewing_minigame.gd")
 const CoolingScript := preload("res://ui/minigames/cooling_minigame.gd")
+const HutorScript := preload("res://core/hutor.gd")
 
 const RUSKS := "rye_rusks"
 const WATER := "water_bucket"
 const WORT := "wort_bucket"
+const CRUSHED_GRAIN := "crushed_grain"
 
 ## Температуры партии, °C.
 const HOT_TEMP := 90.0
@@ -193,6 +195,10 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 		WorldState.batch_quality["additive"] = additive
 	else:
 		WorldState.batch_quality.erase("additive")
+	# Дроблёное зерно рядом с котлом: +1 ведро сусла с закладки.
+	var grain_bonus := 0
+	if has_input(CRUSHED_GRAIN) and consume_item(CRUSHED_GRAIN, 1):
+		grain_bonus = 1
 
 	WorldState.batch_quality["boil"] = quality
 	# Числовое качество помешивания (0..1) — по образцу barrel_station «smoke».
@@ -213,20 +219,22 @@ func boil(quality: String = "ok", quality_score: float = 1.0, additive: String =
 	})
 	# Сусло — физически: в руки, в тачку или кучкой у котла. Тир 2–3 (медный
 	# кожух / паровая рубашка) даёт +1/+2 сусла с той же закладки.
-	give_output(WORT, 1 + tier_bonus())
+	give_output(WORT, 1 + tier_bonus() + grain_bonus)
+	var grain_note := " · дроблёное зерно: +1 сусло" if grain_bonus > 0 else ""
 	if additive == "berry":
-		EventBus.notification.emit("Сварено ягодное сусло! %.0f °C" % wort_temp())
+		EventBus.notification.emit("Сварено ягодное сусло! %.0f °C%s" % [wort_temp(), grain_note])
 	elif additive == "herbal":
-		EventBus.notification.emit("Сварено травяное сусло! %.0f °C" % wort_temp())
+		EventBus.notification.emit("Сварено травяное сусло! %.0f °C%s" % [wort_temp(), grain_note])
 	elif quality == "spilled":
 		if with_stirrer:
-			EventBus.notification.emit("Сусло убежало, но часть спасена — мешалка обдула его: можно в бочку")
+			EventBus.notification.emit("Сусло убежало, но часть спасена — мешалка обдула его: можно в бочку%s" % grain_note)
 		else:
-			EventBus.notification.emit("Сусло убежало, но часть спасена — остудите до 22–28 °C")
+			EventBus.notification.emit("Сусло убежало, но часть спасена — остудите до 22–28 °C%s" % grain_note)
 	elif with_stirrer:
-		EventBus.notification.emit("Мешалка размешала и обдула сусло: %.0f °C — можно сразу в бочку" % wort_temp())
+		EventBus.notification.emit("Мешалка размешала и обдула сусло: %.0f °C — можно сразу в бочку%s" % [wort_temp(), grain_note])
 	else:
-		EventBus.notification.emit("Сусло готово: %.0f °C — остудите до 22–28 °C" % wort_temp())
+		EventBus.notification.emit("Сусло готово: %.0f °C — остудите до 22–28 °C%s" % [wort_temp(), grain_note])
+	HutorScript.note_use("boiler")
 	return true
 
 

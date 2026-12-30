@@ -13,6 +13,7 @@ extends StationInteractable
 ## Обжарку по-прежнему выбирает игрок — автоматизация ускоряет, но не решает.
 
 const BakingScript := preload("res://ui/minigames/baking_minigame.gd")
+const HutorScript := preload("res://core/hutor.gd")
 
 const GRAIN := "rye_grain"
 const RUSKS := "rye_rusks"
@@ -127,6 +128,9 @@ func roast(roast_mode: String) -> bool:
 	if tier_gain > 0:
 		tail += " — печь тира %d дала ещё +%d" % [upgrade_tier(), tier_gain]
 	EventBus.notification.emit("Сухари готовы: обжарка %s%s" % [ROAST_NAMES[mode], tail])
+	HutorScript.note_use("oven")
+	if has_bread_cutter():
+		HutorScript.note_use("cutter")
 	return true
 
 

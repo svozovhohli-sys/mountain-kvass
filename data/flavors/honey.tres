@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="FlavorData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/flavor_data.gd" id="1_flv"]
+
+[resource]
+script = ExtResource("1_flv")
+id = "honey"
+display_name = "Медовый"
+base_price_min = 250
+base_price_max = 310
+recipe_ref = "recipe_bottle_honey"

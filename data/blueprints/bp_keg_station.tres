@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_keg_station"
+display_name = "Чертёж: Кеговая установка"
+machine_id = "keg_station"
+source_landmark = "hutor"
+required_resources = {
+"boards": 2,
+"scrap_metal": 4,
+"fine_boards": 1,
+}
+tier = 1
+description = "Стойка с краном и мойкой: разливает 12 бутылок одного сорта в кегу. С установкой пустая кега не нужна."

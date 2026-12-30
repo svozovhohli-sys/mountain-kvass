@@ -151,7 +151,7 @@ radio{on, track_index}, quest_step, quest_flags{}, active_label_id, labels{}, ba
 ## 11. Тесты и сборка
 
 Headless-тесты (`tests/`, запуск `godot --headless --path . --script tests/<name>.gd`, не параллелить):
-- `test_core.gd` (165) — реестр (счётчики items 31, blueprints 6, machines 6, recipes 7…), InputMap (включая `journal` = Enter), сейв-раундтрип, ID.
+- `test_core.gd` (165) — реестр (счётчики items 61, blueprints 16, machines 16, recipes 10, flavors 5…), InputMap (включая `journal` = Enter), сейв-раундтрип, ID.
 - `test_step2.gd` (139) — станции/мини-игры/физический слой предметов/радио.
 - `test_step3.gd` (560) — сцена, лесопилка (завал, штабель, пилорама, фургон, парник, пикап-границы), Пахарь (3 тира), экспортные заказы, тиры станков 2–3 и автопосадка парника, конвейер (лента/заедание/толчок), журнал, чит по F10 (и отсутствие кнопки чита в паузе), вместимость тачки 6 мест (в длинном цикле — тестовая фикстура на 10), кат-сцены этапов/финал, полный цикл до крафта.
 - `test_story.gd` (229) — сюжет, письма, этапы, ending UI, акты/школа (школа: квесты + станки + все 8 поручений горожан; флаг `school_unlocked` старых сейвов); **акты III–V в живой долине и городе**: 17 домов + 6 ориентиров + парковки (6 боксов) + 4 жителя + 6 ходячих + ярмарка + декор, рецепты и покупка, холод и утепление, 4 заказа Лыкова, личные квесты Степана/Нины/Игната и школа, три этапа ярмарки, шторм и починка (доски/лом + помощь соседа), «Легенда долины» (рецепт, сорт, бутылка, продажа 504 ₽), своя лавка и наценки, визит кредитора.
@@ -171,3 +171,15 @@ Headless-тесты (`tests/`, запуск `godot --headless --path . --script 
 - F9-загрузка во время интро/кат-сцен: `CutscenePlayer` тихо завершается, если камера исчезла; интро-оверлей после F9 может оставить игрока без ввода до Esc/Esc (известный баг).
 - Город — два павильона без домов и жителей (shortcut в `city_zone.gd`).
 - Первый кадр открытия UI-оверлеев даёт разовый подлаг (создание дерева карточек).
+
+## Хутор, 16 станков, новые сорта и роли (30.12.2026, вечер)
+
+- **Файлы**: `core/hutor.gd` (`Hutor`: открытие с Акта III, чертежи, дневные лимиты, погреб/выдержка, ящики/кеги, счётчики шторма); `stations/hutor/hutor_station.gd` (`HutorStation`, 12 видов: dryer, smokehouse, honey_extractor, cheese_dairy, keg_station, crate_packer, press, icehouse, crusher, mash_tun, cellar, rubble); `world/hutor/hutor_zone.gd` (зона x 36…58, z 20…40: изба, пасека с дымком, станции, забор, таблички; скрыта до `act3_done`, вызывает `Hutor.ensure_unlocked()`); `world/hutor/efim_npc.gd` (дед Ефим: молоко 10 ₽ ×2/день, имбирь 25 ₽ ×1/день); `world/landmarks/role_npc.gd` (driver/cook/judge для города); `world/valley/valley.gd` — `_ensure_hutor()`.
+- **Данные**: +30 предметов (3 бутылки smoky/honey/ginger, 10 ингредиентов и полуфабрикатов, `empty_keg`, `notebook_page_3`, 8 ящиков `crate_<sort>` и 8 кег `keg_<sort>`), +3 рецепта розлива, +3 сорта (FlavorData), +10 станков и +10 чертежей (`bp_<id>`, `source_landmark = "hutor"`). Итого в реестре: items 61, recipes 10, blueprints 16, machines 16, flavors 5.
+- **Сорта в бочке** (`barrel_station.gd`): копчёный/медовый/имбирный — только при `Hutor.is_open()`; `ferment` списывает `smoked_malt`/`honey`/`ginger`; ягодный/травяной настой с `berry_juice`/`herb_juice` даёт +1 бутылку; `boiler_station.gd` с `crushed_grain` — +1 ведро сусла; `bottling_station.gd` `product_for` знает новые сорта.
+- **Шторм**: счётчики `Hutor.note_use` в печи (`oven`/`cutter`), котле, бочке, розливе, штампе; `StoryQuests.maybe_start_storm` берёт `Hutor.pick_storm_stations()` (2 самых используемых из 6; сухарорезка → печь; равенство → печь и котёл) и пишет `quest_flags["storm_victims"]`; починка/помощь/`check_storm_done` работают по списку.
+- **Магазин** (`ui/shop_ui.gd`): продажа новых бутылок (`sell_smoked/honey/ginger`), опт `sell_wholesale(item_id)` для `crate_*`/`keg_*` (в `city_sales` и `own_shop`), `Hutor.consume_aged` во всех продажах (×1.27); в `SUPPLY_GOODS` добавлены milk 25, ginger 40, empty_keg 120; `ExportOrders.OFFERS` пополнены новыми бутылками, `driver_met` даёт ×1.1 к награде.
+- **Город**: `RoleNpcs` (`DriverNpc`, `CookNpc`, `Judge1..3`); `PhysProp`/`HeldItemModels` — цвета новых бутылок и золотая печать при `fair_golden_mark`; `creditor_visitor.gd` — сцена с камерой, журнал, выдача `notebook_page_3`.
+- **Рожь** (`plot_interactable.gd`): `RyeVisual/Stalks` (16 стеблей с листьями) + `RyeVisual/Ears` (колосья с зерном и остями; зелёные → золотые, к 100% поникшие); масштаб/цвет по стадиям роста.
+- **Миникарта**: метка «Хутор» на плане долины при `act3_done`.
+- **Тесты**: `test_hutor.gd` (227), `test_sorts_economy.gd` (126), `test_story_extras.gd` (33); `test_core` (165, новые счётчики реестра), `test_story` 229, `test_step3` 560, `test_city_help` 200, `test_step2` 139, `test_pickup` 103, `test_presets` 94, мини-игры 259/0, `--quit-after 60` чисто.

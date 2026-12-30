@@ -78,6 +78,12 @@ const RIPE_THRESHOLD := 0.999
 
 const STALK_HEIGHT := 0.8
 const STALK_COLOR := Color(0.66, 0.63, 0.28)
+## Палитра ржи по стадиям: сочно-зелёные всходы → соломенные стебли → золотые колосья.
+const GROW_GREEN := Color(0.30, 0.55, 0.22)
+const GROW_STRAW := Color(0.62, 0.66, 0.30)
+const RIPE_STRAW := Color(0.82, 0.70, 0.34)
+const EAR_GREEN := Color(0.52, 0.66, 0.28)
+const EAR_GOLD := Color(0.88, 0.69, 0.25)
 
 ## Колыхание ржи: мягкий маятник по Z (и чуть по X), амплитуда ~3°. Дёшево —
 ## только rotation у меша, ни скелетов, ни шейдеров, ни пересборки геометрии.
@@ -101,6 +107,10 @@ const TRAMPLE_JUMP_SPEED := -1.5
 @export var plot_id: String = "plot_01"
 
 var _visual: MeshInstance3D
+var _ears: MeshInstance3D
+var _ear_mesh_up: ArrayMesh
+var _ear_mesh_droop: ArrayMesh
+var _ear_material: StandardMaterial3D
 var _soil_marker: Node3D
 var _grow_accum := 0.0
 var _sway_time := 0.0
@@ -516,6 +526,10 @@ func _on_day_changed(_day: int, _time_of_day: float) -> void:
 # Визуал
 # ---------------------------------------------------------------------------
 
+## Рожь: объёмный куст из 16 стеблей с листьями и колосьями. Стебли и колосья —
+## два меша (2 draw calls на грядку): стебли зелёные в росте и соломенные к
+## спелости, колосья с зёрнами и остями появляются с середины роста, золотеют
+## и к 100% поникают.
 func _build_visual() -> void:
 	_soil_marker = Node3D.new()
 	_soil_marker.name = "RyeVisual"
@@ -529,38 +543,148 @@ func _build_visual() -> void:
 	_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_soil_marker.add_child(_visual)
 
+	_ear_material = StandardMaterial3D.new()
+	_ear_material.albedo_color = EAR_GOLD
+	_ear_material.roughness = 0.88
+	_ear_material.metallic_specular = 0.12
+	_ear_mesh_up = _build_ear_mesh(16.0, 0.0)
+	_ear_mesh_droop = _build_ear_mesh(56.0, 0.12)
+	_ears = MeshInstance3D.new()
+	_ears.name = "Ears"
+	_ears.mesh = _ear_mesh_up
+	_ears.material_override = _ear_material
+	_ears.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_soil_marker.add_child(_ears)
 
-## Шесть колосков в одной SurfaceTool-геометрии: 1 draw call на грядку.
+
+func _stalk_count() -> int:
+	return 16
+
+
+## Детерминированное размещение стеблей (золотой угол) и их высоты.
+func _stalk_layout() -> Array:
+	var out: Array = []
+	var count := _stalk_count()
+	var seed_v := float(absi(hash(plot_id)) % 997) * 0.01
+	for i in count:
+		var a := float(i) * 2.39996 + seed_v
+		var r := 0.16 + 0.46 * sqrt((float(i) + 0.5) / float(count))
+		var x := cos(a) * r * 1.08
+		var z := sin(a) * r * 0.92
+		var h := 0.78 + 0.16 * _rnd(seed_v, i * 7 + 1)
+		out.append({"x": x, "z": z, "h": h, "a": a, "seed": seed_v})
+	return out
+
+
+func _rnd(seed_v: float, k: int) -> float:
+	var v := sin(seed_v * 12.9898 + float(k) * 78.233) * 43758.5453
+	return v - floor(v)
+
+
 func _build_stalk_mesh() -> Mesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var spike := CylinderMesh.new()
-	spike.top_radius = 0.0
-	spike.bottom_radius = 0.035
-	spike.height = STALK_HEIGHT
-	spike.radial_segments = 4
-	spike.rings = 1
-	var offsets := [
-		Vector3(-0.55, 0.0, -0.30), Vector3(-0.05, 0.0, -0.42),
-		Vector3(0.48, 0.0, -0.26), Vector3(-0.42, 0.0, 0.26),
-		Vector3(0.10, 0.0, 0.40), Vector3(0.58, 0.0, 0.18),
-	]
-	var index := 0
-	for offset in offsets:
-		var lean := deg_to_rad(-8.0 + float(index) * 3.0)
-		var basis := Basis(Vector3.BACK, lean) if index % 2 == 0 else Basis(Vector3.RIGHT, lean)
-		basis = basis * Basis(Vector3.UP, float(index) * 0.9)
-		basis = basis.scaled(Vector3(1.0, 1.0, 1.0))
-		tool.append_from(spike, 0, Transform3D(basis, offset + Vector3(0.0, STALK_HEIGHT * 0.5, 0.0)))
-		index += 1
+	tool.set_smooth_group(0)
+	var stem := CylinderMesh.new()
+	stem.top_radius = 0.011
+	stem.bottom_radius = 0.019
+	stem.height = 1.0
+	stem.radial_segments = 4
+	stem.rings = 1
+	var leaf := CylinderMesh.new()
+	leaf.top_radius = 0.0
+	leaf.bottom_radius = 0.024
+	leaf.height = 0.34
+	leaf.radial_segments = 3
+	leaf.rings = 1
+	for raw in _stalk_layout():
+		var s: Dictionary = raw
+		var h := float(s["h"])
+		var bx := float(s["x"])
+		var bz := float(s["z"])
+		var lean_x := (_rnd(float(s["seed"]), int(s["h"] * 1000.0)) - 0.5) * 0.16
+		var lean_z := (_rnd(float(s["seed"]), int(s["h"] * 1000.0) + 1) - 0.5) * 0.16
+		var sb := Basis(Vector3.RIGHT, lean_x) * Basis(Vector3.BACK, lean_z)
+		tool.append_from(stem, 0, Transform3D(sb * Basis.from_scale(Vector3(1.0, h, 1.0)),
+			Vector3(bx, h * 0.5, bz)))
+		# Два узких листа в разные стороны на разной высоте.
+		for l in 2:
+			var la := float(s["a"]) + float(l) * PI + _rnd(float(s["seed"]), 50 + l) * 0.8
+			var ly := h * (0.30 + 0.24 * float(l))
+			var lb := Basis(Vector3.UP, la) * Basis(Vector3.RIGHT, 1.02)
+			var off := Vector3(cos(la), 0.0, -sin(la)) * 0.11
+			tool.append_from(leaf, 0, Transform3D(lb * Basis.from_scale(Vector3(1.0, 1.0, 0.42)),
+				Vector3(bx, ly, bz) + off + Vector3(0.0, 0.07, 0.0)))
 	return tool.commit()
 
 
 func _stalk_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
-	material.albedo_color = STALK_COLOR
-	material.roughness = 1.0
+	material.albedo_color = GROW_GREEN
+	material.roughness = 0.95
+	material.metallic_specular = 0.1
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return material
+
+
+## Колосья: на каждом стебле — веретеновидный колос с зерном (два эллипсоида)
+## и 7 длинных остей. tilt_deg — наклон колоса от вертикали наружу (поникший
+## колос клонится сильнее), droop — насколько опустить его вдоль стебля.
+func _build_ear_mesh(tilt_deg: float, droop: float) -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(0)
+	var grain := SphereMesh.new()
+	grain.radius = 1.0
+	grain.height = 2.0
+	grain.radial_segments = 6
+	grain.rings = 4
+	var awn := CylinderMesh.new()
+	awn.top_radius = 0.0
+	awn.bottom_radius = 0.0055
+	awn.height = 1.0
+	awn.radial_segments = 3
+	awn.rings = 1
+	for raw in _stalk_layout():
+		var s: Dictionary = raw
+		var h := float(s["h"])
+		var bx := float(s["x"])
+		var bz := float(s["z"])
+		var seed_v := float(s["seed"])
+		var out_dir := Vector2(bx, bz)
+		if out_dir.length() < 0.02:
+			out_dir = Vector2(0.01, 0.0)
+		out_dir = out_dir.normalized()
+		var tilt := deg_to_rad(tilt_deg + (_rnd(seed_v, int(h * 1000.0) + 3) - 0.5) * 14.0)
+		# Ось колоса: наружу от куста + вверх; при поникании — сильнее вбок и вниз.
+		var dir := Vector3(out_dir.x * sin(tilt), cos(tilt), out_dir.y * sin(tilt)).normalized()
+		var base := Vector3(bx, h - droop * 0.6, bz)
+		var eb := _basis_from_y(dir) * Basis.from_scale(Vector3(0.046, 0.125, 0.046))
+		tool.append_from(grain, 0, Transform3D(eb, base + dir * 0.09))
+		tool.append_from(grain, 0, Transform3D(eb * Basis.from_scale(Vector3(0.82, 0.9, 0.82)),
+			base + dir * 0.2))
+		# Ости: веером вокруг верхушки колоса, продолжают ось.
+		var side := dir.cross(Vector3.UP)
+		if side.length() < 0.05:
+			side = Vector3.RIGHT
+		side = side.normalized()
+		var up2 := side.cross(dir).normalized()
+		for k in 7:
+			var ang := TAU * float(k) / 7.0 + _rnd(seed_v, k + 11) * 0.5
+			var spread := 0.16 if k > 0 else 0.0
+			var ad := (dir + (side * cos(ang) + up2 * sin(ang)) * spread).normalized()
+			var alen := 0.14 + 0.06 * _rnd(seed_v, k + 21)
+			var ab := _basis_from_y(ad) * Basis.from_scale(Vector3(1.0, alen, 1.0))
+			tool.append_from(awn, 0, Transform3D(ab, base + dir * 0.26))
+	return tool.commit()
+
+
+func _basis_from_y(dir: Vector3) -> Basis:
+	var y := dir.normalized()
+	var ref := Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.FORWARD
+	var x := ref.cross(y).normalized()
+	var z := x.cross(y).normalized()
+	return Basis(x, y, z)
 
 
 func _refresh_visual() -> void:
@@ -569,16 +693,31 @@ func _refresh_visual() -> void:
 	var plot := WorldState.get_plot(plot_id)
 	var has_crop := not String(plot.get("crop", "")).is_empty()
 	_visual.visible = has_crop
+	if _ears != null:
+		_ears.visible = false
 	if not has_crop:
 		return
 	var growth := clampf(float(plot.get("growth", 0.0)), GROWTH_START, 1.0)
-	# 0.2 роста — едва проклюнувшиеся всходы, 1.0 — полный рост.
-	var scale_y := lerpf(0.35, 1.0, inverse_lerp(GROWTH_START, 1.0, growth))
-	_visual.scale = Vector3(1.0, scale_y, 1.0)
-	var tint := Color(0.55, 0.62, 0.30).lerp(STALK_COLOR, inverse_lerp(GROWTH_START, 1.0, growth))
-	var material := _visual.material_override as StandardMaterial3D
-	if material != null:
-		material.albedo_color = tint
+	var t := inverse_lerp(GROWTH_START, 1.0, growth)
+	# 0.2 роста — низкие всходы, 1.0 — высокий густой стеблестой.
+	var plant_scale := Vector3(lerpf(0.55, 1.0, t), lerpf(0.15, 1.0, t), lerpf(0.55, 1.0, t))
+	_visual.scale = plant_scale
+	var stem_col := GROW_GREEN.lerp(GROW_STRAW, smoothstep(0.45, 0.85, t))
+	stem_col = stem_col.lerp(RIPE_STRAW, smoothstep(0.85, 1.0, t))
+	var sm := _visual.material_override as StandardMaterial3D
+	if sm != null:
+		sm.albedo_color = stem_col
+	if _ears == null:
+		return
+	var ear_t := smoothstep(0.26, 0.6, t)
+	_ears.visible = ear_t > 0.02
+	if not _ears.visible:
+		return
+	var es := lerpf(0.45, 1.0, ear_t)
+	_ears.scale = plant_scale * es
+	var ear_col := EAR_GREEN.lerp(EAR_GOLD, smoothstep(0.5, 0.94, t))
+	_ear_material.albedo_color = ear_col
+	_ears.mesh = _ear_mesh_droop if growth >= RIPE_THRESHOLD else _ear_mesh_up
 
 
 ## Маятник: колосья клонятся от корня (пивот меша — на уровне почвы).
@@ -586,5 +725,10 @@ func _animate_sway() -> void:
 	if _visual == null or not _visual.visible:
 		return
 	var phase := _sway_time * SWAY_SPEED
-	_visual.rotation.z = sin(phase) * SWAY_AMPLITUDE
-	_visual.rotation.x = sin(phase * 0.63 + 1.1) * SWAY_AMPLITUDE * 0.5
+	var rz := sin(phase) * SWAY_AMPLITUDE
+	var rx := sin(phase * 0.63 + 1.1) * SWAY_AMPLITUDE * 0.5
+	_visual.rotation.z = rz
+	_visual.rotation.x = rx
+	if _ears != null:
+		_ears.rotation.z = rz
+		_ears.rotation.x = rx

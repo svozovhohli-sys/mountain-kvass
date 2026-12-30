@@ -25,7 +25,8 @@ const PHYS_MASK := 1
 
 const BOTTLE_IDS: Array[String] = [
 	"bottle_kvass_classic", "bottle_kvass_okroshka", "bottle_kvass_berry",
-	"bottle_kvass_herbal", "bottle_kvass_legend", "vinegar_kvass", "empty_bottle",
+	"bottle_kvass_herbal", "bottle_kvass_legend", "bottle_kvass_smoked",
+	"bottle_kvass_honey", "bottle_kvass_ginger", "vinegar_kvass", "empty_bottle",
 	"bottle_vinegar",
 ]
 ## Масштаб мировой бутылки: общий для модели и коллизии.
@@ -93,6 +94,14 @@ const CLASSIC_LABEL := Color(0.92, 0.86, 0.66)
 const OKROSHKA_LABEL := Color(0.86, 0.90, 0.74)
 const VINEGAR_LABEL := Color(0.90, 0.90, 0.86)
 const LABEL_ACCENT := Color(0.45, 0.14, 0.12)
+const SMOKED_GLASS := Color(0.26, 0.14, 0.08)
+const SMOKED_LABEL := Color(0.72, 0.56, 0.40)
+const HONEY_GLASS := Color(0.62, 0.40, 0.10)
+const HONEY_LABEL := Color(0.96, 0.83, 0.42)
+const GINGER_GLASS := Color(0.42, 0.30, 0.13)
+const GINGER_LABEL := Color(0.93, 0.82, 0.58)
+## Золотая печать ярмарки (флаг fair_golden_mark): поясок и медальон на этикетке.
+const GOLD_FOIL := Color(0.88, 0.70, 0.26)
 
 ## id предмета. Меняется до add_child(), модель строится в _ready().
 @export var item_id: String = "bottle_kvass_classic"
@@ -362,6 +371,15 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 		"bottle_kvass_legend":
 			glass = LEGEND_GLASS
 			label = LEGEND_LABEL
+		"bottle_kvass_smoked":
+			glass = SMOKED_GLASS
+			label = SMOKED_LABEL
+		"bottle_kvass_honey":
+			glass = HONEY_GLASS
+			label = HONEY_LABEL
+		"bottle_kvass_ginger":
+			glass = GINGER_GLASS
+			label = GINGER_LABEL
 		"vinegar_kvass", "bottle_vinegar":
 			glass = VINEGAR_GLASS
 			label = VINEGAR_LABEL
@@ -382,6 +400,10 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 		label_part.material_override = label_material(label_id, label)
 		_add_cylinder(root, 0.0475, 0.014, -0.005, LABEL_ACCENT, 0.9)
 		_add_cylinder(root, 0.021, 0.03, 0.165, CORK_COLOR, 0.95)
+		# Золотая печать ярмарки: золотой поясок поверх этикетки и ободок под горлышком.
+		if has_golden_mark() and p_item_id.begins_with("bottle_kvass_"):
+			_add_cylinder(root, 0.0482, 0.020, -0.035, GOLD_FOIL, 0.32)
+			_add_cylinder(root, 0.0478, 0.008, 0.004, GOLD_FOIL, 0.32)
 	else:
 		var empty_glass := _glass_material(EMPTY_GLASS)
 		for part: MeshInstance3D in [body, shoulder, neck]:
@@ -391,6 +413,15 @@ static func _bottle(root: Node3D, p_item_id: String, p_label_id: String) -> void
 		var part := child as Node3D
 		part.position *= BOTTLE_SCALE
 		part.scale *= BOTTLE_SCALE
+
+
+## Золотой знак качества ярмарки (Акт IV): золотая печать на бутылках кваса.
+static func has_golden_mark() -> bool:
+	var world := _autoload("WorldState")
+	if world == null:
+		return false
+	var flags: Variant = world.get("quest_flags")
+	return flags is Dictionary and bool((flags as Dictionary).get("fair_golden_mark", false))
 
 
 ## Моток верёвки: три витка толстой кручёной верёвки друг на друге и хвост,

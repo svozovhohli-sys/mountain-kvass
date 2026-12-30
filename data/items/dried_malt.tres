@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = "dried_malt"
+display_name = "Сушёный солод"
+description = "Просушенное ржаное зерно для копчения. Делается в сушилке на хуторе."
+tags = Array[String](["ingredient", "malt"])
+stack_max = 12
+base_price = 35
+label_slot = false

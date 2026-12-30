@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_crusher"
+display_name = "Чертёж: Крупорушка"
+machine_id = "crusher"
+source_landmark = "hutor"
+required_resources = {
+"pine_wood": 2,
+"scrap_metal": 3,
+}
+tier = 1
+description = "Жернова на ручном приводе: дробит ржаное зерно. С ней из 2 мер зерна выходит 3 меры дроблёного."

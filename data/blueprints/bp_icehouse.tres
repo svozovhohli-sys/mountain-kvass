@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_icehouse"
+display_name = "Чертёж: Ледник"
+machine_id = "icehouse"
+source_landmark = "hutor"
+required_resources = {
+"boards": 3,
+"cloth": 2,
+"scrap_metal": 1,
+}
+tier = 1
+description = "Ларь со льдом: мгновенно остужает горячее сусло в котле до рабочей температуры и хранит молоко, сыр и мёд."

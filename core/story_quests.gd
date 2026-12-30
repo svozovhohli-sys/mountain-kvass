@@ -89,9 +89,16 @@ const FAIR_STAGES: Array = [
 	},
 ]
 
-## Шторм ломает два самых используемых станка; чинятся досками и ломом или
+## Шторм ломает два самых используемых станка из шести (Hutor.pick_storm_stations);
+## список жертв хранится в quest_flags["storm_victims"], старые сейвы без ключа
+## и шторм при равных счётчиках ломают печь и котёл. Чинятся досками и ломом или
 ## бесплатно — разговором с одним из trio (Степан / Нина / Игнат).
 const STORM_STATIONS: Array[String] = ["stepan_oven_01", "stepan_boiler_01"]
+const STORM_VICTIMS_KEY := "storm_victims"
+const STORM_STATION_TITLES := {
+	"stepan_oven_01": "печь", "stepan_boiler_01": "котёл", "stepan_barrel_01": "бочка",
+	"stepan_bottling_01": "розлив", "stepan_labels_01": "стол этикеток",
+}
 const STORM_REPAIR_COST := {"boards": 2, "scrap_metal": 1}
 
 # ---------------------------------------------------------------------------
@@ -434,18 +441,49 @@ static func storm_active() -> bool:
 	return _flag("storm_active")
 
 
+## Станции, сломанные текущим штормом (quest_flags["storm_victims"]); старый
+## сейв без ключа — печь и котёл.
+static func storm_victims() -> Array[String]:
+	var out: Array[String] = []
+	var raw: Variant = WorldState.quest_flags.get(STORM_VICTIMS_KEY, null)
+	if raw is Array:
+		for item in raw:
+			var sid := String(item)
+			if Ids.is_valid_id(sid) and not out.has(sid):
+				out.append(sid)
+	if out.is_empty():
+		for sid in STORM_STATIONS:
+			out.append(sid)
+	return out
+
+
 ## Запустить шторм, когда пройдена летняя ярмарка (fair_stage >= 2) и он ещё не
-## пережит. Ломает печь и котёл (payload.broken = true).
+## пережит. Ломает два самых используемых станка (payload.broken = true).
 static func maybe_start_storm() -> bool:
 	if _flag("storm_active") or _flag("storm_survived"):
 		return false
 	if _flag_int("fair_stage") < 2:
 		return false
+	var victims: Array[String] = []
+	var hutor_script: Script = load("res://core/hutor.gd")
+	if hutor_script != null:
+		var picked: Variant = hutor_script.call("pick_storm_stations")
+		if picked is Array:
+			for item in picked:
+				var sid := String(item)
+				if Ids.is_valid_id(sid) and not victims.has(sid):
+					victims.append(sid)
+	if victims.is_empty():
+		victims = STORM_STATIONS.duplicate()
 	WorldState.quest_flags["storm_active"] = true
-	for station_id in STORM_STATIONS:
+	WorldState.quest_flags[STORM_VICTIMS_KEY] = victims.duplicate()
+	for station_id in victims:
 		_set_broken(station_id, true)
+	var titles: Array[String] = []
+	for sid in victims:
+		titles.append(String(STORM_STATION_TITLES.get(sid, sid)))
 	EventBus.notification.emit(
-		"Большой шторм! Ветер повалил два станка — печь и котёл. Почините их (2 доски + 1 лом) или попросите помощи у соседей.")
+		"Большой шторм! Ветер повалил два станка — %s. Почините их (2 доски + 1 лом) или попросите помощи у соседей." % " и ".join(titles))
 	EventBus.state_changed.emit("storm_started")
 	return true
 
@@ -477,11 +515,11 @@ static func repair_station(tree: SceneTree, origin: Vector3, station_id: String)
 	return {"ok": true}
 
 
-## Бесплатная починка «руками соседа»: первый сломанный станок, иначе "".
+## Бесплатная починка «руками соседа»: первый сломанный станок из жертв шторма, иначе "".
 static func help_repair_station() -> String:
 	if not _flag("storm_active"):
 		return ""
-	for station_id in STORM_STATIONS:
+	for station_id in storm_victims():
 		if station_broken(station_id):
 			_set_broken(station_id, false)
 			check_storm_done()
@@ -489,11 +527,11 @@ static func help_repair_station() -> String:
 	return ""
 
 
-## Шторм пережит, когда оба станка снова работают.
+## Шторм пережит, когда все станки-жертвы снова работают.
 static func check_storm_done() -> bool:
 	if not _flag("storm_active"):
 		return false
-	for station_id in STORM_STATIONS:
+	for station_id in storm_victims():
 		if station_broken(station_id):
 			return false
 	WorldState.quest_flags["storm_active"] = false

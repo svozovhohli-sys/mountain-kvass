@@ -316,6 +316,15 @@ func _draw() -> void:
 			draw_string(ThemeDB.fallback_font, sp + Vector2(8, 4), label_text,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.96, 0.85))
 
+	# Хутор (открывается с Акта III): метка на плане долины.
+	if bool(WorldState.quest_flags.get("act3_done", false)):
+		var hp := _to_screen(Vector3(47.0, 0.0, 30.0), anchor, center, scale_px)
+		var hsp := _clamp_marker(hp, limit, 6.0)
+		_draw_marker(hsp, "diamond", Color(0.95, 0.78, 0.36), 6.0)
+		if _expanded and limit.has_point(hp):
+			draw_string(ThemeDB.fallback_font, hsp + Vector2(8, 4), "Хутор",
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 0.96, 0.85))
+
 	for fp in _forage_points:
 		_draw_marker(_clamp_marker(_to_screen(fp, anchor, center, scale_px), limit, 3.5),
 			"circle", FORAGE_COLOR, 3.5)

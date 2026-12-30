@@ -17,6 +17,8 @@ const STATUS_EXPIRED := "expired"
 
 ## Множитель награды против обычной цены (Q23: экспорт платит ×3).
 const MULTIPLIER := 3.0
+## Бонус водителя (флаг driver_met): итоговая награда экспортного заказа +10%.
+const DRIVER_BONUS := 1.1
 const MIN_PER_DAY := 1
 const MAX_PER_DAY := 2
 const HISTORY_KEEP_DAYS := 3
@@ -60,6 +62,33 @@ const OFFERS: Array = [
 		"icon": "bottle_herbal",
 		"customer": "Городская лечебница",
 		"note": "Травяной — для больных и выздоравливающих: мягкий, луговой.",
+	},
+	{
+		"item_id": "bottle_kvass_smoked",
+		"title": "Копчёный квас",
+		"base_price": 260,
+		"qty_min": 4, "qty_max": 8,
+		"icon": "bottle_smoked",
+		"customer": "Трактир «У заставы»",
+		"note": "Копчёный к дичи и копчёностям: гости спрашивают дымок и ржаную корку.",
+	},
+	{
+		"item_id": "bottle_kvass_honey",
+		"title": "Медовый квас",
+		"base_price": 280,
+		"qty_min": 4, "qty_max": 8,
+		"icon": "bottle_honey",
+		"customer": "Кондитерская «Медовый ряд»",
+		"note": "Медовый — на витрину и к пряникам: мягкий, золотистый, с пасеки.",
+	},
+	{
+		"item_id": "bottle_kvass_ginger",
+		"title": "Имбирный квас",
+		"base_price": 250,
+		"qty_min": 4, "qty_max": 8,
+		"icon": "bottle_ginger",
+		"customer": "Городская чайная",
+		"note": "Имбирный согревает в стужу: чайная берёт его к открытию сезона.",
 	},
 	{
 		"item_id": "boards",
@@ -161,6 +190,9 @@ static func deliver(order_id: String, tree: SceneTree = null, origin := Vector3.
 		return {"ok": false, "error": "not_enough"}
 
 	var reward := int(order.get("reward", 0))
+	# Бонус водителя: заказ, созданный до знакомства с водителем, тоже получает +10%.
+	if bool(WorldState.quest_flags.get("driver_met", false)) and not bool(order.get("driver_bonus", false)):
+		reward = int(round(float(reward) * DRIVER_BONUS))
 	if reward > 0:
 		WorldState.apply_intent({"action": "add_money", "amount": reward})
 	order["status"] = STATUS_DONE
@@ -199,6 +231,8 @@ static func _generate(day: int) -> void:
 		pool.remove_at(pick)
 		var qty := rng.randi_range(int(offer.get("qty_min", 1)), int(offer.get("qty_max", 1)))
 		var base_price := int(offer.get("base_price", 0))
+		var driver_bonus := bool(WorldState.quest_flags.get("driver_met", false))
+		var reward_mult := MULTIPLIER * (DRIVER_BONUS if driver_bonus else 1.0)
 		created.append({
 			"id": Ids.make_export_id(day, index + 1),
 			"item_id": String(offer.get("item_id", "")),
@@ -209,7 +243,8 @@ static func _generate(day: int) -> void:
 			"qty": qty,
 			"base_price": base_price,
 			"multiplier": MULTIPLIER,
-			"reward": int(round(float(base_price) * float(qty) * MULTIPLIER)),
+			"driver_bonus": driver_bonus,
+			"reward": int(round(float(base_price) * float(qty) * reward_mult)),
 			"created_day": day,
 			"deadline_day": day + rng.randi_range(DEADLINE_MIN, DEADLINE_MAX),
 			"status": STATUS_ACTIVE,

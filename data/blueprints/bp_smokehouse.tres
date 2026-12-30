@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="BlueprintData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://data/blueprint_data.gd" id="1_bp"]
+
+[resource]
+script = ExtResource("1_bp")
+id = "bp_smokehouse"
+display_name = "Чертёж: Коптильня"
+machine_id = "smokehouse"
+source_landmark = "hutor"
+required_resources = {
+"boards": 3,
+"pine_wood": 2,
+"scrap_metal": 2,
+}
+tier = 1
+description = "Дощатый шкаф с дымком: коптит сушёный солод. На хуторе даёт +1 копчёный солод к закладке."
