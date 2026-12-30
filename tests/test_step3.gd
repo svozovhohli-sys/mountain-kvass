@@ -189,8 +189,8 @@ func _test_sawmill() -> void:
 	var logs := get_nodes_in_group("sawmill_block_log")
 	_check_eq(logs.size(), 16, "завал на въезде: 16 брёвен-пропов")
 	var first_log: Node = logs[0] if not logs.is_empty() else null
-	_check(first_log != null and String(first_log.get("item_id")) == "pine_wood",
-		"бревно завала — физический проп pine_wood")
+	_check(first_log != null and String(first_log.get("item_id")) == "sawmill_log",
+		"бревно завала — физический проп sawmill_log")
 	_check(first_log != null and bool(first_log.get("freeze")),
 		"брёвна завала заморожены, пока лежат в куче")
 	_check(_node("Sawmill/YardColliders") != null, "у двора есть коллизии (столбы, станок, грузовик)")
@@ -207,7 +207,7 @@ func _test_sawmill() -> void:
 
 	# Штабель: 15 брёвен уже лежат, шестнадцатое несём в руках.
 	_world.quest_flags["sawmill_stack_logs"] = 15
-	_carry.call("pick_up", "pine_wood")
+	_carry.call("pick_up", "sawmill_log")
 	var stack := _node("Sawmill/SawmillStack")
 	_check(String(stack.call("get_prompt", _player)).contains("[E] Сложить брёвна"),
 		"штабель предлагает сложить брёвна, когда есть что нести")
@@ -243,7 +243,7 @@ func _test_sawmill() -> void:
 		_check(ItemAccessScript.count_near(self, machine.global_position, "fine_boards") >= 1,
 			"пилорама выдала улучшенную доску")
 		# Штабель принимает и новые брёвна на пилораму (сверх 16).
-		_carry.call("pick_up", "pine_wood")
+		_carry.call("pick_up", "sawmill_log")
 		stack.call("interact", _player)
 		_check_eq(int(stack.call("stored")), 15, "после расчистки штабель принимает брёвна на пилораму")
 	# Фургон: после расчистки у пилорамы появился двигатель-проп, в грузовик его,
@@ -277,7 +277,7 @@ func _test_sawmill() -> void:
 		_check(String(van.call("get_alt_prompt", _player)).contains("Выгрузить"),
 			"у фургона есть [R] выгрузить")
 		van.call("alt_interact", _player)
-		_check_eq(int(van.call("items").size()), 0, "фургон выгружен")
+		_check_eq(int((van.get("items") as Array).size()), 0, "фургон выгружен")
 		_check(ItemAccessScript.count_near(self, van.global_position, "boards") >= 1,
 			"выгруженные доски остались физически у фургона")
 		_world.quest_flags.erase("van_built")
@@ -288,16 +288,18 @@ func _test_sawmill() -> void:
 
 	# Парник: до стройки скрыт, после craft_machine("greenhouse") виден и ускоряет рожь.
 	var plot_script: GDScript = load("res://stations/milling/plot_interactable.gd")
-	var greenhouse := _node("GreenhouseProp")
-	_check(greenhouse != null, "узел GreenhouseProp создаётся в долине")
+	var greenhouse := _node("Sawmill/GreenhouseProp")
+	_check(greenhouse != null, "узел GreenhouseProp создаётся на лесопилке")
 	if greenhouse != null:
 		_check(not bool(greenhouse.get("_prop").visible), "до стройки парник скрыт")
+		_check(not bool(greenhouse.get("_glass").visible), "до стройки стёкла парника скрыты")
 		_check(not bool(greenhouse.call("is_built")), "до стройки парник не построен")
 		_check(is_equal_approx(float(plot_script.call("growth_multiplier")), 1.0),
 			"без парника рост ржи ×1.0")
 		_world.apply_intent({"action": "craft_machine", "machine_id": "greenhouse"})
 		_check(bool(greenhouse.call("is_built")), "craft_machine(greenhouse) строит парник")
 		_check(bool(greenhouse.get("_prop").visible), "построенный парник виден")
+		_check(bool(greenhouse.get("_glass").visible), "стёкла построенного парника видны")
 		_check(is_equal_approx(float(plot_script.call("growth_multiplier")), 2.0),
 			"с парником рост ржи ×2.0")
 		(_world.machines_built as Array).erase("greenhouse")

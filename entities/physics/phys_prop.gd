@@ -137,7 +137,7 @@ func _ready() -> void:
 	add_to_group("phys_prop")
 	collision_layer = PHYS_LAYER
 	collision_mask = PHYS_MASK
-	mass = bottle_mass if is_bottle(item_id) else material_mass
+	mass = bottle_mass if is_bottle(item_id) else (18.0 if item_id == "sawmill_log" else material_mass)
 	_build()
 
 
@@ -284,6 +284,8 @@ static func build_visual(p_item_id: String, label_id: String = "") -> Node3D:
 	elif p_item_id == "pine_wood" or p_item_id == "wood" \
 			or p_item_id == "firewood":
 		_logs(root, PINE_BARK, PINE_CUT, Color(0.0, 0.0, 0.0, 0.0))
+	elif p_item_id == "sawmill_log":
+		_sawmill_log(root)
 	elif p_item_id == "cloth":
 		_cloth(root)
 	elif p_item_id == "scrap_metal":
@@ -324,6 +326,8 @@ static func build_shape(p_item_id: String) -> Shape3D:
 			box.size = Vector3(0.18, 0.24, 0.14)
 		"pine_wood", "birch_wood", "wood", "firewood":
 			box.size = Vector3(0.36, 0.22, 0.26)
+		"sawmill_log":
+			box.size = Vector3(3.6, 0.5, 0.5)
 		"cloth":
 			box.size = Vector3(0.34, 0.24, 0.26)
 		"scrap_metal":
@@ -483,6 +487,70 @@ static func _logs(root: Node3D, bark: Color, cut: Color, mark: Color) -> void:
 	if mark.a > 0.0:
 		var mark_node := _finish_part(root, mark_tool, mark, 0.95)
 		mark_node.name = "LogsMarks"
+
+
+## Длинное бревно с завала лесопилки: 3.6 м вдоль локальной X, торцы с
+## годовыми кольцами, волнистая кора, пара сучков. Тот же силуэт, что у брёвен
+## штабеля (sawmill_stack._log_mesh), поэтому штабель и завал читаются одним
+## материалом. Низ на y = -0.25 (дно коллайдера 3.6 × 0.5 × 0.5).
+static func _sawmill_log(root: Node3D) -> void:
+	var bark := Color(0.44, 0.29, 0.17)
+	var bark_light := Color(0.55, 0.38, 0.22)
+	var cut := Color(0.83, 0.67, 0.44)
+	var half := 1.8
+	var bark_tool := SurfaceTool.new()
+	bark_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cut_tool := SurfaceTool.new()
+	cut_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var knot_tool := SurfaceTool.new()
+	knot_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Ось бревна — локальная Y детали вращения, basis кладёт её вдоль X.
+	var basis := Basis(Vector3.BACK, PI * 0.5)
+	# Кора: лёгкая конусность (комель толще) и мягкая продольная волна.
+	var profile: Array = [
+		Vector2(0.222, -half), Vector2(0.238, -half + 0.06), Vector2(0.247, -1.0),
+		Vector2(0.239, -0.35), Vector2(0.250, 0.4), Vector2(0.263, 1.1),
+		Vector2(0.262, half - 0.06), Vector2(0.250, half),
+	]
+	_add_fluted_lathe(bark_tool, profile, 36, 0.27, 10, 0.06,
+		[0.0, 0.6, 1.0, 0.8, 1.0, 0.9, 0.6, 0.0], basis, Vector3.ZERO)
+	# Торцы: светлый срез с двумя кольцами-канавками (годичные кольца).
+	for end: float in [-1.0, 1.0]:
+		var r := 0.222 if end < 0.0 else 0.250
+		var face: Array = [
+			Vector2(r, 0.0), Vector2(r, 0.008), Vector2(r * 0.97, 0.016),
+			Vector2(r * 0.92, 0.022), Vector2(r * 0.72, 0.022),
+			Vector2(r * 0.66, 0.016), Vector2(r * 0.62, 0.022),
+			Vector2(r * 0.40, 0.022), Vector2(r * 0.34, 0.016),
+			Vector2(r * 0.30, 0.022), Vector2(r * 0.16, 0.024), Vector2(0.0, 0.026),
+		]
+		var end_basis := basis if end > 0.0 else basis * Basis(Vector3.RIGHT, PI)
+		_lathe_tris(cut_tool, face, 24, 0.0, end_basis, basis * Vector3(0.0, end * half, 0.0))
+		# Тёмное колечко коры у самого торца — граница среза и ствола.
+		_lathe_tris(bark_tool, [Vector2(r + 0.004, -0.004), Vector2(r + 0.004, 0.004),
+			Vector2(r - 0.004, 0.004), Vector2(r - 0.004, -0.004)], 24, 0.0,
+			end_basis, basis * Vector3(0.0, end * half, 0.0))
+	# Сучки: короткие отростки в коре со срезом на конце (светлее коры).
+	var knots := [
+		[Vector3(0.0, -0.85, 0.0), 50.0, 0.052, 0.250],
+		[Vector3(0.0, 0.35, 0.0), 195.0, 0.044, 0.256],
+		[Vector3(0.0, 1.15, 0.0), 300.0, 0.058, 0.260],
+	]
+	for knot: Array in knots:
+		var angle := deg_to_rad(float(knot[1]))
+		var dir := Vector3(sin(angle), 0.0, cos(angle))
+		var kr := float(knot[2])
+		var stub_basis := basis * Basis(Quaternion(Vector3.UP, dir))
+		var at: Vector3 = (knot[0] as Vector3) + dir * (float(knot[3]) - 0.02)
+		var stub_at := basis * at
+		_add_fluted_lathe(knot_tool, [Vector2(kr * 1.15, -0.06), Vector2(kr, 0.01),
+			Vector2(kr * 0.9, 0.045), Vector2(kr * 0.74, 0.06)], 14, 0.0, 6, 0.12,
+			[0.0, 1.0, 0.8, 0.0], stub_basis, stub_at)
+		_lathe_tris(cut_tool, [Vector2(kr * 0.76, 0.056), Vector2(kr * 0.72, 0.07),
+			Vector2(kr * 0.44, 0.08), Vector2(0.0, 0.083)], 14, 0.0, stub_basis, stub_at)
+	_finish_part(root, bark_tool, bark, 0.95).name = "SawmillLogBark"
+	_finish_part(root, knot_tool, bark_light, 0.92).name = "SawmillLogKnots"
+	_finish_part(root, cut_tool, cut, 0.88).name = "SawmillLogCut"
 
 
 ## Стопка досок: три плашки со светлой гранью и тёмными торцами; улучшенные —

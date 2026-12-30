@@ -16,6 +16,9 @@ extends RefCounted
 ##     лесная добыча, а для незнакомого id — брусок по цвету/пропорции из тегов.
 
 const TARGET_SIZE := 0.26
+## Бревно с лесопилки (sawmill_log): длинная модель в руках, чтобы читалась
+## тем же 3.6-метровым бревном, что и в завале.
+const SAWMILL_LOG_HOLD_SIZE := 1.15
 
 ## Цвета стекла и этикетки по сорту: [стекло, бумага этикетки].
 const BOTTLE_COLORS := {
@@ -68,6 +71,8 @@ static func build(item_id: String, label_id: String = "") -> Node3D:
 		_rusks(root)
 	elif item_id == "firewood":
 		_logs(root)
+	elif item_id == "sawmill_log":
+		_from_phys_prop(root, item_id)
 	elif PHYS_PROP_IDS.has(item_id):
 		_from_phys_prop(root, item_id)
 	elif item_id == "forest_berries":
@@ -84,7 +89,9 @@ static func build(item_id: String, label_id: String = "") -> Node3D:
 	else:
 		_fallback(root, item_id)
 
-	_prepare(root)
+	# Бревно с лесопилки — длинное: в руках показываем его крупнее (1.1 м),
+	# чтобы читалось тем же бревном, что лежит в завале, а не щепкой.
+	_prepare(root, SAWMILL_LOG_HOLD_SIZE if item_id == "sawmill_log" else TARGET_SIZE)
 	return root
 
 
@@ -1045,12 +1052,12 @@ static func _tags_of(item_id: String) -> Array:
 # Подгонка под viewmodel: центр снизу, общий масштаб, без теней
 # ---------------------------------------------------------------------------
 
-## Ставит модель на начало координат (центр дна) и приводит к TARGET_SIZE.
-static func _prepare(root: Node3D) -> void:
+## Ставит модель на начало координат (центр дна) и приводит к target_size.
+static func _prepare(root: Node3D, target_size: float = TARGET_SIZE) -> void:
 	var bounds := _bounds(root)
 	var biggest := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
 	if biggest > 0.0001:
-		var factor := TARGET_SIZE / biggest
+		var factor := target_size / biggest
 		var center := bounds.get_center()
 		var bottom_center := Vector3(center.x, bounds.position.y, center.z)
 		for child in root.get_children():

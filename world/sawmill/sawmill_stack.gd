@@ -12,7 +12,7 @@ const STACK_GROUP := "sawmill_stack"
 const TOTAL := 16
 ## Предел склада на пилораме после расчистки (штабель — площадка пилорамы).
 const MAX_STORED := 60
-const ITEM_ID := "pine_wood"
+const ITEM_ID := "sawmill_log"
 const ITEM_TITLE := "сосновые брёвна"
 const COUNT_FLAG := "sawmill_stack_logs"
 const StoryScript := preload("res://core/story.gd")
@@ -21,7 +21,14 @@ const BARK := Color(0.46, 0.30, 0.17)
 const CUT := Color(0.84, 0.70, 0.46)
 
 ## Пирамида брёвен: [ярус, сдвиг по Z от центра штабеля]; 6+4+3+2+1 = 16.
+## Бревно штабеля — то же 3.6-метровое бревно, что лежит в завале (sawmill_log).
 const LAYER_COUNTS: Array[int] = [6, 4, 3, 2, 1]
+const LOG_RADIUS := 0.25
+const LOG_HALF := 1.8
+const STACK_BASE_Y := 0.14
+## Шаг ярусов: 2r·sin(60°) — верхние брёвна лежат в ложбинах нижних.
+const LAYER_STEP := 0.433
+const LOG_Z_STEP := 0.52
 
 var _stack_mm: MultiMesh
 var _label: Label3D
@@ -59,7 +66,7 @@ func take_log(count: int = 1) -> bool:
 
 func _build_collision() -> void:
 	var shape := BoxShape3D.new()
-	shape.size = Vector3(2.9, 2.4, 3.2)
+	shape.size = Vector3(3.7, 2.4, 3.3)
 	var collision := CollisionShape3D.new()
 	collision.name = "Collision"
 	collision.shape = shape
@@ -72,10 +79,13 @@ func _build_visual() -> void:
 	var transforms: Array[Transform3D] = []
 	for layer in LAYER_COUNTS.size():
 		var count: int = LAYER_COUNTS[layer]
-		var y := 0.28 + 0.5 * float(layer)
+		var y := STACK_BASE_Y + LOG_RADIUS + LAYER_STEP * float(layer)
 		for i in count:
-			var z := (float(i) - float(count - 1) * 0.5) * 0.58
-			transforms.append(Transform3D(Basis.IDENTITY, Vector3(0.0, y, z)))
+			var z := (float(i) - float(count - 1) * 0.5) * LOG_Z_STEP
+			# Лёгкий разнобой по X и рысканию: штабель живой, а не чертёж.
+			var x := sin(float(layer * 7 + i * 3)) * 0.10
+			var yaw := sin(float(layer * 5 + i * 11)) * 0.028
+			transforms.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z)))
 	var log_mesh := _log_mesh()
 	# Цвет в вершинах: кора и светлые торцы, без текстуры — один материал на весь
 	# MultiMesh (иначе SurfaceTool-меш рисуется белым по умолчанию).
@@ -108,42 +118,77 @@ func _build_visual() -> void:
 	add_child(_label)
 
 
-## Одно бревно вдоль оси X (длина 2.8 м, радиус 0.26): кора и светлые торцы.
+## Одно бревно вдоль оси X (длина 3.6 м, радиус ~0.25): кора с лёгкой
+## конусностью и чередованием тона граней, светлые торцы с годовыми кольцами.
+## Тот же силуэт, что у пропа sawmill_log из завала.
 func _log_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var radius := 0.26
-	var half := 1.4
-	var sides := 10
-	var points: Array = []
+	var sides := 12
+	var cut_dark := CUT.darkened(0.15)
+	var xs := [-LOG_HALF, -0.9, 0.0, 0.9, LOG_HALF]
+	var radii: Array[float] = []
+	for x in xs:
+		var t := (float(x) + LOG_HALF) / (2.0 * LOG_HALF)
+		radii.append(lerpf(0.232, 0.262, t) + 0.004 * sin(t * PI * 3.0))
+	# Кора: пояса вдоль бревна, нормали радиальные — ствол круглый.
 	for s in sides:
-		var a := TAU * float(s) / float(sides)
-		points.append(Vector2(cos(a) * radius, sin(a) * radius))
-	for s in sides:
-		var p0: Vector2 = points[s]
-		var p1: Vector2 = points[(s + 1) % sides]
-		var a := Vector3(-half, p0.x, p0.y)
-		var b := Vector3(-half, p1.x, p1.y)
-		var c := Vector3(half, p1.x, p1.y)
-		var d := Vector3(half, p0.x, p0.y)
-		var n := Vector3(0.0, (p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5).normalized()
-		for tri in [[a, b, c], [a, c, d]]:
-			for v: Vector3 in tri:
-				st.set_color(BARK)
-				st.set_normal(n)
-				st.add_vertex(v)
-		# Торцы: веером от центра (нормаль вдоль ±X).
-		for end_x: float in [-half, half]:
-			var n_end := Vector3(signf(end_x), 0.0, 0.0)
-			var center := Vector3(end_x, 0.0, 0.0)
-			var e0 := Vector3(end_x, p0.x, p0.y)
-			var e1 := Vector3(end_x, p1.x, p1.y)
-			for tri in [[center, e0, e1]]:
-				for v: Vector3 in tri:
-					st.set_color(CUT)
-					st.set_normal(n_end)
-					st.add_vertex(v)
+		var a0 := TAU * float(s) / float(sides)
+		var a1 := TAU * float(s + 1) / float(sides)
+		var n0 := Vector3(0.0, cos(a0), sin(a0))
+		var n1 := Vector3(0.0, cos(a1), sin(a1))
+		var tone := 0.86 + 0.14 * absf(sin(float(s) * 2.3 + 0.7))
+		var col := Color(BARK.r * tone, BARK.g * tone, BARK.b * tone)
+		for j in xs.size() - 1:
+			var xa: float = xs[j]
+			var xb: float = xs[j + 1]
+			var ra: float = radii[j]
+			var rb: float = radii[j + 1]
+			var a := Vector3(xa, cos(a0) * ra, sin(a0) * ra)
+			var b := Vector3(xa, cos(a1) * ra, sin(a1) * ra)
+			var c := Vector3(xb, cos(a1) * rb, sin(a1) * rb)
+			var d := Vector3(xb, cos(a0) * rb, sin(a0) * rb)
+			_tri_smooth(st, a, n0, b, n1, c, n1, col)
+			_tri_smooth(st, a, n0, c, n1, d, n0, col)
+	# Торцы: кольца-годовые круги (светлый / чуть темнее) от центра к коре.
+	var cut_rings := [0.0, 0.24, 0.30, 0.50, 0.56, 0.76, 0.82, 0.95, 1.0]
+	for end: float in [-1.0, 1.0]:
+		var x_end := LOG_HALF * end
+		var n_end := Vector3(end, 0.0, 0.0)
+		var r_end: float = radii[0] if end < 0.0 else radii[radii.size() - 1]
+		for k in cut_rings.size() - 1:
+			var r0: float = r_end * float(cut_rings[k])
+			var r1: float = r_end * float(cut_rings[k + 1])
+			var col := CUT if k % 2 == 0 else cut_dark
+			for s in sides:
+				var a0 := TAU * float(s) / float(sides)
+				var a1 := TAU * float(s + 1) / float(sides)
+				var p00 := Vector3(x_end, cos(a0) * r0, sin(a0) * r0)
+				var p01 := Vector3(x_end, cos(a1) * r0, sin(a1) * r0)
+				var p10 := Vector3(x_end, cos(a0) * r1, sin(a0) * r1)
+				var p11 := Vector3(x_end, cos(a1) * r1, sin(a1) * r1)
+				_tri_smooth(st, p00, n_end, p10, n_end, p11, n_end, col)
+				_tri_smooth(st, p00, n_end, p11, n_end, p01, n_end, col)
 	return st.commit()
+
+
+## Треугольник с плавными нормалями: лицевая сторона разворачивается по ним.
+func _tri_smooth(st: SurfaceTool, a: Vector3, na: Vector3, b: Vector3, nb: Vector3,
+		c: Vector3, nc: Vector3, color: Color) -> void:
+	var face := (b - a).cross(c - a)
+	if face.length_squared() < 1e-12:
+		return
+	if face.dot(na + nb + nc) > 0.0:
+		var tb := b
+		b = c
+		c = tb
+		var tn := nb
+		nb = nc
+		nc = tn
+	for v: Array in [[a, na], [b, nb], [c, nc]]:
+		st.set_color(color)
+		st.set_normal(v[1] as Vector3)
+		st.add_vertex(v[0] as Vector3)
 
 
 func _refresh() -> void:

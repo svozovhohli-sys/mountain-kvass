@@ -1,17 +1,19 @@
 extends Node3D
 ## Лесопилка за западным тоннелем (x -120..-236, z 19..99): плоская земля и
 ## дорога за сеткой долины, двор с навесом-пилорамой, штабель брёвен и завал
-## из 16 брёвен-пропов поперёк дороги (расчищается в штабель — Story.FLAG_SAWMILL_CLEARED).
+## из 16 длинных брёвен-пропов sawmill_log поперёк дороги (расчищается в
+## штабель — Story.FLAG_SAWMILL_CLEARED).
 ##
 ## Проход к зоне открывает SawmillGate после 50 000 ₽ (act2_done). Визуал двора
 ## процедурный: SawmillProps (1 меш), лес — один MultiMesh, брёвна завала —
-## физические пропы PhysProp (их можно взять руками, увезти тачкой/пикапом).
+## физические пропы PhysProp (их можно взять руками, увезти тачкой/пикапом/фургоном).
 
 const SawmillPropsScript := preload("res://assets/models/custom/sawmill_props.gd")
 const KvassModelsScript := preload("res://assets/models/custom/kvass_models.gd")
 const SawmillStackScript := preload("res://world/sawmill/sawmill_stack.gd")
 const SawmillMachineScript := preload("res://world/sawmill/sawmill_machine.gd")
 const SawmillVanScript := preload("res://world/sawmill/sawmill_van.gd")
+const GreenhousePropScript := preload("res://world/landmarks/greenhouse_prop.gd")
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 const StoryScript := preload("res://core/story.gd")
 
@@ -25,25 +27,49 @@ const ROAD_END_X := -182.0
 const ROAD_Z := 59.0
 const ROAD_WIDTH := 6.0
 
-## Завал брёвен поперёк дороги у въезда во двор.
+## Завал брёвен поперёк дороги у въезда во двор: один плотный штабель-пирамида
+## вдоль дороги (брёвна 3.6 м по X) с накатом крест-накрест сверху и двумя
+## брёвнами, подпёртыми с земли. Каждое бревно — физический проп sawmill_log;
+## пока лежат — заморожены, первое же взятое будит остальные (куча оседает).
+## Запись: {"p": Vector3, "yaw": град, "len": масштаб длины} для брёвен вдоль
+## дороги или {"p", "dir": направление оси, "len"} для наклонных.
 const BLOCK_X := -140.0
 const LOG_GROUP := "sawmill_block_log"
-const BLOCK_LOG_ITEM := "pine_wood"
+const BLOCK_LOG_ITEM := "sawmill_log"
 const BLOCK_LOG_COUNT := 16
-## Слои завала: [x-смещение к центру, z-смещение, сдвиг по y]; 7+5+3+1 = 16.
+## Слои завала: 7+5 = 12 в стене поперёк дороги, 2 наката, 1 верхнее, 1 скатилось = 16.
 const BLOCKAGE_LAYOUT: Array = [
-	[-0.24, -3.2, 0.26], [0.22, -2.14, 0.26], [-0.18, -1.06, 0.26], [0.25, 0.0, 0.26],
-	[-0.2, 1.06, 0.26], [0.22, 2.14, 0.26], [-0.24, 3.22, 0.26],
-	[0.2, -2.4, 0.74], [-0.22, -1.2, 0.74], [0.16, 0.0, 0.74],
-	[-0.2, 1.2, 0.74], [0.18, 2.4, 0.74],
-	[0.14, -1.2, 1.2], [-0.14, 0.0, 1.2], [0.12, 1.2, 1.2],
-	[-0.05, 0.0, 1.64],
+	# Нижний ряд — 7 брёвен поперёк дороги (z -1.89..+1.89, шаг 0.63): стена
+	# на 4.3 м из 6 м полотна, вразнобой по X, рысканию и длине.
+	{"p": Vector3(-0.42, 0.25, -1.89), "yaw": 2.4, "len": 1.02},
+	{"p": Vector3(0.28, 0.25, -1.26), "yaw": -1.8, "len": 1.10},
+	{"p": Vector3(-0.14, 0.25, -0.63), "yaw": 1.2, "len": 0.96},
+	{"p": Vector3(0.32, 0.25, 0.00), "yaw": -1.0, "len": 1.05},
+	{"p": Vector3(-0.26, 0.25, 0.63), "yaw": 2.0, "len": 0.93},
+	{"p": Vector3(0.18, 0.25, 1.26), "yaw": -2.4, "len": 1.07},
+	{"p": Vector3(-0.10, 0.25, 1.89), "yaw": 1.6, "len": 0.99},
+	# Второй ряд — 5 брёвен в ложбинах нижних (y = r + 2r·sin60° = 0.68).
+	{"p": Vector3(0.20, 0.68, -1.58), "yaw": -1.6, "len": 1.05},
+	{"p": Vector3(-0.30, 0.68, -0.95), "yaw": 2.0, "len": 0.97},
+	{"p": Vector3(0.10, 0.68, -0.32), "yaw": -1.2, "len": 1.04},
+	{"p": Vector3(-0.22, 0.68, 0.32), "yaw": 1.8, "len": 0.95},
+	{"p": Vector3(0.26, 0.68, 0.95), "yaw": -2.0, "len": 1.02},
+	# Накат крест-накрест сверху (вдоль Z, лежит на втором ряду, y = 1.18).
+	{"p": Vector3(-0.50, 1.18, 0.05), "yaw": 92.0, "len": 1.20},
+	{"p": Vector3(0.50, 1.18, -0.05), "yaw": 87.0, "len": 1.26},
+	# Верхнее бревно вдоль дороги в ложбине между накатом (y = 1.43).
+	{"p": Vector3(0.10, 1.43, 0.20), "yaw": 2.0, "len": 1.04},
+	# Одно скатилось на дорогу перед кучей.
+	{"p": Vector3(2.55, 0.25, 0.85), "yaw": 16.0, "len": 1.00},
 ]
-## Штабель брёвен и нерабочий грузовик во дворе.
-const STACK_POS := Vector3(-183.0, 0.0, 67.0)
+## Штабель брёвен — под навесом лесопилки (южный пролёт здания, на каменном
+## полу: верх плиты 0.09) и нерабочий грузовик во дворе. Парник — у дороги на
+## въезде в лесопилку (северная обочина).
+const STACK_POS := Vector3(-198.3, 0.09, 62.9)
 const VAN_POS := Vector3(-168.0, 0.0, 69.0)
 const VAN_YAW_DEG := 28.0
 const SHED_POS := Vector3(-198.0, 0.0, 59.0)
+const GREENHOUSE_POS := Vector3(-171.5, 0.012, 50.5)
 ## Точка [E]/[R] пилорамы: перед станком, лицом к въезду с востока. Чуть
 ## восточнее передних стоек навеса (x -194.2), чтобы стойка не перехватывала луч.
 const MACHINE_POS := Vector3(-193.8, 0.0, 59.0)
@@ -69,6 +95,7 @@ func _ready() -> void:
 	_build_stack()
 	_build_machine()
 	_build_van()
+	_build_greenhouse()
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.game_loaded.connect(_spawn_engine)
 	_spawn_engine()
@@ -193,7 +220,7 @@ func _build_yard_colliders() -> void:
 		for pz in [-5.2, 0.0, 5.2]:
 			_add_box_shape(body, SHED_POS + Vector3(px, 1.75, pz), Vector3(0.36, 3.5, 0.36))
 	_add_box_shape(body, SHED_POS + Vector3(0.6, 0.9, 0.0), Vector3(3.8, 1.8, 2.4))
-	_add_box_shape(body, VAN_POS, Vector3(4.4, 2.2, 1.9), VAN_YAW_DEG)
+	_add_box_shape(body, VAN_POS + Vector3(0.0, 1.15, 0.0), Vector3(5.0, 2.3, 2.0), VAN_YAW_DEG)
 	add_child(body)
 
 
@@ -211,23 +238,39 @@ func _add_box_shape(body: StaticBody3D, center: Vector3, size: Vector3, yaw_deg 
 # Завал и штабель
 # ---------------------------------------------------------------------------
 
-## 16 брёвен-пропов поперёк дороги: заморожены, чтобы куча не раскатилась до
-## игрока; берутся [E] как обычный проп pine_wood (руки/тачка/кузов — в штабель).
+## 16 длинных брёвен-пропов (sawmill_log): пирамида поперёк дороги. Пока лежат —
+## заморожены, чтобы куча не раскатилась до игрока; берутся [E] как обычный проп
+## (руки/тачка/кузов/фургон — в штабель), и первое взятое будит остальные.
 func _build_blockage() -> void:
 	var holder := Node3D.new()
 	holder.name = "Blockage"
 	add_child(holder)
 	for index in BLOCKAGE_LAYOUT.size():
-		var spec: Array = BLOCKAGE_LAYOUT[index]
+		var spec: Dictionary = BLOCKAGE_LAYOUT[index]
 		var prop: RigidBody3D = PhysPropScript.new()
 		prop.set("item_id", BLOCK_LOG_ITEM)
 		prop.name = "BlockLog_%02d" % (index + 1)
 		holder.add_child(prop)
-		prop.global_position = Vector3(
-			BLOCK_X + float(spec[0]), float(spec[2]), ROAD_Z + float(spec[1]))
-		prop.scale = Vector3.ONE * 1.75
+		var p: Vector3 = spec["p"]
+		prop.global_position = Vector3(BLOCK_X + p.x, p.y, ROAD_Z + p.z)
+		if spec.has("dir"):
+			var dir: Vector3 = (spec["dir"] as Vector3).normalized()
+			prop.rotation = Basis(Quaternion(Vector3.RIGHT, dir)).get_euler()
+		else:
+			prop.rotation_degrees = Vector3(0.0, float(spec.get("yaw", 0.0)), 0.0)
+		prop.scale = Vector3(float(spec.get("len", 1.0)), 1.0, 1.0)
 		prop.freeze = true
 		prop.add_to_group(LOG_GROUP)
+		prop.tree_exiting.connect(_on_block_log_exiting)
+
+
+## Взятое из завала бревно будит остальные: куча оседает, как настоящая.
+func _on_block_log_exiting() -> void:
+	if not is_inside_tree():
+		return
+	for node in get_tree().get_nodes_in_group(LOG_GROUP):
+		if node is RigidBody3D and not node.is_queued_for_deletion():
+			(node as RigidBody3D).freeze = false
 
 
 func _build_stack() -> void:
@@ -251,6 +294,15 @@ func _build_van() -> void:
 	add_child(van)
 	van.global_position = VAN_POS
 	van.rotation_degrees.y = VAN_YAW_DEG
+
+
+## Парник — на лесопилке (у дороги, северная обочина): виден и телесный только
+## после постройки на верстаке (WorldState.machines_built.has("greenhouse")).
+func _build_greenhouse() -> void:
+	var greenhouse: Node3D = GreenhousePropScript.new()
+	greenhouse.name = "GreenhouseProp"
+	add_child(greenhouse)
+	greenhouse.global_position = GREENHOUSE_POS
 
 
 ## Двигатель-проп у пилорамы: появляется один раз после расчистки завала.

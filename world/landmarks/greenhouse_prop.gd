@@ -1,14 +1,27 @@
 extends Node3D
-## Парник у огорода: застеклённый навес из процедурного меша (цвет в вершинах,
-## 1 draw call). Появляется и включает коллизию, только когда станок «Парник»
-## построен на верстаке (WorldState.machines_built.has("greenhouse")).
+## Парник у огорода: деревянный каркас, стеклянные стены и кровля (отдельный
+## прозрачный материал, сквозь стёкла видны грядки), земляные рядки внутри.
+## Появляется и включает коллизию, только когда станок «Парник» построен на
+## верстаке (WorldState.machines_built.has("greenhouse")).
 ## Сам читает флаг в _ready и слушает state_changed / game_loaded.
+## Геометрия: x — ширина (3 м), z — длина (6 м), дверь на торце +Z.
 
 const P := preload("res://assets/models/custom/phase2_props.gd")
 const MACHINE_ID := "greenhouse"
 const SIZE := Vector3(3.0, 2.2, 6.0)
+const DOOR_HALF := 0.46
+
+const WOOD := Color(0.48, 0.34, 0.19)
+const WOOD_LIGHT := Color(0.60, 0.44, 0.25)
+const WOOD_DARK := Color(0.32, 0.22, 0.12)
+const STONE := Color(0.55, 0.53, 0.48)
+const SOIL := Color(0.26, 0.19, 0.12)
+const SOIL_DARK := Color(0.19, 0.14, 0.09)
+const GREENS := Color(0.30, 0.52, 0.22)
+const GREENS_LIGHT := Color(0.48, 0.66, 0.28)
 
 var _prop: Node3D
+var _glass: MeshInstance3D
 var _collider: CollisionShape3D
 
 
@@ -31,6 +44,8 @@ func _refresh() -> void:
 	var built := is_built()
 	if _prop != null:
 		_prop.visible = built
+	if _glass != null:
+		_glass.visible = built
 	if _collider != null:
 		if _collider.is_inside_tree():
 			_collider.set_deferred("disabled", not built)
@@ -42,6 +57,9 @@ func _build() -> void:
 	_prop = _build_mesh()
 	_prop.name = "Visual"
 	add_child(_prop)
+	_glass = _build_glass()
+	_glass.name = "Glass"
+	add_child(_glass)
 	_collider = CollisionShape3D.new()
 	_collider.name = "Collision"
 	var shape := BoxShape3D.new()
@@ -51,60 +69,106 @@ func _build() -> void:
 	add_child(_collider)
 
 
+## Каркас, цоколь, дверь и грядки внутри (непрозрачная часть, 1 материал).
 func _build_mesh() -> Node3D:
 	var st: SurfaceTool = P._begin()
-	var wood := Color(0.46, 0.33, 0.19)
-	var wood_dark := Color(0.32, 0.22, 0.12)
-	var glass := Color(0.68, 0.80, 0.78)
-	var glass_light := Color(0.80, 0.90, 0.88)
-	var stone := Color(0.55, 0.53, 0.48)
-	var soil := Color(0.24, 0.17, 0.11)
-	var greens := Color(0.28, 0.46, 0.20)
 	var w: float = SIZE.x
 	var h: float = SIZE.y
 	var d: float = SIZE.z
 	var hx := w * 0.5
 	var hz := d * 0.5
-	# Цоколь и плита.
-	P._box(st, Vector3(0.0, 0.02, 0.0), Vector3(w + 0.3, 0.1, d + 0.3), stone)
-	P._box(st, Vector3(0.0, 0.18, 0.0), Vector3(w, 0.36, d), wood_dark)
-	# Каркас: шесть стоек, обвязка по верху.
+	# Цоколь из бутового камня и деревянная обвязка поверх него.
+	P._box(st, Vector3(0.0, 0.02, 0.0), Vector3(w + 0.34, 0.10, d + 0.34), STONE)
+	P._box(st, Vector3(0.0, 0.19, 0.0), Vector3(w, 0.30, d), WOOD_DARK)
+	P._box(st, Vector3(0.0, 0.37, 0.0), Vector3(w + 0.08, 0.07, d + 0.08), WOOD)
+	# Стойки длинных стен (x = ±hx): пять на сторону.
 	for sx in [-hx, hx]:
-		for sz in [-hz, 0.0, hz]:
-			P._box(st, Vector3(sx, 0.36 + (h - 0.36) * 0.5, sz),
-				Vector3(0.12, h - 0.36, 0.12), wood)
-	for sz in [-hz, 0.0, hz]:
-		P._box(st, Vector3(0.0, h - 0.06, sz), Vector3(w, 0.12, 0.12), wood_dark)
+		for sz in [-hz, -hz * 0.5, 0.0, hz * 0.5, hz]:
+			P._box(st, Vector3(sx, 0.40 + (h - 0.40) * 0.5, sz),
+				Vector3(0.12, h - 0.40, 0.12), WOOD)
+	# Средние стойки торцов; на торце +Z — ещё косяки двери.
+	for sz in [-hz, hz]:
+		for sx in [-hx * 0.5, hx * 0.5]:
+			P._box(st, Vector3(sx, 0.40 + (h - 0.40) * 0.5, sz),
+				Vector3(0.10, h - 0.40, 0.10), WOOD)
+	for dx in [-DOOR_HALF, DOOR_HALF]:
+		P._box(st, Vector3(dx, 0.40 + (h - 0.40) * 0.5, hz),
+			Vector3(0.09, h - 0.40, 0.11), WOOD_LIGHT)
+	P._box(st, Vector3(0.0, 2.02, hz), Vector3(DOOR_HALF * 2.0 + 0.12, 0.09, 0.11), WOOD_LIGHT)
+	P._box(st, Vector3(0.32, 1.22, hz + 0.09), Vector3(0.05, 0.18, 0.05), WOOD_DARK)
+	# Верхняя обвязка по периметру и подконьковая балка.
+	for sz in [-hz, hz]:
+		P._box(st, Vector3(0.0, h + 0.03, sz), Vector3(w + 0.1, 0.12, 0.12), WOOD_LIGHT)
 	for sx in [-hx, hx]:
-		P._box(st, Vector3(sx, h - 0.06, 0.0), Vector3(0.12, 0.12, d), wood_dark)
-	# Двускатная стеклянная кровля: конёк на h + 0.55 по оси Z.
+		P._box(st, Vector3(sx, h + 0.03, 0.0), Vector3(0.12, 0.12, d + 0.1), WOOD_LIGHT)
+	# Двускатная кровля: конёк на h + 0.55, стропила по скатам и слеги.
 	var ridge_y := h + 0.55
-	var slope := sqrt(hx * hx + (ridge_y - h) * (ridge_y - h))
 	var ang := atan2(ridge_y - h, hx)
+	var slope_len := sqrt(hx * hx + (ridge_y - h) * (ridge_y - h))
 	for side in [-1.0, 1.0]:
 		var mid := Vector3(float(side) * hx * 0.5, (h + ridge_y) * 0.5, 0.0)
 		var basis := Basis(Vector3.BACK, -float(side) * ang)
-		P._box(st, mid + Vector3(0.0, 0.04, 0.0), Vector3(slope, 0.06, d + 0.2),
-			glass_light if side > 0 else glass, basis)
-		for sz in [-hz, 0.0, hz]:
-			P._box(st, mid + Vector3(0.0, 0.09, sz), Vector3(slope, 0.08, 0.08), wood, basis)
-	P._box(st, Vector3(0.0, ridge_y + 0.02, 0.0), Vector3(0.16, 0.12, d + 0.24), wood_dark)
-	# Стеклянные стены между стойками.
-	for side in [-1.0, 1.0]:
-		P._box(st, Vector3(float(side) * (hx - 0.02), 0.36 + (h - 0.36) * 0.5, 0.0),
-			Vector3(0.04, h - 0.42, d - 0.12), glass)
-	for sz in [-hz + 0.03, hz - 0.03]:
-		P._box(st, Vector3(-hx * 0.5 - 0.03, 0.36 + (h - 0.36) * 0.5, sz),
-			Vector3(w * 0.5 - 0.14, h - 0.42, 0.04), glass)
-		P._box(st, Vector3(hx * 0.5 + 0.03, 0.36 + (h - 0.36) * 0.5, sz),
-			Vector3(w * 0.5 - 0.14, h - 0.42, 0.04), glass_light)
-	# Дверца на торце +Z: рама, стекло, ручка.
-	P._box(st, Vector3(0.0, 1.18, hz + 0.03), Vector3(0.86, 1.64, 0.06), wood)
-	P._box(st, Vector3(0.0, 1.18, hz + 0.065), Vector3(0.66, 1.42, 0.03), glass_light)
-	P._box(st, Vector3(0.30, 1.2, hz + 0.11), Vector3(0.05, 0.16, 0.05), wood_dark)
-	# Грядки внутри: земля и три рядка зелени.
-	P._box(st, Vector3(0.0, 0.4, 0.0), Vector3(w - 0.4, 0.1, d - 0.4), soil)
+		for sz in [-hz, -hz * 0.5, 0.0, hz * 0.5, hz]:
+			P._box(st, mid + basis * Vector3(0.0, 0.02, 0.0) + Vector3(0.0, 0.0, sz),
+				Vector3(slope_len + 0.06, 0.09, 0.09), WOOD, basis)
+		# Лобовые доски ската спереди и сзади (чуть выступают за каркас).
+		for sz in [-hz, hz]:
+			P._box(st, mid + basis * Vector3(0.0, -0.02, 0.0) + Vector3(0.0, 0.0, float(sz) * 1.02),
+				Vector3(slope_len + 0.18, 0.07, 0.08), WOOD_DARK, basis)
+	P._box(st, Vector3(0.0, ridge_y + 0.04, 0.0), Vector3(0.16, 0.14, d + 0.28), WOOD_DARK)
+	# Грядки внутри: тёмная земля и три рядка зелени с бороздками.
+	P._box(st, Vector3(0.0, 0.42, 0.0), Vector3(w - 0.5, 0.12, d - 0.5), SOIL)
 	for i in 3:
-		P._box(st, Vector3(-0.9 + 0.9 * float(i), 0.52, 0.0),
-			Vector3(0.5, 0.16, d - 1.0), greens)
+		var gx := -0.85 + 0.85 * float(i)
+		P._box(st, Vector3(gx, 0.50, 0.0), Vector3(0.54, 0.08, d - 1.1), SOIL_DARK)
+		P._box(st, Vector3(gx, 0.56, 0.0), Vector3(0.46, 0.10, d - 1.3), GREENS)
+		for k in 5:
+			var gz := -2.1 + 1.05 * float(k)
+			P._box(st, Vector3(gx, 0.66, gz), Vector3(0.34, 0.14, 0.62),
+				GREENS_LIGHT if (i + k) % 2 == 0 else GREENS)
 	return P._finish(st, "Greenhouse")
+
+
+## Стекло: скаты кровли, длинные стены, торцы и дверное полотно — один
+## прозрачный меш (albedo с альфой, двусторонний, гладкий).
+func _build_glass() -> MeshInstance3D:
+	var st: SurfaceTool = P._begin()
+	var w: float = SIZE.x
+	var h: float = SIZE.y
+	var d: float = SIZE.z
+	var hx := w * 0.5
+	var hz := d * 0.5
+	var ridge_y := h + 0.55
+	var ang := atan2(ridge_y - h, hx)
+	var slope_len := sqrt(hx * hx + (ridge_y - h) * (ridge_y - h))
+	for side in [-1.0, 1.0]:
+		var mid := Vector3(float(side) * hx * 0.5, (h + ridge_y) * 0.5, 0.0)
+		var basis := Basis(Vector3.BACK, -float(side) * ang)
+		P._box(st, mid + basis * Vector3(0.0, 0.055, 0.0), Vector3(slope_len, 0.03, d + 0.12),
+			Color.WHITE, basis)
+	# Длинные стены (x = ±hx) — цельные полотна между обвязкой и крышей.
+	for sx in [-hx, hx]:
+		P._box(st, Vector3(float(sx), 0.40 + (h - 0.40) * 0.5, 0.0),
+			Vector3(0.03, h - 0.44, d - 0.16), Color.WHITE)
+	# Торец -Z: два полотна по сторонам от средней стойки.
+	for sx in [-hx * 0.5, hx * 0.5]:
+		P._box(st, Vector3(float(sx), 0.40 + (h - 0.40) * 0.5, -hz),
+			Vector3(w * 0.5 - 0.10, h - 0.44, 0.03), Color.WHITE)
+	# Торец +Z: боковые стёкла по сторонам двери и само дверное полотно.
+	var side_w := (w * 0.5 - DOOR_HALF - 0.10) * 0.5
+	for sx: float in [-(DOOR_HALF + 0.07 + side_w), DOOR_HALF + 0.07 + side_w]:
+		P._box(st, Vector3(sx, 0.40 + (h - 0.40) * 0.5, hz),
+			Vector3(side_w, h - 0.44, 0.03), Color.WHITE)
+	P._box(st, Vector3(0.0, 1.22, hz + 0.03), Vector3(DOOR_HALF * 2.0 - 0.12, 1.48, 0.03), Color.WHITE)
+	var mesh := st.commit()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.62, 0.82, 0.86, 0.40)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	glass.roughness = 0.12
+	glass.metallic_specular = 0.65
+	mi.material_override = glass
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi

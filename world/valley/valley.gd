@@ -59,10 +59,7 @@ const MAILBOX_POSITION := Vector3(8.9, 0.0, 55.5)
 ## долины (terrain_height = 0), в 1.7 м за стеной, вне тропы и посадок травы.
 const NotebookPageScript := preload("res://world/landmarks/notebook_page.gd")
 const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
-## Парник у огорода (станок «Парник» с верстака): западнее грядок, вне тропы.
-## Виден и коллизионен только при machines_built.has("greenhouse").
-const GreenhousePropScript := preload("res://world/landmarks/greenhouse_prop.gd")
-const GREENHOUSE_POSITION := Vector3(-15.6, 0.0, 0.0)
+## Парник теперь на лесопилке (SawmillZone, GREENHOUSE_POS): у дороги на въезде.
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -309,7 +306,6 @@ func _ready() -> void:
 	_ensure_mailbox()
 	_ensure_notebook_page()
 	_ensure_handcart_prop()
-	_ensure_greenhouse_prop()
 	_ensure_sawmill()
 	_ensure_sawmill_gate()
 	_ensure_remote_market()
@@ -495,17 +491,6 @@ func _ensure_handcart_prop() -> void:
 	# Колёса и ножка стоят на земле, поэтому подъём нулевой: лишний сантиметр
 	# оставил бы тачку висеть над травой.
 	cart.global_position = _carry_ground_point(HANDCART_PROP_POSITION, 0.0)
-
-
-## Парник у огорода (станок «Парник»): узел сам прячется и включает коллизию
-## по WorldState.machines_built — до стройки его не видно и не слышно.
-func _ensure_greenhouse_prop() -> void:
-	if get_node_or_null("GreenhouseProp") != null:
-		return
-	var greenhouse: Node3D = GreenhousePropScript.new()
-	greenhouse.name = "GreenhouseProp"
-	add_child(greenhouse)
-	greenhouse.global_position = _carry_ground_point(GREENHOUSE_POSITION, 0.02)
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.

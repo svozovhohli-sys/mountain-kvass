@@ -22,6 +22,18 @@ const SOOT := Color(0.08, 0.07, 0.07)
 const VAN_BODY := Color(0.25, 0.35, 0.31)
 const VAN_ROOF := Color(0.31, 0.42, 0.37)
 const RUST := Color(0.46, 0.25, 0.15)
+## Грузовик: шины, кремовые диски, тент, стекло, хром, фары и сиденье.
+const VAN_TIRE := Color(0.10, 0.10, 0.11)
+const VAN_RIM := Color(0.56, 0.50, 0.38)
+const VAN_CANVAS := Color(0.62, 0.55, 0.40)
+const VAN_GLASS := Color(0.20, 0.28, 0.32)
+const VAN_CHROME := Color(0.70, 0.72, 0.72)
+const VAN_LIGHT := Color(0.93, 0.86, 0.62)
+const VAN_SEAT := Color(0.33, 0.22, 0.15)
+const DIRT := Color(0.33, 0.27, 0.19)
+const DIRT_LIGHT := Color(0.40, 0.33, 0.23)
+const SAWDUST := Color(0.72, 0.60, 0.38)
+const SAWDUST_DARK := Color(0.60, 0.48, 0.30)
 
 
 ## Двор лесопилки в мировых координатах (узел ставится в начало зоны):
@@ -29,10 +41,11 @@ const RUST := Color(0.46, 0.25, 0.15)
 static func build_yard() -> Node3D:
 	var st: SurfaceTool = P._begin()
 	_shed(st, Vector3(-198.0, 0.0, 59.0))
-	# Настил-основание штабеля (брёвна кладёт уже SawmillStack) у (-183, 67):
-	# две длинные подкладки вдоль X.
-	for pz in [65.6, 68.4]:
-		P._box(st, Vector3(-183.0, 0.07, pz), Vector3(3.2, 0.14, 0.36), WOOD_DARK)
+	# Настил-основание штабеля под навесом (южный пролёт здания, на каменном
+	# полу: его верх 0.09) у (-198.3, 62.9): две подкладки вдоль X под брёвна,
+	# которые кладёт SawmillStack.
+	for pz in [61.6, 64.2]:
+		P._box(st, Vector3(-198.3, 0.16, pz), Vector3(4.1, 0.14, 0.36), WOOD_DARK)
 	# Полки готовых досок под навесом справа от пилорамы.
 	for side in [-1.0, 1.0]:
 		P._box(st, Vector3(-194.9, 0.55 + 0.16 * float(side + 1.0), 54.4),
@@ -57,7 +70,38 @@ static func build_yard() -> Node3D:
 		for j in 3:
 			P._box(st, Vector3(-190.9, 0.13 + 0.2 * float(j), 63.5 + 0.26 * float(i)),
 				Vector3(1.6, 0.18, 0.22), WOOD_LIGHT if (i + j) % 2 == 0 else WOOD)
+	_yard_ground(st)
 	return P._finish(st, "SawmillYard")
+
+
+## Земля двора: утоптанные площадки (тонкие плиты на разной высоте 0.010–0.016,
+## без z-fighting с травой и дорогой), опилки у пилорамы, щепа, бочка с водой.
+static func _yard_ground(st: SurfaceTool) -> void:
+	P._box(st, Vector3(-197.2, 0.005, 59.2), Vector3(10.4, 0.010, 13.6), DIRT)
+	P._box(st, Vector3(-186.2, 0.006, 61.6), Vector3(11.6, 0.012, 14.6), DIRT_LIGHT)
+	P._box(st, Vector3(-176.8, 0.004, 66.4), Vector3(9.2, 0.008, 8.6), DIRT)
+	P._box(st, Vector3(-169.0, 0.006, 64.0), Vector3(9.0, 0.012, 12.8), DIRT_LIGHT)
+	# Площадка под парник у дороги (северная обочина, x ~ -171.5, z ~ 50.5).
+	P._box(st, Vector3(-171.5, 0.004, 50.8), Vector3(5.4, 0.008, 8.4), DIRT)
+	# Опилки: конус под навесом у пилорамы и поменьше — у штабеля.
+	P._prism(st, Vector3(-190.2, 0.012, 65.0), Vector3(-190.2, 0.52, 65.0),
+		Vector2(1.15, 0.95), Vector2(0.10, 0.08), 12, SAWDUST)
+	P._prism(st, Vector3(-191.7, 0.012, 64.3), Vector3(-191.7, 0.26, 64.3),
+		Vector2(0.60, 0.50), Vector2(0.06, 0.05), 9, SAWDUST_DARK)
+	# Щепа и обрезки досок вокруг опилочной кучи.
+	for i in 9:
+		var cx := -190.9 - float(i % 3) * 0.55 + float(i % 2) * 0.25
+		var cz := 62.6 + float((i * 7) % 9) * 0.42
+		P._box(st, Vector3(cx, 0.02, cz), Vector3(0.20, 0.02, 0.07),
+			SAWDUST if i % 2 == 0 else SAWDUST_DARK, Basis(Vector3.UP, float(i) * 0.7))
+	# Бочка с водой у края навеса.
+	P._prism(st, Vector3(-192.6, 0.012, 52.6), Vector3(-192.6, 0.86, 52.6),
+		Vector2(0.30, 0.30), Vector2(0.34, 0.34), 12, WOOD)
+	for ring_y: float in [0.18, 0.72]:
+		P._prism(st, Vector3(-192.6, ring_y, 52.6), Vector3(-192.6, ring_y + 0.06, 52.6),
+			Vector2(0.35, 0.35), Vector2(0.35, 0.35), 12, IRON)
+	P._prism(st, Vector3(-192.6, 0.855, 52.6), Vector3(-192.6, 0.868, 52.6),
+		Vector2(0.30, 0.30), Vector2(0.30, 0.30), 12, Color(0.30, 0.42, 0.48))
 
 
 ## Несущий каркас, кровля и станок-пилорама навеса. Начало — центр пола навеса.
@@ -144,38 +188,281 @@ static func _log_row(st: SurfaceTool, start: Vector3, axis: Vector3, count: int,
 				Vector2(0.29, 0.29), Vector2(0.29, 0.29), 9, CUT)
 
 
-## Нерабочий грузовик с открытым капотом. Начало — центр на земле; кабина
-## смотрит в -X (перед грузовика), кузов в +X. Масштаб 1:1, ~4.4 м.
+## Старый грузовик с лесопилки (портрет ГАЗ-51 / ЗИС-5): кабина с
+## двухстворчатым лобовым стеклом, открытый капот с пустым моторным отсеком,
+## деревянная платформа в железной обвязке, колёса с шинами и ступицами,
+## крылья, фары, ржавчина. Начало — центр на земле; перед (кабина) смотрит
+## в -X, кузов в +X. Один меш с цветом в вершинах (1 draw call).
 static func build_van_wreck() -> Node3D:
 	var st: SurfaceTool = P._begin()
-	# Рама и днище.
-	P._box(st, Vector3(0.0, 0.62, 0.0), Vector3(4.3, 0.24, 1.7), IRON)
-	# Кузов-будка: деревянные борта в железной обвязке.
-	P._box(st, Vector3(0.95, 1.42, 0.0), Vector3(2.3, 1.3, 1.86), WOOD)
-	for i in 5:
-		P._box(st, Vector3(-0.17 + 0.56 * float(i), 1.42, 0.0), Vector3(0.07, 1.34, 1.9), WOOD_DARK)
-	P._box(st, Vector3(0.95, 2.1, 0.0), Vector3(2.36, 0.1, 1.92), WOOD_DARK)
-	P._box(st, Vector3(0.95, 0.78, 0.0), Vector3(2.36, 0.12, 1.9), IRON)
-	# Кабина: коробка, крыша, стёкла.
-	P._box(st, Vector3(-1.15, 1.5, 0.0), Vector3(1.5, 1.6, 1.78), VAN_BODY)
-	P._box(st, Vector3(-1.15, 2.33, 0.0), Vector3(1.56, 0.1, 1.84), VAN_ROOF)
-	P._box(st, Vector3(-1.92, 1.92, 0.0), Vector3(0.05, 0.56, 1.5), GLASS)
-	P._box(st, Vector3(-1.4, 1.92, 0.9), Vector3(0.8, 0.5, 0.04), GLASS)
-	P._box(st, Vector3(-1.4, 1.92, -0.9), Vector3(0.8, 0.5, 0.04), GLASS)
-	# Пустой моторный отсек и поднятый капот.
-	P._box(st, Vector3(-2.35, 1.28, 0.0), Vector3(1.1, 0.5, 1.5), SOOT)
-	P._box(st, Vector3(-2.2, 2.12, 0.0), Vector3(1.24, 0.07, 1.56), VAN_BODY,
-		Basis(Vector3.BACK, 1.05))
-	# Колёса (ось Z): шина и ступица с наружной стороны.
-	for x in [-1.45, 1.45]:
-		for z in [-0.86, 0.86]:
-			P._prism(st, Vector3(x, 0.44, z - 0.16), Vector3(x, 0.44, z + 0.16),
-				Vector2(0.44, 0.44), Vector2(0.44, 0.44), 12, IRON)
-			var cap_from: float = float(z) + (0.16 if float(z) > 0.0 else -0.16)
-			var cap_to: float = float(z) + (0.2 if float(z) > 0.0 else -0.2)
-			P._prism(st, Vector3(x, 0.44, cap_from), Vector3(x, 0.44, cap_to),
-				Vector2(0.18, 0.18), Vector2(0.18, 0.18), 8, STEEL)
-	# Ржавые заплатки на кабине и бампер.
-	P._box(st, Vector3(-1.93, 1.1, 0.55), Vector3(0.04, 0.3, 0.5), RUST)
-	P._box(st, Vector3(-2.95, 0.72, 0.0), Vector3(0.12, 0.18, 1.7), STEEL)
+	var body := VAN_BODY
+	var body_hi := VAN_ROOF
+	var body_dk := body.darkened(0.20)
+	var iron := IRON
+	var steel := STEEL
+	var rust := RUST
+
+	# --- Рама, оси, рессоры, бак и глушитель ---------------------------------
+	for z in [-0.40, 0.40]:
+		P._box(st, Vector3(0.08, 0.62, z), Vector3(4.62, 0.16, 0.09), iron)
+	for x in [-2.18, -1.20, 0.0, 1.30, 2.40]:
+		P._box(st, Vector3(x, 0.62, 0.0), Vector3(0.09, 0.13, 0.82), iron)
+	P._prism(st, Vector3(-1.62, 0.46, -0.86), Vector3(-1.62, 0.46, 0.86),
+		Vector2(0.05, 0.05), Vector2(0.05, 0.05), 8, iron)
+	P._prism(st, Vector3(1.52, 0.46, -1.10), Vector3(1.52, 0.46, 1.10),
+		Vector2(0.07, 0.07), Vector2(0.07, 0.07), 10, iron)
+	P._ellipsoid_smooth(st, Vector3(1.52, 0.46, 0.0), Vector3(0.21, 0.19, 0.17), 12, 6, iron)
+	for ax in [-1.62, 1.52]:
+		for z in [-0.66, 0.66]:
+			P._box(st, Vector3(ax, 0.60, z), Vector3(0.86, 0.05, 0.08), iron.darkened(0.1))
+			P._box(st, Vector3(ax, 0.66, z), Vector3(0.56, 0.04, 0.07), iron)
+	# Глушитель с выхлопной трубой по правому борту.
+	P._prism(st, Vector3(0.55, 0.50, -0.58), Vector3(1.15, 0.50, -0.58),
+		Vector2(0.095, 0.095), Vector2(0.095, 0.095), 10, rust.darkened(0.1))
+	P._prism(st, Vector3(1.15, 0.50, -0.58), Vector3(2.46, 0.50, -0.58),
+		Vector2(0.04, 0.04), Vector2(0.04, 0.04), 8, rust)
+	# Бензобак с хомутами по левому борту (тёмный, запылённый).
+	P._prism(st, Vector3(-0.55, 0.64, 0.62), Vector3(0.28, 0.64, 0.62),
+		Vector2(0.19, 0.19), Vector2(0.19, 0.19), 12, steel.darkened(0.46))
+	for sx in [-0.36, 0.10]:
+		P._box(st, Vector3(sx, 0.64, 0.62), Vector3(0.05, 0.43, 0.42), iron)
+
+	# --- Колёса: передние одиночные, задние спарки ---------------------------
+	for side in [-1.0, 1.0]:
+		_truck_wheel(st, Vector3(-1.62, 0.46, side * 0.84), 0.46, 0.14, side, true)
+		_truck_wheel(st, Vector3(1.52, 0.46, side * 0.71), 0.46, 0.12, side, false)
+		_truck_wheel(st, Vector3(1.52, 0.46, side * 0.96), 0.46, 0.125, side, true)
+
+	# --- Крылья и подножки ---------------------------------------------------
+	for side in [-1.0, 1.0]:
+		_fender_arc(st, Vector3(-1.62, 0.54, side * 0.87), 0.58, 0.38, -8.0, 188.0, 10, 0.055, body)
+		P._box(st, Vector3(-0.88, 0.72, side * 0.97), Vector3(1.16, 0.05, 0.24), iron)
+		for sx in [-1.38, -0.38]:
+			P._box(st, Vector3(sx, 0.68, side * 0.90), Vector3(0.06, 0.10, 0.16), iron.darkened(0.1))
+		# Задние дуги-брызговики над спаркой: только верхняя дуга (45°..135°),
+		# концы лежат у пола кузова и не торчат вниз «палками».
+		_fender_arc(st, Vector3(1.52, 0.54, side * 0.90), 0.52, 0.52, 45.0, 135.0, 5, 0.05, body_dk)
+
+	# --- Кабина --------------------------------------------------------------
+	# Низ кабины, поясок-молдинг, задняя стенка с окошком.
+	P._box(st, Vector3(-0.90, 1.13, 0.0), Vector3(1.14, 0.58, 1.74), body)
+	P._box(st, Vector3(-0.90, 1.41, 0.0), Vector3(1.17, 0.055, 1.78), body_hi)
+	P._box(st, Vector3(-0.36, 1.60, 0.0), Vector3(0.07, 0.40, 1.74), body)
+	P._box(st, Vector3(-0.318, 1.62, 0.0), Vector3(0.02, 0.24, 0.92), VAN_GLASS)
+	# Крыша: плита с округлым колпаком и козырьком над лобовым стеклом.
+	P._box(st, Vector3(-0.88, 1.81, 0.0), Vector3(1.24, 0.075, 1.80), body_hi)
+	P._ellipsoid_smooth(st, Vector3(-0.88, 1.815, 0.0), Vector3(0.62, 0.062, 0.90), 18, 6, body_hi)
+	P._box(st, Vector3(-1.46, 1.79, 0.0), Vector3(0.14, 0.075, 1.78), body_hi)
+	# Передние стойки, центральная стойка и рама лобового стекла.
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(-1.45, 1.60, side * 0.82), Vector3(0.10, 0.40, 0.11), body)
+	P._box(st, Vector3(-1.475, 1.60, 0.0), Vector3(0.05, 0.38, 0.075), body)
+	P._box(st, Vector3(-1.47, 1.425, 0.0), Vector3(0.075, 0.055, 1.76), body_hi)
+	# Двухстворчатое лобовое стекло (две тёмные створки в раме) с бликом неба.
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(-1.478, 1.60, side * 0.405), Vector3(0.022, 0.33, 0.70), VAN_GLASS)
+		P._box(st, Vector3(-1.4915, 1.68, side * 0.405), Vector3(0.005, 0.04, 0.62), Color(0.46, 0.58, 0.64))
+	# Боковые окна с бликом, швы дверей, ручки, зеркало.
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(-0.88, 1.60, side * 0.872), Vector3(0.72, 0.33, 0.022), VAN_GLASS)
+		P._box(st, Vector3(-0.88, 1.68, side * 0.8855), Vector3(0.62, 0.04, 0.005), Color(0.46, 0.58, 0.64))
+		for sx in [-1.20, -0.50]:
+			P._box(st, Vector3(sx, 1.29, side * 0.874), Vector3(0.022, 0.92, 0.012), body_dk)
+		P._box(st, Vector3(-0.62, 1.27, side * 0.885), Vector3(0.14, 0.035, 0.03), steel)
+		P._box(st, Vector3(-1.20, 1.13, side * 0.874), Vector3(0.02, 0.02, 0.02), body_dk)
+	# Зеркало на кронштейне (слева).
+	P._prism(st, Vector3(-1.38, 1.62, 0.88), Vector3(-1.46, 1.68, 1.04),
+		Vector2(0.018, 0.018), Vector2(0.018, 0.018), 6, iron)
+	P._box(st, Vector3(-1.47, 1.69, 1.06), Vector3(0.035, 0.20, 0.13), iron)
+	# Салон: тёмная задняя стенка, сиденье, торпедо, баранка и колонка.
+	P._box(st, Vector3(-0.49, 1.58, 0.0), Vector3(0.28, 0.42, 1.56), SOOT)
+	P._box(st, Vector3(-0.70, 1.56, 0.0), Vector3(0.10, 0.38, 1.24), VAN_SEAT)
+	P._box(st, Vector3(-1.36, 1.46, 0.0), Vector3(0.16, 0.10, 1.56), SOOT)
+	P._prism(st, Vector3(-1.14, 1.52, 0.40), Vector3(-1.155, 1.52, 0.40),
+		Vector2(0.165, 0.165), Vector2(0.165, 0.165), 14, SOOT)
+	P._prism(st, Vector3(-1.37, 1.37, 0.40), Vector3(-1.155, 1.52, 0.40),
+		Vector2(0.028, 0.028), Vector2(0.028, 0.028), 6, iron)
+
+	# --- Моторный отсек и открытый капот -------------------------------------
+	# Пустая тёмная ниша (двигателя нет), стенки отсека, радиатор с решёткой.
+	P._box(st, Vector3(-1.86, 1.10, 0.0), Vector3(0.74, 0.36, 1.06), SOOT)
+	for z in [-0.56, 0.56]:
+		P._box(st, Vector3(-1.86, 1.18, z), Vector3(0.76, 0.34, 0.08), body)
+	P._box(st, Vector3(-2.26, 1.12, 0.0), Vector3(0.10, 0.50, 1.16), body)
+	# Пустые крепления на дне отсека: подушки мотора, патрубок, полка АКБ.
+	for z in [-0.30, 0.30]:
+		P._box(st, Vector3(-1.74, 1.30, z), Vector3(0.09, 0.08, 0.10), steel.darkened(0.3))
+	P._prism(st, Vector3(-2.20, 1.30, 0.28), Vector3(-2.02, 1.325, 0.28),
+		Vector2(0.045, 0.045), Vector2(0.045, 0.045), 8, SOOT.lightened(0.16))
+	P._box(st, Vector3(-1.62, 1.295, -0.36), Vector3(0.26, 0.03, 0.19), steel.darkened(0.35))
+	# Решётка радиатора: тёмная пасть, вертикальные прутья, хром-окантовка.
+	P._box(st, Vector3(-2.315, 1.12, 0.0), Vector3(0.045, 0.38, 0.86), SOOT)
+	for i in 7:
+		P._box(st, Vector3(-2.34, 1.12, -0.36 + 0.12 * float(i)),
+			Vector3(0.035, 0.38, 0.045), steel.darkened(0.15))
+	P._box(st, Vector3(-2.345, 1.31, 0.0), Vector3(0.05, 0.035, 0.90), steel)
+	P._box(st, Vector3(-2.345, 0.93, 0.0), Vector3(0.05, 0.035, 0.90), steel)
+	for z in [-0.43, 0.43]:
+		P._box(st, Vector3(-2.345, 1.12, z), Vector3(0.05, 0.42, 0.04), steel)
+	P._prism(st, Vector3(-2.255, 1.36, 0.0), Vector3(-2.255, 1.43, 0.0),
+		Vector2(0.055, 0.055), Vector2(0.045, 0.045), 10, steel)
+	# Капот поднят: шарнир у кабины, передняя кромка вверх (~58°), с рёбром.
+	var hood_angle := deg_to_rad(58.0)
+	var hood_dir := Vector3(-cos(hood_angle), sin(hood_angle), 0.0)
+	var hood_basis := Basis(Vector3.BACK, PI - hood_angle)
+	var hood_center := Vector3(-1.49, 1.38, 0.0) + hood_dir * 0.43
+	P._box(st, hood_center, Vector3(0.86, 0.075, 1.22), body_hi, hood_basis)
+	P._box(st, hood_center - hood_basis * Vector3(0.0, 0.055, 0.0),
+		Vector3(0.80, 0.035, 0.10), body_hi.lightened(0.08), hood_basis)
+	P._box(st, hood_center - hood_basis * Vector3(0.0, 0.04, 0.40),
+		Vector3(0.80, 0.03, 0.05), body_dk, hood_basis)
+	P._box(st, hood_center - hood_basis * Vector3(0.0, 0.04, -0.40),
+		Vector3(0.80, 0.03, 0.05), body_dk, hood_basis)
+	# Рёбра жёсткости на изнанке капота (видны спереди, когда капот поднят).
+	for hz in [-0.48, 0.0, 0.48]:
+		P._box(st, hood_center + hood_basis * Vector3(0.0, 0.045, hz),
+			Vector3(0.84, 0.03, 0.06), body_dk, hood_basis)
+	P._box(st, hood_center + hood_basis * Vector3(0.0, 0.05, 0.0),
+		Vector3(0.05, 0.03, 1.16), body_dk, hood_basis)
+	# Стойка-подпорка капота и крючки-замки по бокам.
+	P._prism(st, Vector3(-2.08, 1.32, 0.50), Vector3(-1.84, 1.65, 0.44),
+		Vector2(0.02, 0.02), Vector2(0.02, 0.02), 6, steel)
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(-1.56, 1.26, side * 0.61), Vector3(0.05, 0.10, 0.05), steel.darkened(0.2))
+
+	# --- Фары на крыльях и передний бампер -----------------------------------
+	for side in [-1.0, 1.0]:
+		var lamp := Vector3(-1.98, 1.23, side * 0.72)
+		P._prism(st, lamp, lamp + Vector3(-0.10, 0.0, 0.0),
+			Vector2(0.115, 0.115), Vector2(0.135, 0.135), 12, steel.darkened(0.28))
+		P._prism(st, lamp + Vector3(-0.10, 0.0, 0.0), lamp + Vector3(-0.115, 0.0, 0.0),
+			Vector2(0.125, 0.125), Vector2(0.120, 0.120), 12, VAN_CHROME)
+		P._prism(st, lamp + Vector3(-0.115, 0.0, 0.0), lamp + Vector3(-0.13, 0.0, 0.0),
+			Vector2(0.105, 0.105), Vector2(0.095, 0.095), 12, VAN_LIGHT)
+		P._prism(st, Vector3(-1.98, 1.00, side * 0.72), Vector3(-1.98, 1.14, side * 0.72),
+			Vector2(0.035, 0.035), Vector2(0.035, 0.035), 6, steel.darkened(0.3))
+	P._box(st, Vector3(-2.44, 0.60, 0.0), Vector3(0.09, 0.16, 1.72), steel.darkened(0.12))
+	for z in [-0.52, 0.52]:
+		P._box(st, Vector3(-2.34, 0.62, z), Vector3(0.22, 0.06, 0.08), iron)
+
+	# --- Деревянный кузов-платформа ------------------------------------------
+	for z in [-0.72, 0.0, 0.72]:
+		P._box(st, Vector3(1.19, 0.985, z), Vector3(2.54, 0.07, 0.10), iron)
+	for i in 6:
+		var pz := -0.775 + 0.31 * float(i)
+		P._box(st, Vector3(1.19, 1.045, pz), Vector3(2.52, 0.05, 0.30),
+			WOOD_LIGHT if i % 2 == 0 else WOOD)
+	# Борта: два ряда досок, железные стойки и обвязка поверху.
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(1.19, 1.20, side * 0.945), Vector3(2.52, 0.24, 0.045), WOOD_LIGHT)
+		P._box(st, Vector3(1.19, 1.445, side * 0.945), Vector3(2.52, 0.22, 0.045), WOOD)
+		P._box(st, Vector3(1.19, 1.33, side * 0.928), Vector3(2.52, 0.04, 0.02), iron)
+		for sx in [0.14, 1.19, 2.36]:
+			P._box(st, Vector3(sx, 1.38, side * 0.975), Vector3(0.07, 0.64, 0.035), iron)
+		P._box(st, Vector3(1.19, 1.565, side * 0.95), Vector3(2.56, 0.035, 0.06), iron.darkened(0.05))
+	# Передний щит за кабиной и задний борт.
+	for y in [1.22, 1.46]:
+		P._box(st, Vector3(-0.075, y, 0.0), Vector3(0.05, 0.24, 1.86),
+			WOOD if y > 1.3 else WOOD_LIGHT)
+	for z in [-0.92, -0.31, 0.31, 0.92]:
+		P._box(st, Vector3(-0.10, 1.44, z), Vector3(0.06, 0.78, 0.07), iron)
+	P._box(st, Vector3(-0.10, 1.83, 0.0), Vector3(0.06, 0.035, 1.90), iron.darkened(0.05))
+	for y in [1.21, 1.45]:
+		P._box(st, Vector3(2.485, y, 0.0), Vector3(0.045, 0.22, 1.84),
+			WOOD_LIGHT if y < 1.3 else WOOD)
+	for z in [-0.90, 0.0, 0.90]:
+		P._box(st, Vector3(2.505, 1.42, z), Vector3(0.035, 0.72, 0.07), iron)
+	P._box(st, Vector3(2.505, 1.80, 0.0), Vector3(0.035, 0.035, 1.88), iron.darkened(0.05))
+	# Задние фонари, бампер и серьга прицепа.
+	for side in [-1.0, 1.0]:
+		P._box(st, Vector3(2.55, 0.86, side * 0.80), Vector3(0.05, 0.10, 0.09), Color(0.72, 0.17, 0.14))
+	P._box(st, Vector3(2.55, 0.60, 0.0), Vector3(0.08, 0.13, 1.66), iron.darkened(0.05))
+	P._box(st, Vector3(2.62, 0.55, 0.0), Vector3(0.12, 0.05, 0.07), steel.darkened(0.2))
+	# Поклажа в кузове: пара досок, ящик в обвязке и скатанный тент.
+	P._box(st, Vector3(1.42, 1.10, -0.28), Vector3(1.90, 0.045, 0.24), WOOD_LIGHT,
+		Basis(Vector3.UP, deg_to_rad(9.0)))
+	P._box(st, Vector3(1.24, 1.15, 0.10), Vector3(1.60, 0.045, 0.22), WOOD,
+		Basis(Vector3.UP, deg_to_rad(-6.0)))
+	P._box(st, Vector3(1.94, 1.31, 0.44), Vector3(0.56, 0.44, 0.46), WOOD_LIGHT)
+	for by in [1.12, 1.50]:
+		P._box(st, Vector3(1.94, by, 0.44), Vector3(0.60, 0.05, 0.50), WOOD_DARK)
+	P._prism(st, Vector3(0.30, 1.185, -0.58), Vector3(1.14, 1.185, -0.58),
+		Vector2(0.105, 0.105), Vector2(0.105, 0.105), 10, VAN_CANVAS)
+	for bx in [0.50, 0.94]:
+		P._prism(st, Vector3(bx - 0.03, 1.185, -0.58), Vector3(bx + 0.03, 1.185, -0.58),
+			Vector2(0.113, 0.113), Vector2(0.113, 0.113), 10, WOOD_DARK)
+
+	# --- Ржавчина и потёртости -----------------------------------------------
+	# Тонкие пятна-«декали» вровень с бортом (0.005 по Z), а не наросты.
+	P._ellipsoid_smooth(st, Vector3(-1.10, 1.12, 0.871), Vector3(0.21, 0.10, 0.005), 10, 5, rust)
+	P._ellipsoid_smooth(st, Vector3(-0.72, 1.00, -0.871), Vector3(0.17, 0.07, 0.005), 10, 5, rust)
+	P._ellipsoid_smooth(st, Vector3(-1.32, 1.03, -0.871), Vector3(0.10, 0.06, 0.004), 8, 4, rust.darkened(0.1))
+	P._ellipsoid_smooth(st, Vector3(-0.84, 1.14, 0.871), Vector3(0.08, 0.04, 0.004), 8, 4, rust.darkened(0.15))
 	return P._finish(st, "VanWreck")
+
+
+## Гладкое тело вращения вокруг оси Z в точке center: профиль из Vector2(радиус, z).
+static func _lathe_z(st: SurfaceTool, center: Vector3, profile: Array, segments: int, color: Color) -> void:
+	for i in profile.size() - 1:
+		var p: Vector2 = profile[i]
+		var q: Vector2 = profile[i + 1]
+		var slope := Vector2(q.y - p.y, p.x - q.x).normalized()
+		for s in segments:
+			var a0 := TAU * float(s) / float(segments)
+			var a1 := TAU * float(s + 1) / float(segments)
+			var p0 := center + Vector3(sin(a0) * p.x, cos(a0) * p.x, p.y)
+			var p1 := center + Vector3(sin(a1) * p.x, cos(a1) * p.x, p.y)
+			var q0 := center + Vector3(sin(a0) * q.x, cos(a0) * q.x, q.y)
+			var q1 := center + Vector3(sin(a1) * q.x, cos(a1) * q.x, q.y)
+			var n_p0 := Vector3(sin(a0) * slope.x, cos(a0) * slope.x, slope.y).normalized()
+			var n_p1 := Vector3(sin(a1) * slope.x, cos(a1) * slope.x, slope.y).normalized()
+			P._smooth_tri(st, p0, n_p0, p1, n_p1, q1, n_p1, color)
+			P._smooth_tri(st, p0, n_p0, q1, n_p1, q0, n_p0, color)
+
+
+## Колесо грузовика (ось Z): шина с округлыми плечиками, кремовый диск с
+## выпуклой ступицей и колпаком; на внешней стороне — колпак и 5 гаек.
+## side — знак стороны колеса (+1/-1, куда смотрит наружу); show_hub — колпак.
+static func _truck_wheel(st: SurfaceTool, center: Vector3, radius: float, hw: float,
+		side: float, show_hub: bool) -> void:
+	var tire_profile: Array = [
+		Vector2(radius * 0.58, -hw), Vector2(radius * 0.90, -hw),
+		Vector2(radius * 0.975, -hw * 0.80), Vector2(radius, -hw * 0.55),
+		Vector2(radius, hw * 0.55), Vector2(radius * 0.975, hw * 0.80),
+		Vector2(radius * 0.90, hw), Vector2(radius * 0.58, hw),
+	]
+	_lathe_z(st, center, tire_profile, 16, VAN_TIRE)
+	for s in [-1.0, 1.0]:
+		var rim_profile: Array = [
+			Vector2(radius * 0.60, s * hw * 0.50), Vector2(radius * 0.61, s * hw * 0.72),
+			Vector2(radius * 0.44, s * hw * 0.88), Vector2(radius * 0.26, s * hw * 0.95),
+			Vector2(radius * 0.10, s * hw * 0.985),
+		]
+		if s < 0.0:
+			rim_profile.reverse()
+		_lathe_z(st, center, rim_profile, 16, VAN_RIM)
+	if not show_hub:
+		return
+	var hub_profile: Array = [
+		Vector2(radius * 0.15, side * hw * 0.86), Vector2(radius * 0.16, side * hw * 1.02),
+		Vector2(radius * 0.10, side * hw * 1.15), Vector2(0.0, side * hw * 1.18),
+	]
+	if side < 0.0:
+		hub_profile.reverse()
+	_lathe_z(st, center, hub_profile, 10, VAN_CHROME)
+	for k in 5:
+		var ang := TAU * float(k) / 5.0 + 0.3
+		var lug := center + Vector3(cos(ang) * radius * 0.30, sin(ang) * radius * 0.30, side * hw * 0.95)
+		P._prism(st, lug, lug + Vector3(0.0, 0.0, side * hw * 0.14),
+			Vector2(0.022, 0.022), Vector2(0.018, 0.018), 6, VAN_CHROME.darkened(0.25))
+
+
+## Дуговая полоса-крыло в плоскости XY: сегменты-коробки по дуге окружности.
+static func _fender_arc(st: SurfaceTool, center: Vector3, radius: float, width: float,
+		from_deg: float, to_deg: float, segments: int, thickness: float, color: Color) -> void:
+	var step := (to_deg - from_deg) / float(segments)
+	var chord := 2.0 * radius * sin(deg_to_rad(absf(step)) * 0.5) * 1.08
+	for i in segments:
+		var mid := deg_to_rad(from_deg + step * (float(i) + 0.5))
+		var at := center + Vector3(cos(mid) * radius, sin(mid) * radius, 0.0)
+		P._box(st, at, Vector3(chord, thickness, width), color, Basis(Vector3.BACK, mid + PI * 0.5))
