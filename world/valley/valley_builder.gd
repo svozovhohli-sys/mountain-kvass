@@ -39,6 +39,9 @@ extends Node3D
 ## координатах: UV считаются по позиции вершины (см. _world_uv_mesh), поэтому
 ## рисунок не растягивается на длинных брёвнах и не «плывёт» между коробками.
 
+const WindFlagsScript := preload("res://world/wind_flags.gd")
+const LampPoolScript := preload("res://world/lamp_pool.gd")
+
 # --- Габариты дома героя ---
 const HOUSE_HALF_W := 4.0
 const HOUSE_FRONT_Z := 3.5
@@ -646,6 +649,7 @@ func _ready() -> void:
 	_build_road_and_shop()
 	_build_road_tunnels()
 	_build_paths()
+	_build_revival_dressing()
 	_build_mountains()
 	_commit_batches()
 	_commit_collision()
@@ -697,7 +701,7 @@ func _setup_units() -> void:
 	_unit_cyl8.top_radius = 0.5
 	_unit_cyl8.bottom_radius = 0.5
 	_unit_cyl8.height = 1.0
-	_unit_cyl8.radial_segments = 8
+	_unit_cyl8.radial_segments = 6
 	_unit_cyl8.rings = 1
 	_unit_prism.size = Vector3.ONE
 	_unit_prism.left_to_right = 0.5
@@ -4395,3 +4399,354 @@ func _place_npc(node_name: String, speaker: String, prompt: String,
 	npc.rotation_degrees.y = yaw_deg
 	npc.set_body(body)
 	add_child(npc)
+
+
+# ---------------------------------------------------------------------------
+# Наполнение локаций (docs/REVIVAL_PLAN.md, раздел «Долина»)
+# ---------------------------------------------------------------------------
+## Только визуальный декор: статика уходит в те же батчи (0 новых draw calls),
+## коллизии — у крупного (качели, поленницы, теплица, телега, шалаш), мелочь
+## без коллизий. Анимированы только флажки (WindFlags), фонарь на мостике
+## получает ночной свет через LampPool. Животных и звуков живности нет.
+
+func _build_revival_dressing() -> void:
+	_rv_yard()
+	_rv_garden()
+	_rv_shed()
+	_rv_stepan_yard()
+	_rv_stream_and_bridge()
+	_rv_camp_forest_road()
+
+
+func _rv_yard() -> void:
+	# Качели-доска у восточной стены дома (x 5.5..7.1, z 4.4).
+	var gy := terrain_height(6.3, 4.4)
+	for sx in [5.5, 7.1]:
+		for sz in [-0.55, 0.55]:
+			_rv_stick("wood_dark", Vector3(sx, gy, 4.4 + sz), Vector3(sx, gy + 2.05, 4.4), 0.045)
+	_rv_stick("wood_dark", Vector3(5.4, gy + 2.05, 4.4), Vector3(7.2, gy + 2.05, 4.4), 0.055)
+	for rx in [5.85, 6.75]:
+		_rv_stick("fence", Vector3(rx, gy + 0.56, 4.4), Vector3(rx, gy + 2.02, 4.4), 0.014)
+	_block("wood_light", Vector3(6.3, gy + 0.52, 4.4), Vector3(1.15, 0.06, 0.34))
+	_collide(Vector3(6.3, gy + 1.0, 4.4), Vector3(1.7, 2.0, 1.1))
+
+	# Поленница у восточной стены (x=4.0): поленья вдоль X, стопка вдоль Z.
+	gy = terrain_height(4.8, 1.2)
+	for row in 3:
+		for col in 4:
+			var pz := 0.45 + float(col) * 0.36 + (0.09 if row % 2 == 1 else 0.0)
+			var py := gy + 0.10 + float(row) * 0.17
+			_rv_stick("log", Vector3(4.42, py, pz), Vector3(4.98, py, pz), 0.085)
+	for ez in [0.36, 1.72]:
+		_block("wood_dark", Vector3(4.7, gy + 0.42, ez), Vector3(0.08, 0.84, 0.08))
+	_collide(Vector3(4.7, gy + 0.44, 1.04), Vector3(0.66, 0.9, 1.52))
+
+	# Две бочки у стены за поленницей.
+	for bp in [Vector3(4.55, 0.0, 2.95)]:
+		var by := terrain_height(bp.x, bp.z)
+		_rv_cyl("wood", Vector3(bp.x, by + 0.36, bp.z), 0.25, 0.72)
+		for hy in [0.16, 0.56]:
+			_rv_cyl("metal", Vector3(bp.x, by + hy, bp.z), 0.265, 0.05)
+
+	# Верёвка с бельём: столбы x=8.35, z 5.1..8.3.
+	gy = terrain_height(8.35, 6.7)
+	for pz in [5.1, 8.3]:
+		_rv_stick("wood_dark", Vector3(8.35, gy, pz), Vector3(8.35, gy + 2.18, pz), 0.05)
+	_rv_stick("wood_dark", Vector3(8.35, gy + 2.1, 5.0), Vector3(8.35, gy + 2.1, 8.4), 0.04)
+	_rv_stick("trim", Vector3(8.35, gy + 2.12, 5.2), Vector3(8.35, gy + 2.02, 8.2), 0.012)
+	for i in 2:
+		var lz := 5.65 + float(i) * 0.66
+		var lh := 0.62 + 0.14 * float(i % 2)
+		_block("trim", Vector3(8.35, gy + 2.06 - lh * 0.5, lz), Vector3(0.035, lh, 0.5))
+
+	# Телега у дома (5.35, 7.95).
+	gy = terrain_height(5.35, 7.95)
+	_block("wood_light", Vector3(5.35, gy + 0.62, 7.95), Vector3(1.5, 0.36, 0.78))
+	_block("wood", Vector3(5.35, gy + 0.84, 7.56), Vector3(1.5, 0.28, 0.05))
+	_block("wood", Vector3(5.35, gy + 0.84, 8.34), Vector3(1.5, 0.28, 0.05))
+	for wx in [4.85, 5.85]:
+		_rv_stick("wood_dark", Vector3(wx, gy + 0.34, 7.86), Vector3(wx, gy + 0.34, 7.75), 0.32)
+		_rv_stick("wood_dark", Vector3(wx, gy + 0.34, 8.04), Vector3(wx, gy + 0.34, 8.15), 0.32)
+	for ax in [4.6, 6.1]:
+		_rv_stick("wood_dark", Vector3(ax, gy + 0.34, 7.8), Vector3(ax, gy + 0.34, 8.2), 0.03)
+	for hz in [7.82, 8.08]:
+		_rv_stick("wood_dark", Vector3(6.1, gy + 0.72, hz), Vector3(6.75, gy + 0.78, hz), 0.03)
+	_collide(Vector3(5.35, gy + 0.5, 7.95), Vector3(1.7, 1.0, 1.0))
+
+	# Фонарь-крюк у крыльца (эмиссивный плафон; свет у крыльца даёт ValleyLife).
+	gy = terrain_height(1.9, 3.6)
+	_rv_stick("metal", Vector3(1.9, gy + 2.42, 3.5), Vector3(1.9, gy + 2.48, 3.95), 0.02)
+	_ball_block("lamp", Vector3(1.9, gy + 2.26, 3.95), Vector3(0.26, 0.32, 0.26))
+
+
+func _rv_garden() -> void:
+	# Пугало в юго-восточном углу огорода (внутри забора, вне грядок и дорожки).
+	var gy := terrain_height(-12.5, 3.95)
+	_rv_stick("wood_dark", Vector3(-12.5, gy, 3.95), Vector3(-12.5, gy + 2.08, 3.95), 0.045)
+	_rv_stick("wood_dark", Vector3(-13.18, gy + 1.52, 3.95), Vector3(-11.82, gy + 1.52, 3.95), 0.035)
+	_block("fence", Vector3(-12.5, gy + 1.32, 3.95), Vector3(0.52, 0.62, 0.14))
+	_ball_block("trim", Vector3(-12.5, gy + 1.86, 3.95), Vector3(0.42, 0.46, 0.42))
+	_prism_block("wood_dark", Vector3(-12.5, gy + 2.1, 3.95), Vector3(0.46, 0.2, 0.46))
+	_block("wood_dark", Vector3(-12.5, gy + 2.01, 3.95), Vector3(0.6, 0.04, 0.6))
+
+	# Парник-теплица южнее забора огорода (-11.6, 6.35): каркас + стекло.
+	gy = terrain_height(-11.6, 6.35)
+	var gx := -11.6
+	var gz := 6.35
+	for px in [-0.95, 0.95]:
+		for pz in [-0.52, 0.52]:
+			_block("wood_dark", Vector3(gx + px, gy + 0.36, gz + pz), Vector3(0.07, 0.72, 0.07))
+	for pz in [-0.6, 0.6]:
+		_block("wood_dark", Vector3(gx, gy + 0.70, gz + pz), Vector3(2.0, 0.07, 0.07))
+	_block("wood_dark", Vector3(gx, gy + 1.08, gz), Vector3(2.12, 0.06, 0.07))
+	_block("glass", Vector3(gx - 0.33, gy + 0.87, gz), Vector3(0.78, 0.025, 1.16), 0.0, 0.0, 35.0)
+	_block("glass", Vector3(gx + 0.33, gy + 0.87, gz), Vector3(0.78, 0.025, 1.16), 0.0, 0.0, -35.0)
+	for ex in [-0.97, 0.97]:
+		_block("glass", Vector3(gx + ex, gy + 0.5, gz), Vector3(0.025, 0.28, 1.0))
+		_prism_block("glass", Vector3(gx + ex, gy + 0.82, gz), Vector3(1.0, 0.36, 0.025), 90.0)
+	_collide(Vector3(gx, gy + 0.55, gz), Vector3(2.05, 1.1, 1.25))
+
+	# Бочка для полива у теплицы.
+	gy = terrain_height(-9.85, 6.0)
+	_rv_cyl("wood", Vector3(-9.85, gy + 0.38, 6.0), 0.28, 0.76)
+	for hy in [0.16, 0.6]:
+		_rv_cyl("metal", Vector3(-9.85, gy + hy, 6.0), 0.295, 0.05)
+
+	# Корзины с урожаем.
+	for bp in [Vector2(-12.95, 6.95), Vector2(-9.6, 7.05)]:
+		var bgy := terrain_height(bp.x, bp.y)
+		_rv_cyl("wood_light", Vector3(bp.x, bgy + 0.1, bp.y), 0.19, 0.2)
+		for k in 2:
+			var a := float(k) * 2.1 + 0.3
+			_ball_block("clay", Vector3(bp.x + cos(a) * 0.08, bgy + 0.22, bp.y + sin(a) * 0.08),
+				Vector3(0.15, 0.14, 0.15))
+
+
+func _rv_shed() -> void:
+	# Пучки сушёных трав на передней перекладине навеса (z = -9.64).
+	for hx in [9.2, 11.0, 12.8]:
+		_rv_stick("wood_dark", Vector3(hx, 2.64, -9.64), Vector3(hx, 2.46, -9.64), 0.012)
+		_ball_block("fence", Vector3(hx, 2.18, -9.64), Vector3(0.3, 0.56, 0.26))
+		_rv_cyl("clay", Vector3(hx, 2.42, -9.64), 0.055, 0.05)
+
+	# Лопата у восточной стойки (13.85, -9.65).
+	var gy := terrain_height(14.0, -9.4)
+	_rv_stick("fence", Vector3(14.18, gy + 0.06, -9.38), Vector3(14.32, gy + 1.52, -9.5), 0.022)
+	_block("metal", Vector3(14.34, gy + 1.68, -9.52), Vector3(0.2, 0.3, 0.03), 0.0, 0.0, -6.0)
+
+	# Стеллаж с банками у восточной стены внутри навеса.
+	for sz in [-0.44, 0.44]:
+		_block("wood_dark", Vector3(13.42, 0.84, -10.35 + sz), Vector3(0.06, 1.56, 0.06))
+	for sy in [0.55, 1.0, 1.45]:
+		_block("wood_light", Vector3(13.42, sy, -10.35), Vector3(0.32, 0.045, 0.94))
+		for jz in [-0.24, 0.16]:
+			_rv_cyl("bottle", Vector3(13.42, sy + 0.155, -10.35 + jz), 0.058, 0.2)
+			_rv_cyl("wood_dark", Vector3(13.42, sy + 0.27, -10.35 + jz), 0.062, 0.025)
+	_collide(Vector3(13.45, 0.84, -10.35), Vector3(0.36, 1.65, 0.98))
+
+	# Ящик со стружкой у входа.
+	gy = terrain_height(12.15, -9.15)
+	_block("wood_light", Vector3(12.15, gy + 0.2, -9.15), Vector3(0.48, 0.32, 0.36))
+	_block("log_light", Vector3(12.15, gy + 0.38, -9.15), Vector3(0.42, 0.05, 0.3))
+
+
+func _rv_stepan_yard() -> void:
+	# Поленница у восточного торца навеса (x = 25.55, z 16.7..18.3).
+	var gy := terrain_height(25.55, 17.5)
+	for row in 3:
+		for col in 4:
+			var pz := 16.75 + float(col) * 0.36 + (0.08 if row % 2 == 1 else 0.0)
+			var py := gy + 0.1 + float(row) * 0.17
+			_rv_stick("log", Vector3(25.25, py, pz), Vector3(25.85, py, pz), 0.085)
+	for ez in [16.66, 18.0]:
+		_block("wood_dark", Vector3(25.55, gy + 0.42, ez), Vector3(0.08, 0.84, 0.08))
+	_collide(Vector3(25.55, gy + 0.44, 17.33), Vector3(0.7, 0.9, 1.5))
+
+	# Горшки с рассадой у западного угла навеса (13.1..14.15, 15.45).
+	for pot in [Vector3(13.1, 0.0, 15.45)]:
+		var pgy := terrain_height(pot.x, pot.z)
+		_rv_cyl("clay", Vector3(pot.x, pgy + 0.16, pot.z), 0.15, 0.32)
+		_rv_cyl("clay", Vector3(pot.x, pgy + 0.31, pot.z), 0.18, 0.07)
+		_ball_block("roof_green", Vector3(pot.x, pgy + 0.46, pot.z), Vector3(0.3, 0.28, 0.3))
+
+	# Ящик с углём у восточного угла.
+	gy = terrain_height(24.1, 15.45)
+	_block("wood_dark", Vector3(24.1, gy + 0.17, 15.45), Vector3(0.52, 0.34, 0.4))
+	_ball_block("tunnel_dark", Vector3(24.1, gy + 0.37, 15.45), Vector3(0.44, 0.14, 0.32))
+
+	# Скамья-бревно перед навесом.
+	gy = terrain_height(15.5, 14.3)
+	_rv_stick("log", Vector3(14.6, gy + 0.38, 14.3), Vector3(16.4, gy + 0.38, 14.3), 0.16)
+	for bx in [14.85, 16.15]:
+		_block("wood_dark", Vector3(bx, gy + 0.14, 14.3), Vector3(0.22, 0.28, 0.3))
+	_collide(Vector3(15.5, gy + 0.28, 14.3), Vector3(1.9, 0.56, 0.44))
+
+	# Вывеска «МАСТЕРСКАЯ» под передним свесом (читается с юга, со двора).
+	var sign_label := Label3D.new()
+	sign_label.name = "WorkshopSign"
+	sign_label.text = "МАСТЕРСКАЯ"
+	sign_label.font_size = 64
+	sign_label.pixel_size = 0.0052
+	sign_label.modulate = Color(1.0, 0.92, 0.74)
+	sign_label.outline_size = 10
+	sign_label.outline_modulate = Color(0.12, 0.08, 0.05)
+	sign_label.position = Vector3(18.5, terrain_height(18.5, 15.5) + 2.34, 15.5)
+	sign_label.rotation_degrees.y = 180.0
+	add_child(sign_label)
+
+	# Гирлянда флажков между передними столбами навеса (12.4 и 24.6).
+	var flags := WindFlagsScript.new()
+	flags.name = "WorkshopFlags"
+	add_child(flags)
+	flags.call("setup",
+		Vector3(12.42, terrain_height(12.42, 16.12) + 2.24, 16.12),
+		Vector3(24.58, terrain_height(24.58, 16.12) + 2.24, 16.12), 0.28, 24, 0.3)
+
+
+func _rv_stream_and_bridge() -> void:
+	# Фонарь на мостике (северо-восточный угол настила) + ночной свет пула.
+	_rv_stick("wood_dark", Vector3(1.14, 0.06, -17.72), Vector3(1.14, 1.52, -17.72), 0.035)
+	_rv_stick("wood_dark", Vector3(1.1, 1.5, -17.72), Vector3(1.18, 1.6, -17.72), 0.03)
+	_ball_block("lamp", Vector3(1.14, 1.72, -17.72), Vector3(0.24, 0.27, 0.24))
+	_rv_cyl("metal", Vector3(1.14, 1.86, -17.72), 0.16, 0.05)
+	var pool := LampPoolScript.new()
+	pool.name = "BridgeLampLight"
+	var spots: Array[Vector3] = [Vector3(1.14, 1.7, -17.72)]
+	pool.positions = spots
+	pool.pool_size = 1
+	pool.light_energy = 1.5
+	pool.light_range = 8.0
+	pool.max_distance = 16.0
+	add_child(pool)
+
+	# Кувшинки на воде и два цветка.
+	var water_y := STREAM_WATER_LEVEL + 0.005
+	for pad in [Vector3(3.1, 0, -20.5), Vector3(4.8, 0, -20.8), Vector3(5.7, 0, -19.6)]:
+		var pr := 0.22 + 0.06 * float(int(absf(pad.x) * 10.0) % 3)
+		_rv_cyl("roof_green", Vector3(pad.x, water_y, pad.z), pr, 0.02)
+	_ball_block("trim", Vector3(5.7, water_y + 0.05, -19.6), Vector3(0.13, 0.08, 0.13))
+	_ball_block("clay", Vector3(4.8, water_y + 0.05, -20.8), Vector3(0.12, 0.08, 0.12))
+
+	# Камыш у берегов (четыре пучка).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8801
+	for bunch: Vector2 in [Vector2(6.2, -21.8), Vector2(8.2, -22.0), Vector2(-5.4, -22.0)]:
+		for k in 2:
+			var bx := bunch.x + rng.randf_range(-0.22, 0.22)
+			var bz := bunch.y + rng.randf_range(-0.16, 0.16)
+			var top := Vector3(bx + rng.randf_range(-0.1, 0.1),
+				1.0 + rng.randf_range(0.0, 0.35), bz + rng.randf_range(-0.1, 0.1))
+			_rv_stick("roof_green", Vector3(bx, -0.35, bz), top, 0.016)
+			if k < 1:
+				_rv_stick("clay", top, top + Vector3(0.02, 0.22, 0.02), 0.045)
+
+	# Плотик-мостки у восточного берега.
+	var dgy := maxf(terrain_height(4.4, -21.2), 0.0)
+	_block("wood_light", Vector3(4.4, dgy + 0.08, -21.2), Vector3(1.6, 0.07, 1.0))
+	for dx in [-0.72, 0.72]:
+		for dz in [-0.42, 0.42]:
+			_rv_stick("wood_dark", Vector3(4.4 + dx, -0.55, -21.2 + dz),
+				Vector3(4.4 + dx, dgy + 0.04, -21.2 + dz), 0.05)
+
+	# Глиняный кувшин на берегу.
+	var jgy := terrain_height(2.05, -22.25)
+	_ball_block("clay", Vector3(2.05, jgy + 0.2, -22.25), Vector3(0.32, 0.42, 0.32))
+	_rv_cyl("clay", Vector3(2.05, jgy + 0.43, -22.25), 0.09, 0.12)
+
+
+func _rv_camp_forest_road() -> void:
+	# Котелок на треноге у костра (рядом с кольцом камней).
+	var gy := terrain_height(2.3, -31.0)
+	for k in 3:
+		var a := TAU * float(k) / 3.0 + 0.4
+		_rv_stick("wood_dark", Vector3(2.3 + cos(a) * 0.45, gy, -31.0 + sin(a) * 0.45),
+			Vector3(2.3, gy + 1.12, -31.0), 0.025)
+	_rv_stick("metal", Vector3(2.3, gy + 1.05, -31.0), Vector3(2.3, gy + 0.72, -31.0), 0.012)
+	_ball_block("metal", Vector3(2.3, gy + 0.55, -31.0), Vector3(0.42, 0.34, 0.42))
+
+	# Шалаш из жердей и лапника на западной кромке поляны.
+	gy = terrain_height(-4.4, -35.2)
+	for side in [-1.0, 1.0]:
+		_rv_stick("wood_dark", Vector3(-4.4 + side * 1.1, gy, -35.2 - side * 0.6),
+			Vector3(-4.4 + side * 0.15, gy + 1.5, -35.2 + side * 0.1), 0.045)
+		_rv_stick("wood_dark", Vector3(-4.4 + side * 1.1, gy, -35.2 + side * 0.7),
+			Vector3(-4.4 + side * 0.15, gy + 1.5, -35.2 + side * 0.1), 0.045)
+	_rv_stick("wood_dark", Vector3(-4.78, gy + 1.52, -35.1), Vector3(-4.02, gy + 1.52, -35.3), 0.05)
+	for i in 2:
+		var t := float(i)
+		var rx := -4.9 + 1.1 * t
+		_rv_stick("roof_green", Vector3(rx + 0.14, gy + 1.18, -35.08), Vector3(rx - 0.2, gy + 0.2, -35.8), 0.09)
+	_collide(Vector3(-4.4, gy + 0.75, -35.2), Vector3(2.2, 1.5, 1.7))
+
+	# Гирлянда флажков над подходом к костру.
+	var pa := Vector3(-3.2, terrain_height(-3.2, -28.9), -28.9)
+	var pb := Vector3(3.2, terrain_height(3.2, -28.9), -28.9)
+	for p in [pa, pb]:
+		_rv_stick("wood_dark", p, p + Vector3(0.0, 2.5, 0.0), 0.05)
+	var flags := WindFlagsScript.new()
+	flags.name = "CampFlags"
+	add_child(flags)
+	flags.call("setup", pa + Vector3(0.0, 2.45, 0.0), pb + Vector3(0.0, 2.45, 0.0), 0.3, 12)
+
+	# Грибы у пней на поляне.
+	for stump: Vector2 in [Vector2(17.4, -9.0), Vector2(-17.6, -9.4)]:
+		for m in 2:
+			var ma := float(m) * 2.1 + 0.5
+			var mx := stump.x + cos(ma) * 0.5
+			var mz := stump.y + sin(ma) * 0.5
+			var mg := terrain_height(mx, mz)
+			var mh := 0.12 + 0.05 * float(m)
+			_rv_stick("trim", Vector3(mx, mg, mz), Vector3(mx, mg + mh, mz), 0.028)
+			_ball_block("clay", Vector3(mx, mg + mh + 0.03, mz), Vector3(0.2, 0.12, 0.2))
+
+	# Валежник с грибами на опушке.
+	gy = terrain_height(-9.5, 21.8)
+	_rv_stick("log", Vector3(-10.7, gy + 0.18, 22.1), Vector3(-8.3, gy + 0.26, 21.5), 0.19)
+	_rv_stick("log", Vector3(-9.9, gy + 0.22, 21.85), Vector3(-9.4, gy + 0.75, 21.5), 0.06)
+	_rv_stick("log", Vector3(-10.2, gy + 0.2, 22.0), Vector3(-10.6, gy + 0.6, 22.5), 0.05)
+	# Указатель на развилке троп у дома (запад — огород, восток — сарай).
+	gy = terrain_height(1.45, 13.8)
+	_rv_stick("wood_dark", Vector3(1.45, gy, 13.8), Vector3(1.45, gy + 1.95, 13.8), 0.045)
+	_block("wood_light", Vector3(1.9, gy + 1.7, 13.8), Vector3(0.95, 0.22, 0.05))
+	_block("wood_light", Vector3(1.0, gy + 1.42, 13.8), Vector3(0.95, 0.22, 0.05))
+
+	# Указатель-верста у дороги: «ПСКОВ →» и «← ЛЕСОПИЛКА».
+	gy = terrain_height(-7.5, 63.2)
+	_rv_stick("wood_dark", Vector3(-7.5, gy, 63.2), Vector3(-7.5, gy + 2.05, 63.2), 0.055)
+	_block("wood_dark", Vector3(-7.0, gy + 1.80, 63.18), Vector3(1.34, 0.30, 0.045))
+	_block("wood_dark", Vector3(-8.0, gy + 1.46, 63.18), Vector3(1.34, 0.30, 0.045))
+	_rv_label("ПСКОВ →", Vector3(-7.0, gy + 1.80, 63.15), 1.14)
+	_rv_label("← ЛЕСОПИЛКА", Vector3(-8.0, gy + 1.46, 63.15), 1.18)
+
+	# Верстовой столб на дороге у восточного въезда в долину.
+	gy = terrain_height(12.0, 63.1)
+	_rv_cyl("wood_dark", Vector3(12.0, gy + 0.65, 63.1), 0.09, 1.3)
+	for band_y in [0.55, 0.95]:
+		_rv_cyl("trim", Vector3(12.0, gy + band_y, 63.1), 0.095, 0.12)
+	_ball_block("wood_dark", Vector3(12.0, gy + 1.36, 63.1), Vector3(0.2, 0.14, 0.2))
+
+
+func _rv_cyl(key: String, center: Vector3, radius: float, height: float) -> void:
+	var basis := Basis(Vector3.UP, 0.0).scaled(Vector3(radius * 2.0, height, radius * 2.0))
+	_add(key, _unit_cyl8, Transform3D(basis, center))
+
+
+func _rv_stick(key: String, a: Vector3, b: Vector3, radius: float) -> void:
+	_stick(key, a, b, radius, _unit_cyl8)
+
+
+## Мирная подпись-табличка на столбе (тёмный текст на светлой доске,
+## читается со стороны дороги/двора: поворот на 180° к зрителю).
+func _rv_label(text: String, at: Vector3, width: float,
+		color := Color(1.0, 0.93, 0.76)) -> Label3D:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 64
+	label.pixel_size = width / (float(text.length()) * 0.62 * 64.0)
+	label.modulate = color
+	label.outline_size = 8
+	label.outline_modulate = Color(0.08, 0.06, 0.04)
+	label.position = at
+	label.rotation_degrees.y = 180.0
+	add_child(label)
+	return label

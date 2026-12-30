@@ -55,7 +55,6 @@ func _init() -> void:
 	_test_wholesale()
 	await _test_shop_counter()
 	await _test_driving()
-	await _test_remote_market()
 	_test_refuel()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
@@ -371,61 +370,6 @@ func _test_driving() -> void:
 		and Vector2(player.global_position.x - exit_pos.x, player.global_position.z - exit_pos.z).length() < 0.3,
 		"после выхода игрок стоит на земле и не выталкивается")
 	wall.queue_free()
-
-
-func _test_remote_market() -> void:
-	print("\n[Удалённый рынок]")
-	var story := root.get_node_or_null("Story")
-	var market := get_first_node_in_group("remote_market") as Node3D
-	_check(market != null, "на карте есть станция удалённого рынка (группа remote_market)")
-	_check(story != null, "Story доступен как автолоад")
-	if market == null or story == null:
-		return
-
-	_world.reset_new_game()
-	_grant_keys()
-	_check(not bool(story.call("is_remote_market_open")), "рынок закрыт в новой игре")
-	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 4})
-	_truck.call("load_all_from_player", _player)
-	_truck.global_position = market.global_position + Vector3(0.0, 0.02, 4.0)
-	_truck.rotation = Vector3.ZERO
-	await _frames(3)
-	var closed: Dictionary = _truck.call("deliver_to_market")
-	_check_eq(String(closed.get("error", "")), "market_closed", "закрытый рынок отказывает в сдаче")
-	_check_eq(int(_truck.call("cargo_total")), 4, "при закрытом рынке груз остаётся в кузове")
-
-	# Открытие по флагу акта: act3_done -> advance_act_if_ready ставит remote_market_open.
-	_world.quest_flags["act3_done"] = true
-	story.call("advance_act_if_ready")
-	_check(bool(_world.quest_flags.get("remote_market_open", false)),
-		"акт III завершён -> флаг remote_market_open выставлен")
-	_check(bool(story.call("is_remote_market_open")), "рынок открыт после акта III")
-	_check(String(market.call("get_alt_prompt", _player)).contains("[R]"),
-		"у открытого рынка с пикапом рядом есть подсказка [R]")
-
-	var money_before := int(_world.money)
-	var report: Dictionary = _truck.call("deliver_to_market")
-	_check(bool(report.get("ok", false)), "открытый рынок принимает груз у станции")
-	var base_total := int(report.get("base_total", 0))
-	var bonus := int(report.get("bonus", -1))
-	_check_eq(bonus, int(round(float(base_total) * 0.20)), "надбавка рынка 20% от суммы рейса")
-	_check_eq(int(report.get("total", 0)), base_total + bonus, "итог рынка = сумма + надбавка")
-	_check_eq(int(_world.money) - money_before, int(report.get("total", 0)),
-		"выручка рынка попадает в деньги")
-	_check_eq(int(_world.quest_flags.get("market_revenue", 0)), int(report.get("total", 0)),
-		"выручка рынка копится в market_revenue")
-	_check_eq(int(_truck.call("cargo_total")), 0, "после сдачи кузов пуст")
-
-	# Слишком далеко: пикап не у станции -> отказ, груз на месте.
-	_world.apply_intent({"action": "add_item", "item_id": "bottle_kvass_classic", "qty": 3})
-	_truck.call("load_all_from_player", _player)
-	_truck.global_position = Vector3(0.0, 0.02, 12.0)
-	await _frames(3)
-	var far: Dictionary = _truck.call("deliver_to_market")
-	_check_eq(String(far.get("error", "")), "too_far", "далеко от станции рынок не принимает груз")
-	_check_eq(int(_truck.call("cargo_total")), 3, "при отказе по дистанции груз остаётся в кузове")
-
-	_world.reset_new_game()
 
 
 func _test_refuel() -> void:

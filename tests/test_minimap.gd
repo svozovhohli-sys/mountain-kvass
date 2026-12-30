@@ -94,7 +94,6 @@ func _test_plan_geometry() -> void:
 	_check(valley_bounds.encloses(_c["VALLEY_SHED_RECT"]), "сарай в границах долины")
 	_check(valley_bounds.encloses(_c["STEPAN_WORKSHOP_RECT"]), "навес Степана в границах долины")
 	_check(valley_bounds.encloses(_c["STEPAN_HOUSE_RECT"]), "дом Степана в границах долины")
-	_check(valley_bounds.has_point(_c["MARKET_POS"]), "лесной рынок в границах долины")
 	_check(valley_bounds.encloses(hutor_rect), "хутор в границах долины")
 	_check(hutor_rect.encloses(_c["HUTOR_HOUSE_RECT"]), "изба хутора внутри забора")
 	for hz: Vector2 in _c["HUTOR_HIVES"]:

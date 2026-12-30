@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Council — Blender против процедурного GDScript (Empire of Kvass)</title>
+<style>
+  :root { --ink:#1f2328; --muted:#59636e; --line:#d8dee4; --bg:#ffffff; --soft:#f6f8fa; --accent:#0969da; --green:#1a7f37; --amber:#9a6700; --red:#cf222e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif; line-height:1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 40px 24px 64px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 28px; }
+  .kicker { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; font-weight: 700; color: var(--accent); margin: 0 0 6px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 10px; }
+  .q { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 18px; margin: 16px 0 0; font-size: 15px; }
+  .q strong { display:block; margin-bottom:4px; }
+  .q p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
+  h2 { font-size: 20px; margin: 34px 0 12px; }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  .verdict { border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; background: #fff; box-shadow: 0 1px 2px rgba(31,35,40,.06); }
+  .verdict .lead { font-size: 18px; font-weight: 700; margin: 0 0 14px; }
+  .verdict .lead em { color: var(--green); font-style: normal; }
+  .verdict h3 { margin-top: 18px; }
+  .verdict ul { margin: 6px 0 0; padding-left: 20px; }
+  .verdict li { margin: 5px 0; }
+  .verdict .clash li::marker { color: var(--amber); }
+  .verdict .agree li::marker { color: var(--green); }
+  .verdict .blind li::marker { color: var(--red); }
+  .verdict .rec { border-left: 4px solid var(--green); background: #f0fff4; padding: 12px 16px; border-radius: 6px; margin-top: 10px; }
+  .verdict .first { border-left: 4px solid var(--accent); background: #f0f7ff; padding: 12px 16px; border-radius: 6px; margin-top: 10px; }
+  .breakdown { margin-top: 22px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 700; }
+  .pill { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .pill.proc { background:#dafbe1; color:#116329; }
+  .pill.hero { background:#fff8c5; color:#7d4e00; }
+  .pill.contra { background:#ffebe9; color:#a40e26; }
+  details { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; background: #fff; }
+  details > summary { cursor: pointer; padding: 12px 16px; font-weight: 700; list-style: none; display: flex; align-items: center; gap: 10px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; color: var(--muted); font-size: 12px; width: 12px; }
+  details[open] > summary::before { content: "▾"; }
+  details .body { padding: 0 16px 14px; border-top: 1px solid var(--line); }
+  .tag { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 4px; margin-left: auto; white-space: nowrap; }
+  .tag.agree { background:#dafbe1; color:#116329; }
+  .tag.diff { background:#fff8c5; color:#7d4e00; }
+  .review { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 10px 0; background: var(--soft); font-size: 14px; }
+  .review strong { display: block; margin-bottom: 4px; }
+  .review p { margin: 4px 0 0; }
+  .bars { display: grid; grid-template-columns: 170px 1fr 54px; gap: 8px 10px; align-items: center; margin: 12px 0 4px; font-size: 13.5px; }
+  .bar { height: 12px; border-radius: 6px; background: var(--line); position: relative; overflow: hidden; }
+  .bar > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; }
+  .bar .b-proc { width: 80%; background: var(--green); }
+  .bar .b-hero { width: 20%; background: var(--amber); }
+  .legend { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  @media (max-width: 640px) { .wrap { padding: 24px 14px 40px; } h1 { font-size: 23px; } .bars { grid-template-columns: 120px 1fr 44px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">LLM Council · Empire of Kvass · 2026-12-30 23:42</p>
+    <h1>Не легче ли делать модельки в Blender?</h1>
+    <div class="q">
+      <strong>Вопрос совету</strong>
+      Стоит ли для Empire of Kvass (Godot 4.4.1, low-poly, ПК, целевое железо — AMD A8-5550M / Radeon HD 8670M без Vulkan, 5.2 ГБ ОЗУ) перевести наполнение локаций и будущие модели на Blender-пайплайн (LLM генерирует .blend/.glb, импорт glTF в Godot) вместо процедурной геометрии кодом на GDScript?
+      <p>Контекст: KvassModels 2080 строк + Phase2Props / SawmillProps / HouseKit (~2.7 МБ .gd, 87 коммитов); батчи по материалам, MultiMesh, цвета в вершинах; 48 .glb Kenney (CC0) уже используются; Blender не установлен; команда — ИИ-агент без человека-художника. Задача: 15–25 объектов на локацию в 4 локациях, бюджет +60–100 draw calls, крупные с коллизиями, анимация только флаги/гирлянды, 1–2 OmniLight на локацию.</p>
+    </div>
+  </header>
+
+  <section class="verdict">
+    <p class="lead">Вердикт совета: <em>не переводить наполнение локаций на Blender-пайплайн.</em> Основной путь — GDScript-билдеры; сложные органические hero-объекты — готовые CC0 .glb, а не собственная генерация в Blender.</p>
+
+    <h3>Где совет согласен</h3>
+    <ul class="agree">
+      <li><strong>Blender не «легче» для команды без художника.</strong> bpy-скрипт — тот же процедурный код, только на Python, с установкой Blender, экспортом, импортом и бинарными .blend/.glb; для ИИ-агента это длиннее и хуже отлаживается.</li>
+      <li><strong>Узкое место — draw calls и треугольники на HD 8670M, а не инструмент.</strong> Процедурные билдеры уже дают батчи по материалам, палитру, коллизии и предсказуемую итерацию.</li>
+      <li><strong>«0 draw calls» — свойство слияния по материалу, а не GDScript.</strong> Бюджет +60–100 вызовов на 15–25 объектов — это 3–6 вызовов на объект; это не аргумент ни против .glb вообще, ни за автоматическую бесплатность импорта.</li>
+      <li><strong>Рабочий гибрид:</strong> 90% декора — процедуркой; сложные органические hero-объекты — готовые CC0 .glb (Kenney, Quaternius), а не собственная генерация в Blender.</li>
+    </ul>
+
+    <h3>Где совет расходится</h3>
+    <ul class="clash">
+      <li><strong>Ценность Blender для визуальной итерации.</strong> Экспансионист видит в headless-рендере замыкание цикла «форма → картинка → правка»; Скептик, Посторонний и Мыслитель отвечают, что агент и в Godot смотрит скриншоты, а bpy-цикл только дороже. Рецензенты правят обе крайности: «слепота» не аксиома, но и «в 20 раз больше качества» не доказано.</li>
+      <li><strong>Судьба импортированного .glb.</strong> Скептик и Мыслитель считают «+1 draw call на объект»; Посторонний и рецензент 2 — что массивы можно влить в существующий батч и получить те же 0; рецензенты 3 и 5 напоминают: мерж убивает culling и растит vertex load. Спор решается замером.</li>
+      <li><strong>Масштаб проблемы.</strong> «Сгорит на одном городе» — преувеличение при бюджете 3–6 вызовов на объект; но и «просто мержить .glb» без учёта culling слишком мягко.</li>
+    </ul>
+
+    <h3>Слепые зоны, которые поймал совет</h3>
+    <ul class="blind">
+      <li><strong>Никто не провёл замер.</strong> Спор шёл без цифр по draw calls, треугольникам и времени кадра на целевом железе; никто не проверил, что уже покрывают 48 Kenney.</li>
+      <li><strong>«Агент слеп» приняли за аксиому.</strong> Мультимодальный агент читает скриншоты и рендеры; вопрос в стоимости и критериях проверки.</li>
+      <li><strong>Цена мержа:</strong> потеря culling, рост vertex load, вес и время импорта при 5.2 ГБ ОЗУ; коллизии всё равно задаются кодом.</li>
+      <li><strong>Экспансионист не проверил главное:</strong> Blender не установлен, запуск EEVEE/Cycles на A8-5550M не проверен, baked AO не бесплатен, автоматического батчинга .glb нет; Workshop и UGC — мотив вне задачи.</li>
+    </ul>
+
+    <h3>Рекомендация</h3>
+    <div class="rec"><strong>Не переводить наполнение локаций на Blender-пайплайн.</strong> Основной путь — GDScript-билдеры: переиспользовать примитивы KvassModels и делать по одному Props-файлу на локацию. Органические hero-объекты (карусель, фургон, беседка) брать готовыми CC0 .glb и либо вливать в батч, либо принимать их стоимость по draw calls осознанно. Blender ставить только под конкретный hero-пилот, а не как систему; bpy-генерацию как основной способ отклонить.</div>
+
+    <h3>Что сделать первым делом</h3>
+    <div class="first">Однообъектный A/B-пилот на фургоне: сделать его процедурно и скачать готовый CC0 .glb, снять скриншоты, замерить draw calls, треугольники и время кадра на целевом железе. Только после этих цифр решать, нужен ли Blender хотя бы для hero-объектов.</div>
+
+    <div class="breakdown">
+      <h3>Раскладка совета</h3>
+      <div class="bars" aria-label="Позиции советников">
+        <div>Скептик</div><div class="bar"><span class="b-proc"></span></div><div>процедурка</div>
+        <div>Первые принципы</div><div class="bar"><span class="b-proc"></span></div><div>процедурка</div>
+        <div>Посторонний</div><div class="bar"><span class="b-proc"></span></div><div>CC0 + батч</div>
+        <div>Исполнитель</div><div class="bar"><span class="b-proc"></span></div><div>процедурка</div>
+        <div>Экспансионист</div><div class="bar"><span class="b-hero"></span></div><div>Blender</div>
+      </div>
+      <p class="legend">Зелёное — курс на процедурные билдеры (с CC0 .glb для hero-объектов); жёлтое — перенос генерации объектов в Blender (офлайн bpy). 4 из 5 советников против смены основного пайплайна; рецензенты назвали сильнейшими ответы C (3 голоса), B (1) и D (1).</p>
+      <table>
+        <thead><tr><th>Советник</th><th>Позиция</th><th>Ключевой аргумент</th></tr></thead>
+        <tbody>
+          <tr><td>Скептик (Contrarian)</td><td><span class="pill proc">процедурно</span></td><td>bpy — та же процедурка, но без типов и hot-reload; .glb ломает батчи и DESIGN.md</td></tr>
+          <tr><td>Первые принципы</td><td><span class="pill proc">процедурно</span></td><td>Настоящая задача — наполнить локации при лимите draw calls; 90% декора — процедуркой, hero — CC0</td></tr>
+          <tr><td>Посторонний</td><td><span class="pill proc">CC0 + батч</span></td><td>Агент без глаз «слепнет» в бинарниках; импортированные .glb можно мержить в батч</td></tr>
+          <tr><td>Исполнитель</td><td><span class="pill proc">процедурно</span></td><td>Props-файл на локацию из готовых примитивов KvassModels: 30–60 строк на объект, 0 новых вызовов</td></tr>
+          <tr><td>Экспансионист</td><td><span class="pill hero">Blender</span></td><td>Headless bpy + рендер-превью, baked AO, .glb как переносимый актив</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <h2>Полные ответы советников</h2>
+
+  <details>
+    <summary>Скептик (Contrarian) <span class="tag agree">за процедурку</span></summary>
+    <div class="body">
+      <p>Blender-пайплайн здесь — не «легче», а дороже при той же слепоте. Фатальный изъян в посылке: «LLM генерирует .blend через bpy-скрипты» — это и есть процедурная геометрия, только на языке без типов, без hot-reload, без ошибок в редакторе и без обратной связи по кадру. Агент не видит вьюпорт ни там, ни там. В GDScript он хотя бы получает мгновенную ошибку и живой сцену; в bpy — ставь Blender (его нет), запускай headless, экспортируй, реимпортируй, смотри рендер, повторяй. Каждая итерация в разы длиннее при нулевом выигрыше в качестве.</p>
+      <p>Второй изъян — главное ограничение проекта. Сейчас билдеры заливают геометрию в существующие батчи по материалам: 0 новых draw calls. Каждый .glb — отдельный меш с отдельным материалом; 15–25 объектов на локацию × 4–6 локаций = десятки лишних вызовов. Бюджет +60–100 сгорит на одном городе, и «1 материал = 1 вызов» придётся чинить ручным мержем после импорта — снова код, только позже и грязнее. Автобатчинг Godot для glTF-инстансов чудес не делает.</p>
+      <p>Третье: смешение пайплайнов ломает DESIGN.md, добавляет .blend в git, создаёт два источника правды и два способа отладки. Kenney-исключение — это готовые CC0-ассеты, а не производство; это не аргумент за свой bpy-конвейер.</p>
+      <p>Что реально выигрывает Blender: органические формы с bevel/curve (бочки, верёвки, колёса, сложные крыши). Но это точечно, не пайплайн. Не переводить наполнение локаций. Продолжать GDScript-билдеры; если Blender поставят — максимум отдельные hero-ассеты, а не систему.</p>
+      <p>Не проверял: реальный замер draw calls на текущих сценах и наличие бесплатных CC0-паков под нужные пропсы. Риск: если пропустить органику, она останется угловатой — но это дешевле, чем сломать бюджет GPU.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Мыслитель от первых принципов <span class="tag agree">за процедурку</span></summary>
+    <div class="body">
+      <p>Вы задаёте не тот вопрос. «Blender или GDScript» — это про инструмент, а реальная задача такая: наполнить локации 15–25 объектами при жёстком лимите draw calls, когда в команде только ИИ-агент без глаз и рук. Пересоберём с нуля.</p>
+      <p>Первое: «легче» — для кого? LLM не покрутит модель в Blender, он напишет bpy-скрипт вслепую. Это тот же код, только на Python, с длинным циклом: поставить Blender → сгенерировать → экспортировать glb → импортировать → перезапустить. И без возможности поправить одну вершину в знакомом билдере. Агент не получит обратной связи, зато потеряет ту, что есть.</p>
+      <p>Второе: узкое горлышко проекта — число draw calls. Процедурный объект, влитый в батч по уже существующему материалу, даёт <strong>0 новых вызовов</strong>. .glb из Blender — отдельный меш и Surface, то есть <strong>+1 вызов на объект</strong>, пока отдельно не сольёшь меши или не свяжешь атлас. Предлагаемый инструмент бьёт ровно по той метрике, ради которой вся процедурка и написана.</p>
+      <p>Третье: 2.7 МБ .gd и 87 коммитов — это не «процедурка хуже», это готовый конвейер: палитра, коллизии, батчи, MultiMesh. Переход означает выбросить рабочий паттерн и начать с нуля.</p>
+      <p>Что кодом действительно больно: узнаваемые органические формы — карусель, фургон, беседка. Но и тут LLM+Blender вслепую выдаст уродца. Верный разрез: 90% декора (заборы, огород, сарай, навес, поленница, столбы, ящики, пиломатериалы) — процедуркой, как сейчас; сложные «герои» — брать готовые CC0 .glb по образцу Kenney, а не генерировать.</p>
+      <p>Вывод: продолжать процедурку. Blender имеет смысл ставить только когда появится человек-художник, который будет смотреть на результат; до тех пор он добавит риск и работу без выигрыша.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Экспансионист (Expansionist) <span class="tag diff">за Blender</span></summary>
+    <div class="body">
+      <p>Blender — не «инструмент для моделей», это то, что превращает кодовую геометрию в актив. Ты недооцениваешь не скорость рисования, а то, что появляется поверх.</p>
+      <p>Смотри: <code>blender -b -P build_prop.py</code> работает headless, без GUI и без человека. Агент пишет bpy-скрипт, получает .glb + рендер через EEVEE и цикл «форма → посмотрел картинку → поправил» за одну итерацию. В GDScript ты форму не видишь вообще: правишь числа вслепую. Это не «легче», это про то, что итераций будет в 20 раз больше — а значит, и качество.</p>
+      <p>Главный выигрыш — запечённый AO и градиенты в вершинные цвета. В Blender это бесплатно, в GDScript вручную и грубо. На HD 8670M это ровно то, что нужно: объём и «дорогой» вид при тех же нулях лишних draw calls, потому что один материал = один вызов, как и сейчас. Плюс permute-варианты: 8 параметров → 50 пропсов из одного скрипта, и MultiMesh-скаттер, который у тебя уже есть, их мгновенно расставит.</p>
+      <p>И процедурность не теряется: ты не ломаешь «всё процедурное» из DESIGN.md, ты переносишь генерацию офлайн. bpy-скрипт — всё ещё код, просто результат кэшируется.</p>
+      <p>Четвёртый эффект, который никто не считает: .glb открывается в браузере, его видит художник, его можно отдать в аутсорс, собрать в пак, продать, принять UGC в Workshop. Процедурный GDScript этого не даст никогда.</p>
+      <p>В GDScript оставь землю, дороги, сид-зависимое; в Blender — сами объекты. Начни с 3–4 наборов и одного bake-пайплайна, не переписывая остальное.</p>
+      <p>Не проверял: реальный экспорт в Blender (его нет на машине). Риск: .glb надо дисциплинировать в одном материале на меш, иначе батчинг поедет.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Посторонний (Outsider) <span class="tag agree">CC0 + батч</span></summary>
+    <div class="body">
+      <p>«Легче» — для кого? У ИИ-агента нет глаз, и это решает всё. В Blender он не видит, что строит: bpy-скрипт выдаёт бинарный .blend/.glb, ошибку заметишь только на рендере или уже в игре, а диффить и ревьюить бинарник нельзя. GDScript-билдер — это текст: построчная правка, запуск headless, предсказуемый результат. Переезд в Blender для LLM — это не «проще», а «слепее».</p>
+      <p>Теперь свежий взгляд на ваши цифры. Бюджет 60–100 draw calls на 15–25 объектов — это 3–6 вызовов на объект. Вы уже приняли per-object вызовы. Значит «процедурка даёт 0 draw calls» — не аргумент против .glb; это аргумент за то, чтобы импортированные .glb мержить в один материал в Godot. А 48 Kenney .glb уже грузятся — пайплайн готовых ассетов у вас есть, пайплайна «LLM рисует в Blender» — нет.</p>
+      <p>Свежий взгляд на «2080 строк KvassModels»: это не моделирование кодом, это ручной чертёж цифрами. Проблема не в инструменте, а в том, что автор не видит картинку. Blender её не лечит — он добавляет установку софта, бинарные диффы и риск, что меш красив на словах и уродлив в игре.</p>
+      <p>Вердикт: нет, не легче. Наполняйте локации готовыми CC0 .glb (Kenney и аналоги) плюс кодовая склейка в батч; процедурку оставьте для уникального и для того, что должно сливаться с существующим материалом. bpy-скрипты — только когда появится человек, который смотрит на рендер.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Исполнитель (Executor) <span class="tag agree">за процедурку</span></summary>
+    <div class="body">
+      <p>Продолжать процедурно. Blender-пайплайн здесь — это лишний инструмент, которого нет на машине, и он не решает главную задачу: быстро воткнуть 15–25 объектов на локацию, не выбив бюджет draw calls.</p>
+      <p>Что делать в понедельник утром: открыть <code>KvassModels</code>/<code>Phase2Props</code>, выписать уже готовые примитивы (ящик, доска, столб, крыша, бочка), и на их основе — по одному файлу Props на локацию (двор, пасека, лесопилка). Один объект = 30–60 строк GDScript, красится в палитру, льётся в существующий батч по материалу, коллизия — коробка/капсула. Draw calls: ноль новых, если материал уже есть. Итерация — секунды, агент сразу видит результат в Godot.</p>
+      <p>Blender даёт: +1 draw call на материал каждого .glb, отдельный UV/текстурный пайплайн, дрейф палитры, ручной экспорт/импорт и слепой цикл для LLM (нет вьюпорта, проверка только через рендер-превью). bpy-скрипты — это тот же процедурный код, только на другом языке и с прослойкой экспорта. Установка Blender ради low-poly бочек и заборов не окупается.</p>
+      <p>Где Blender/внешние модели реально выигрывают: органические hero-объекты (карусель, статуя, фургон) или готовые CC0-паки (Kenney, Quaternius) — их просто скачать и импортировать, как уже сделано с 48 .glb. Это дешевле, чем ставить Blender и писать bpy. Порог: если объект не собирается из 5–10 примитивов — берём готовый .glb, а не генерим.</p>
+      <p>Не проверял реальный код билдеров и производительность на целевом железе; риск — процедурные пропсы могут выглядеть беднее покупных ассетов, тогда точечно добираем CC0-паками.</p>
+    </div>
+  </details>
+
+  <h2>Ключевые выводы рецензентов</h2>
+
+  <div class="review">
+    <strong>Рецензент 1 · сильнейший: C (Посторонний)</strong>
+    <p>«0 draw calls» даёт не GDScript, а слияние по материалу. Главная слепая зона — A: рендер сам по себе не снимает слепоту, а «один материал = один вызов» не спасает 15–25 уникальных пропсов. Все упустили дешёвый эксперимент: один объект двумя способами + замер draw calls, треугольников, времени кадра и времени агента.</p>
+  </div>
+  <div class="review">
+    <strong>Рецензент 2 · сильнейший: B (Исполнитель)</strong>
+    <p>B единственный даёт исполнимый план и чёткий порог «не собирается из 5–10 примитивов → CC0 .glb». Слепая зона — A: непроверенные «в 20 раз меньше итераций» и «AO бесплатно». Все упустили, что .glb можно импортировать в Godot, забрать массивы и влить в существующий батч; и агент видит рендеры/скриншоты — «слепота» не абсолютна.</p>
+  </div>
+  <div class="review">
+    <strong>Рецензент 3 · сильнейший: C, близко B</strong>
+    <p>Бюджет 60–100 вызовов на 15–25 объектов — это 3–6 на объект, поэтому «0 новых вызовов» не решает вопрос. Слепая зона — A: не проверено, запустится ли Blender/EEVEE на A8/HD 8670M и сколько стоит цикл. Все не предложили пилотный замер и не учли потерю culling и рост vertex load от огромных merged-батчей.</p>
+  </div>
+  <div class="review">
+    <strong>Рецензент 4 · сильнейший: D (Мыслитель от первых принципов)</strong>
+    <p>D пересобирает вопрос вокруг реального ограничения — бюджета draw calls и отсутствия художника — и даёт рабочий гибрид «90% процедуркой, hero — CC0». Слепая зона — A: «рендер замыкает цикл» верно только для мультимодальной модели, «AO бесплатно» требует bake, а .glb всё равно надо мержить. Все приняли «LLM не видит» за аксиому и не предложили замер.</p>
+  </div>
+  <div class="review">
+    <strong>Рецензент 5 · сильнейший: C, близко D</strong>
+    <p>C замечает: .glb не запрещены, если мержить их в общий материал; дело не в инструменте, а в визуальной обратной связи. Слабее всех A: агент может снимать скриншоты сцены, батчинг между .glb не гарантирован, AO не бесплатен. Все пропустили замер на целевом железе и не учли вес импорта .glb при 5.2 ГБ ОЗУ; коллизии всё равно задаёт код.</p>
+  </div>
+
+  <footer>
+    <p><strong>LLM Council</strong> · 2026-12-30 23:42 · методология Андрея Карпаты / адаптация Ole Lehmann, скилл tenfoldmarc/llm-council-skill. Советники и рецензенты — DeepSeek V4.1 Flash (5 независимых советников, 5 анонимных рецензентов, 1 председатель).</p>
+    <p>Полный транскрипт: <code>docs/council-transcript-20261230-2342.md</code>. Оба файла — артефакты сессии, не игровой контент.</p>
+  </footer>
+</div>
+</body>
+</html>

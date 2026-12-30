@@ -16,6 +16,8 @@ const SawmillVanScript := preload("res://world/sawmill/sawmill_van.gd")
 const GreenhousePropScript := preload("res://world/landmarks/greenhouse_prop.gd")
 const PhysPropScript := preload("res://entities/physics/phys_prop.gd")
 const StoryScript := preload("res://core/story.gd")
+const WindFlagsScript := preload("res://world/wind_flags.gd")
+const LampPoolScript := preload("res://world/lamp_pool.gd")
 
 ## Границы зоны (вплотную к сетке долины, которая кончается на x = -120).
 const NEAR_X := -120.0
@@ -96,6 +98,7 @@ func _ready() -> void:
 	_build_machine()
 	_build_van()
 	_build_greenhouse()
+	_build_revival()
 	EventBus.state_changed.connect(_on_state_changed)
 	EventBus.game_loaded.connect(_spawn_engine)
 	_spawn_engine()
@@ -329,3 +332,54 @@ func _mat(color: Color) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.roughness = 1.0
 	return material
+
+
+# ---------------------------------------------------------------------------
+# Наполнение локаций (docs/REVIVAL_PLAN.md, Лесопилка)
+# ---------------------------------------------------------------------------
+## Пропсы — один меш SawmillRevival (1 draw call); гирлянда флажков — WindFlags;
+## фонарь под навесом и столб с фонарём у въезда — ночной пул LampPool; крупное
+## получает коробки-коллизии в RevivalColliders.
+func _build_revival() -> void:
+	if get_node_or_null("SawmillRevival") != null:
+		return
+	var props: Node3D = SawmillPropsScript.build_revival_props()
+	props.name = "SawmillRevival"
+	add_child(props)
+	var flags := WindFlagsScript.new()
+	flags.name = "SawmillFlags"
+	add_child(flags)
+	flags.call("setup", Vector3(-178.8, 2.55, 63.3), Vector3(-178.8, 2.55, 67.1), 0.28, 9)
+	var pool := LampPoolScript.new()
+	pool.name = "SawmillLampLights"
+	var spots: Array[Vector3] = [Vector3(-193.6, 3.05, 59.0), Vector3(-155.8, 2.98, 63.4)]
+	pool.positions = spots
+	pool.pool_size = 2
+	pool.light_energy = 2.0
+	pool.light_range = 11.0
+	pool.max_distance = 32.0
+	add_child(pool)
+	var label := Label3D.new()
+	label.name = "SawmillSign"
+	label.text = "ЛЕСОПИЛКА"
+	label.font_size = 64
+	label.pixel_size = 0.0023
+	label.modulate = Color(1.0, 0.93, 0.76)
+	label.outline_size = 8
+	label.outline_modulate = Color(0.08, 0.06, 0.04)
+	label.position = Vector3(-146.09, 1.72, 63.17)
+	label.rotation_degrees.y = 90.0
+	add_child(label)
+	var body := StaticBody3D.new()
+	body.name = "RevivalColliders"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	_add_box_shape(body, Vector3(-184.4, 0.45, 64.8), Vector3(1.7, 0.9, 0.8))
+	_add_box_shape(body, Vector3(-183.6, 0.55, 67.4), Vector3(1.2, 1.1, 1.2))
+	_add_box_shape(body, Vector3(-183.6, 0.55, 68.9), Vector3(2.6, 1.1, 1.2))
+	_add_box_shape(body, Vector3(-175.4, 0.43, 64.0), Vector3(0.62, 0.86, 0.62))
+	_add_box_shape(body, Vector3(-176.4, 0.43, 65.4), Vector3(0.62, 0.86, 0.62))
+	_add_box_shape(body, Vector3(-156.0, 1.5, 63.4), Vector3(0.18, 3.0, 0.18))
+	_add_box_shape(body, Vector3(-146.2, 1.0, 63.2), Vector3(0.16, 2.0, 0.16))
+	_add_box_shape(body, Vector3(-160.2, 0.9, 74.6), Vector3(0.18, 1.8, 0.18))
+	add_child(body)

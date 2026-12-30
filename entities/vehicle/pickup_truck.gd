@@ -46,17 +46,6 @@ const WHOLESALE_BONUS := 0.10
 ## (DAY_LENGTH_SECONDS = 1080 с на 24 ч).
 const TRIP_MINUTES := 25.0
 
-## Удалённый рынок (Акт IV): платит надбавку ко всей сумме рейса, но дальше
-## лавки, поэтому рейс занимает больше времени. Сдача — только с пикапом у
-## станции (RemoteMarketInteractable, группа REMOTE_MARKET_GROUP), пешком нельзя.
-## Группа — строка, а не preload скрипта рынка: иначе будет цикл скриптов.
-const MARKET_BONUS := 0.20
-const MARKET_TRIP_MINUTES := 40.0
-const MARKET_RANGE := 6.0
-const REMOTE_MARKET_GROUP := "remote_market"
-## Накопленная выручка рынка: в quest_flags, значит, сохраняется вместе с флагами.
-const MARKET_REVENUE_FLAG := "market_revenue"
-
 const BODY := Color(0.33, 0.43, 0.51)
 const BODY_LIGHT := Color(0.43, 0.53, 0.60)
 const BODY_DARK := Color(0.20, 0.26, 0.31)
@@ -909,85 +898,6 @@ func deliver_to_shop() -> Dictionary:
 	var message := "Рейс в лавку: продано %d шт. за %d ₽" % [units, total]
 	if bonus > 0:
 		message += " (в т.ч. +%d ₽ за опт)" % bonus
-	if items.is_empty():
-		message += ". Кузов пуст."
-	else:
-		message += ". В кузове осталось %d шт." % items.size()
-	EventBus.notification.emit(message)
-	_sound_call("play_cargo", [CARGO_SOUND_POS])
-
-	return {
-		"ok": true,
-		"units": units,
-		"base_total": base_total,
-		"bonus": bonus,
-		"total": total,
-		"bottles": bottles,
-		"left": items.size(),
-	}
-
-
-## Пикап у станции рынка (плоская дистанция, высота не важна).
-func market_in_reach() -> bool:
-	var market := get_tree().get_first_node_in_group(REMOTE_MARKET_GROUP) as Node3D
-	if market == null:
-		return false
-	var here := Vector2(global_position.x, global_position.z)
-	var there := Vector2(market.global_position.x, market.global_position.z)
-	return here.distance_to(there) <= MARKET_RANGE
-
-
-## Подсказка для [R] у станции рынка (вызывается с узла рынка).
-func market_delivery_prompt() -> String:
-	if not market_in_reach():
-		return "[R] Рынок: подгони пикап к станции"
-	var sellable := sellable_count()
-	if sellable <= 0:
-		return "[R] Рынок: в кузове нет товара для рынка"
-	return "[R] Рынок: продать %d шт. (+%d%% к рейсу)" % [sellable, int(MARKET_BONUS * 100.0)]
-
-
-## Рейс на удалённый рынок: тот же товар, что и у лавки, но с надбавкой
-## MARKET_BONUS ко всей сумме (опт лавки сюда не суммируется). Тратит
-## MARKET_TRIP_MINUTES. Выручка копится в MARKET_REVENUE_FLAG.
-func deliver_to_market() -> Dictionary:
-	if not Story.is_remote_market_open():
-		EventBus.notification.emit("Рынок ещё закрыт: дорога на перевал откроется позже")
-		return {"ok": false, "error": "market_closed"}
-	if items.is_empty():
-		EventBus.notification.emit("Кузов пуст — везти нечего")
-		return {"ok": false, "error": "empty"}
-	if not market_in_reach():
-		EventBus.notification.emit("Подгони пикап к станции рынка: пешком груз не сдать")
-		return {"ok": false, "error": "too_far"}
-
-	var plan := _sell_plan()
-	if plan.is_empty():
-		EventBus.notification.emit("Рынок не берёт груз из кузова: нужен квас или лесные дары")
-		return {"ok": false, "error": "not_sellable"}
-
-	var base_total := 0
-	var units := 0
-	for item_id in plan:
-		var entry: Dictionary = plan[item_id]
-		base_total += int(entry["qty"]) * int(entry["price"])
-		units += int(entry["qty"])
-	var bottles := bottle_units()
-	var bonus := int(round(float(base_total) * MARKET_BONUS))
-	var total := base_total + bonus
-
-	for item_id in plan:
-		_remove_units(item_id, int(plan[item_id]["qty"]))
-	_refresh_cargo()
-
-	WorldState.apply_intent({"action": "add_money", "amount": total})
-	WorldState.apply_intent({"action": "spend_time", "minutes": MARKET_TRIP_MINUTES})
-	WorldState.quest_flags[MARKET_REVENUE_FLAG] = int(
-		WorldState.quest_flags.get(MARKET_REVENUE_FLAG, 0)) + total
-	if bottles > 0:
-		_mark_first_sale()
-
-	var message := "Рынок: продано %d шт. за %d ₽ (+%d ₽ за рейс)" % [units, total, bonus]
 	if items.is_empty():
 		message += ". Кузов пуст."
 	else:

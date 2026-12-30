@@ -469,3 +469,110 @@ static func _fender_arc(st: SurfaceTool, center: Vector3, radius: float, width: 
 		var mid := deg_to_rad(from_deg + step * (float(i) + 0.5))
 		var at := center + Vector3(cos(mid) * radius, sin(mid) * radius, 0.0)
 		P._box(st, at, Vector3(chord, thickness, width), color, Basis(Vector3.BACK, mid + PI * 0.5))
+
+
+
+## Наполнение локаций (docs/REVIVAL_PLAN.md, Лесопилка): один меш с цветом в
+## вершинах (1 draw call) — верстак, лебёдка с брёвнами, бочки, ящики досок,
+## лопата, фонарь под навесом, столб с фонарём, ящики с рассадой, мешки, лейка,
+## покрышки, валежник, грибы, кормушка-столб, кусты, указатель и верстовой столб.
+## Координаты мировые (узел ставится в начало зоны лесопилки, земля y=0).
+static func build_revival_props() -> Node3D:
+	var st: SurfaceTool = P._begin()
+	var green := Color(0.26, 0.40, 0.22)
+	var red := Color(0.72, 0.26, 0.18)
+	var cream := Color(0.80, 0.72, 0.54)
+
+	# --- Двор: верстак, лебёдка с брёвнами, бочки, ящики досок, лопата ---
+	P._box(st, Vector3(-184.4, 0.85, 64.8), Vector3(1.6, 0.08, 0.7), WOOD)
+	for sx in [-0.7, 0.7]:
+		for sz in [-0.26, 0.26]:
+			P._box(st, Vector3(-184.4 + sx, 0.41, 64.8 + sz), Vector3(0.08, 0.82, 0.08), WOOD_DARK)
+	P._box(st, Vector3(-184.4, 0.90, 64.8), Vector3(0.55, 0.05, 0.32), CUT, Basis(Vector3.UP, 0.18))
+	P._box(st, Vector3(-184.95, 0.95, 64.62), Vector3(0.2, 0.16, 0.16), IRON)
+	# Лебёдка: барабан-стояк, спицы, рядом брёвна-катки.
+	P._prism(st, Vector3(-183.6, 0.0, 67.4), Vector3(-183.6, 0.7, 67.4),
+		Vector2(0.27, 0.27), Vector2(0.23, 0.23), 10, WOOD_DARK)
+	P._box(st, Vector3(-183.6, 0.64, 67.4), Vector3(1.15, 0.09, 0.09), WOOD, Basis(Vector3.UP, 0.55))
+	P._box(st, Vector3(-183.6, 0.64, 67.4), Vector3(1.15, 0.08, 0.08), WOOD, Basis(Vector3.UP, -0.95))
+	_log_row(st, Vector3(-184.9, 0.0, 68.9), Vector3(1.0, 0.0, 0.0), 3, 2)
+	# Две бочки у двора.
+	for bp in [Vector3(-175.4, 0.0, 64.0), Vector3(-176.4, 0.0, 65.4)]:
+		P._prism(st, bp, bp + Vector3(0.0, 0.86, 0.0), Vector2(0.28, 0.28), Vector2(0.31, 0.31), 10, WOOD)
+		for hy in [0.18, 0.70]:
+			P._prism(st, bp + Vector3(0.0, hy, 0.0), bp + Vector3(0.0, hy + 0.06, 0.0),
+				Vector2(0.34, 0.34), Vector2(0.34, 0.34), 10, IRON)
+		P._prism(st, bp + Vector3(0.0, 0.86, 0.0), bp + Vector3(0.0, 0.88, 0.0),
+			Vector2(0.29, 0.29), Vector2(0.29, 0.29), 10, CUT)
+	# Ящики с досками у навеса (восточная стена).
+	for bx in [Vector3(-192.9, 0.0, 56.0), Vector3(-192.9, 0.0, 54.6)]:
+		P._box(st, bx + Vector3(0.0, 0.13, 0.0), Vector3(0.6, 0.26, 0.5), WOOD_LIGHT)
+		P._box(st, bx + Vector3(0.0, 0.30, 0.0), Vector3(0.68, 0.05, 0.44), CUT)
+		P._box(st, bx + Vector3(0.02, 0.36, 0.0), Vector3(0.62, 0.04, 0.38), WOOD_LIGHT)
+	# Лопата у кучи опилок.
+	P._box(st, Vector3(-189.55, 0.72, 64.6), Vector3(0.05, 1.25, 0.05), WOOD, Basis(Vector3(0, 0, 1), -0.24))
+	P._box(st, Vector3(-189.72, 0.12, 64.6), Vector3(0.24, 0.3, 0.04), IRON)
+	# Фонарь под навесом (свет — LampPool в SawmillZone).
+	P._box(st, Vector3(-193.95, 3.42, 59.0), Vector3(0.55, 0.05, 0.05), IRON)
+	P._box(st, Vector3(-193.68, 3.30, 59.0), Vector3(0.03, 0.22, 0.03), IRON)
+	P._box(st, Vector3(-193.68, 3.08, 59.0), Vector3(0.2, 0.26, 0.2), VAN_LIGHT)
+	P._box(st, Vector3(-193.68, 3.24, 59.0), Vector3(0.28, 0.05, 0.28), IRON)
+	# --- Парник и фургон: ящики с рассадой, мешки, лейка, покрышки ---
+	for bp in [Vector3(-167.7, 0.0, 53.4), Vector3(-167.9, 0.0, 52.2)]:
+		P._box(st, bp + Vector3(0.0, 0.12, 0.0), Vector3(0.6, 0.24, 0.42), WOOD_DARK)
+		P._box(st, bp + Vector3(0.0, 0.25, 0.0), Vector3(0.52, 0.04, 0.34), DIRT_LIGHT)
+		for k in 3:
+			P._box(st, bp + Vector3(-0.16 + 0.16 * float(k), 0.33, 0.0), Vector3(0.06, 0.14, 0.06), green)
+	for sp in [Vector3(-175.2, 0.0, 52.6), Vector3(-174.7, 0.0, 53.3)]:
+		P._prism(st, sp, sp + Vector3(0.0, 0.4, 0.0), Vector2(0.24, 0.2), Vector2(0.15, 0.12), 8, cream)
+	P._prism(st, Vector3(-166.9, 0.0, 51.3), Vector3(-166.9, 0.28, 51.3),
+		Vector2(0.15, 0.15), Vector2(0.13, 0.13), 8, IRON)
+	P._box(st, Vector3(-166.55, 0.26, 51.3), Vector3(0.28, 0.05, 0.05), IRON, Basis(Vector3(0, 0, 1), 0.4))
+	P._box(st, Vector3(-166.9, 0.36, 51.3), Vector3(0.04, 0.14, 0.22), IRON)
+	for tp in [Vector3(-172.6, 0.0, 66.0), Vector3(-171.5, 0.0, 66.3)]:
+		P._prism(st, tp, tp + Vector3(0.0, 0.17, 0.0), Vector2(0.34, 0.34), Vector2(0.34, 0.34), 10, SOOT)
+		P._prism(st, tp + Vector3(0.0, 0.17, 0.0), tp + Vector3(0.0, 0.19, 0.0),
+			Vector2(0.16, 0.16), Vector2(0.16, 0.16), 8, IRON)
+	# --- Въезд: столб с фонарём, указатель, верстовой столб, кормушка ---
+	P._prism(st, Vector3(-156.0, 0.0, 63.4), Vector3(-156.0, 3.0, 63.4),
+		Vector2(0.08, 0.08), Vector2(0.06, 0.06), 8, WOOD_DARK)
+	P._box(st, Vector3(-156.0, 2.86, 63.4), Vector3(0.42, 0.05, 0.05), IRON)
+	P._box(st, Vector3(-155.82, 3.0, 63.4), Vector3(0.18, 0.24, 0.18), VAN_LIGHT)
+	P._box(st, Vector3(-155.82, 3.14, 63.4), Vector3(0.26, 0.05, 0.26), IRON)
+	P._box(st, Vector3(-146.2, 1.0, 63.2), Vector3(0.09, 2.0, 0.09), WOOD_DARK)
+	P._box(st, Vector3(-146.13, 1.72, 63.17), Vector3(0.05, 0.26, 1.06), WOOD_LIGHT)
+	P._prism(st, Vector3(-133.0, 0.0, 62.9), Vector3(-133.0, 1.36, 62.9),
+		Vector2(0.09, 0.09), Vector2(0.08, 0.08), 8, WOOD_DARK)
+	for by in [0.55, 0.95]:
+		P._prism(st, Vector3(-133.0, by, 62.9), Vector3(-133.0, by + 0.13, 62.9),
+			Vector2(0.095, 0.095), Vector2(0.095, 0.095), 8, CUT)
+	P._box(st, Vector3(-160.2, 0.9, 74.6), Vector3(0.12, 1.8, 0.12), WOOD_DARK)
+	P._box(st, Vector3(-160.2, 1.36, 74.6), Vector3(0.62, 0.08, 0.42), WOOD)
+	P._box(st, Vector3(-160.2, 1.42, 74.6), Vector3(0.52, 0.05, 0.32), CUT)
+	P._box(st, Vector3(-160.2, 1.86, 74.6), Vector3(0.72, 0.07, 0.52), ROOF)
+	# --- Лес: валежник, грибы, кусты ---
+	P._box(st, Vector3(-166.5, 0.2, 75.4), Vector3(2.3, 0.34, 0.34), BARK, Basis(Vector3.UP, 0.35))
+	P._box(st, Vector3(-165.6, 0.42, 75.1), Vector3(0.72, 0.11, 0.11), WOOD_DARK, Basis(Vector3.UP, 0.7))
+	for m in 4:
+		var ma := float(m) * 1.6 + 0.4
+		var mx0 := -166.8 + cos(ma) * 0.55
+		var mz0 := 75.7 + sin(ma) * 0.45
+		P._prism(st, Vector3(mx0, 0.0, mz0), Vector3(mx0, 0.17, mz0),
+			Vector2(0.045, 0.045), Vector2(0.035, 0.035), 6, CUT)
+		P._prism(st, Vector3(mx0, 0.16, mz0), Vector3(mx0, 0.25, mz0),
+			Vector2(0.13, 0.13), Vector2(0.05, 0.05), 8, red)
+	for m in 4:
+		var ma := float(m) * 1.6 + 0.2
+		var mx0 := -176.5 + cos(ma) * 0.58
+		var mz0 := 53.5 + sin(ma) * 0.55
+		P._prism(st, Vector3(mx0, 0.0, mz0), Vector3(mx0, 0.16, mz0),
+			Vector2(0.045, 0.045), Vector2(0.035, 0.035), 6, CUT)
+		P._prism(st, Vector3(mx0, 0.15, mz0), Vector3(mx0, 0.24, mz0),
+			Vector2(0.13, 0.13), Vector2(0.05, 0.05), 8, red)
+	for bp in [Vector2(-163.0, 73.6), Vector2(-161.4, 75.6), Vector2(-168.2, 72.6), Vector2(-157.2, 72.4)]:
+		P._prism(st, Vector3(bp.x, 0.0, bp.y), Vector3(bp.x, 0.42, bp.y),
+			Vector2(0.20, 0.18), Vector2(0.03, 0.03), 6, green)
+		P._box(st, Vector3(bp.x + 0.12, 0.18, bp.y + 0.08), Vector3(0.06, 0.06, 0.06), red)
+	for gp in [Vector3(-178.8, 0.0, 63.2), Vector3(-178.8, 0.0, 67.2)]:
+		P._box(st, gp + Vector3(0.0, 1.3, 0.0), Vector3(0.09, 2.6, 0.09), WOOD_DARK)
+	return P._finish(st, "SawmillRevival")

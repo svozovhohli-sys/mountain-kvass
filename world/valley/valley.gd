@@ -110,9 +110,6 @@ const HutorZoneScript := preload("res://world/hutor/hutor_zone.gd")
 const SawmillGateScript := preload("res://world/landmarks/sawmill_gate.gd")
 ## Кат-сцена «Открытие лесопилки»: один раз при act2_done (флаг sawmill_intro_done).
 const SawmillIntroScript := preload("res://world/sawmill/sawmill_intro.gd")
-## Удалённый рынок (Акт IV): маркер на дальнем краю долины. Позиция — в самом
-## RemoteMarketInteractable.MARKET_POSITION, здесь только создаём узел.
-const RemoteMarketScript := preload("res://world/landmarks/remote_market_interactable.gd")
 ## Визуальная навигация обучения: ромб над целью и пунктир по полу. Грузим
 ## скрипт явным preload, как и остальные узлы, создаваемые здесь.
 const QuestGuideScript := preload("res://world/valley/quest_guide.gd")
@@ -123,6 +120,7 @@ const StreamLifeScript := preload("res://world/valley/stream_life.gd")
 ## явным preload: Valley не зависит от кэша class_name (в чистом клоне .godot/
 ## пуст), а внешних аудио-ассетов у узла нет.
 const ValleyAudioScript := preload("res://world/valley/valley_audio.gd")
+const LocationAudioScript := preload("res://world/location_audio.gd")
 ## Ночное небо: звёзды на куполе и луна напротив солнца. Скрипт грузим явным
 ## preload по той же причине: Valley не зависит от кэша class_name.
 const NightSkyScript := preload("res://world/valley/night_sky.gd")
@@ -381,10 +379,10 @@ func _ready() -> void:
 	_ensure_sawmill()
 	_ensure_hutor()
 	_ensure_sawmill_gate()
-	_ensure_remote_market()
 	_ensure_quest_guide()
 	_ensure_stream_life()
 	_ensure_valley_audio()
+	_ensure_location_audio()
 	_ensure_night_sky()
 	_ensure_light_rain()
 	_ensure_wildlife()
@@ -752,20 +750,6 @@ func _ensure_sawmill_gate() -> void:
 	add_child(gate)
 
 
-## Удалённый рынок: маркер и станция сдачи. Идемпотентен по группе, как ящик.
-## Видимость и доступ решает сам узел (Story.is_remote_market_open).
-func _ensure_remote_market() -> void:
-	if get_tree().get_first_node_in_group(RemoteMarketScript.MARKET_GROUP) != null:
-		return
-	var market := RemoteMarketScript.new()
-	market.name = "RemoteMarket"
-	var holder := get_node_or_null("Stations")
-	if holder == null:
-		holder = self
-	holder.add_child(market)
-	market.global_position = _carry_ground_point(RemoteMarketScript.MARKET_POSITION, 0.0)
-
-
 # ---------------------------------------------------------------------------
 # Навигация обучения
 # ---------------------------------------------------------------------------
@@ -818,6 +802,16 @@ func _ensure_valley_audio() -> void:
 	_valley_audio = ValleyAudioScript.new()
 	_valley_audio.name = "ValleyAudio"
 	add_child(_valley_audio)
+
+
+## Неодушевлённый процедурный звук наполнения локаций: флажки на ветру в долине
+## и на хуторе, колокол в городе, пила и стук на лесопилке (см. LocationAudio).
+func _ensure_location_audio() -> void:
+	if get_node_or_null("LocationAudio") != null:
+		return
+	var audio: Node = LocationAudioScript.new()
+	audio.name = "LocationAudio"
+	add_child(audio)
 
 
 # ---------------------------------------------------------------------------

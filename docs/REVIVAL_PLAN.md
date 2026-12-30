@@ -1,5 +1,7 @@
 # Empire of Kvass — план наполнения локаций
 
+> **Статус (beta.13):** реализовано в `world/valley/valley_builder.gd`, `world/city/city_decor.gd` + `city_zone.gd`, `world/hutor/hutor_zone.gd`, `assets/models/custom/sawmill_props.gd` + `world/sawmill/sawmill_zone.gd`, `world/wind_flags.gd`, `world/location_audio.gd`. Скриншоты — `docs/shots/revival_*.png`, детали — `DEVLOG.md` (31.12.2026). Отклонения: пруд на хуторе перенесён внутрь границ (кадка у сада), часть дворовых кластеров Пскова — в северные и юго-восточный дворы (фасады южных домов стоят на линии забора, передних дворов нет).
+
 Схема: [`docs/revival_plan_all.png`](revival_plan_all.png) (нарисована через draw-mcp; 4 панели — долина, Псков, хутор, лесопилка).
 
 ## Решения (grill-me, 2 раунда)

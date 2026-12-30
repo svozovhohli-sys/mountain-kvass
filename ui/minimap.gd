@@ -29,7 +29,6 @@ const SAWMILL_MAX_X := -84.0
 
 const PLAYER_COLOR := Color(1.0, 0.95, 0.7)
 const PICKUP_COLOR := Color(0.55, 0.78, 1.0)
-const MARKET_COLOR := Color(0.9, 0.5, 0.9)
 const FORAGE_COLOR := Color(0.4, 0.9, 0.6)
 const BG_COLOR := Color(0.07, 0.09, 0.08, 0.82)
 const BORDER_COLOR := Color(0.9, 0.85, 0.7, 0.85)
@@ -87,7 +86,6 @@ const VALLEY_WELL_POS := Vector2(-6.4, 5.65)
 const VALLEY_WHEEL_POS := Vector2(-4.2, -21.0)
 const VALLEY_HARVESTER_POS := Vector2(-15.2, 0.0)
 const CAMP_CENTER := Vector2(0.0, -32.0)
-const MARKET_POS := Vector2(-50.0, -36.0)
 ## Тропинки долины (PATH_SEGMENTS в valley_builder) + просёлок к дороге.
 const VALLEY_PATHS: Array = [
 	[Vector2(0.0, 8.4), Vector2(0.0, 15.4), Vector2(0.6, 18.9), Vector2(0.6, 54.4)],
@@ -198,8 +196,6 @@ var _has_pickup := false
 var _forage_points: Array[Vector3] = []
 var _legend_label: Label = null
 var _heading_labels: Array[Label] = []
-## Лесной рынок на карте долины — только когда перевал открыт (см. _market_open).
-var _market_shown := false
 ## Перерисовка только по изменениям: план в мини-режиме — это десятки 2D-вызовов
 ## за кадр, в покое они не нужны (10 Гц при движении, 0 — стоя).
 var _dirty := true
@@ -362,15 +358,7 @@ func _legend_text() -> String:
 		"Навес и дом Степана; хутор на востоке (с Акта III)",
 		"Зелёные точки — лесные дары",
 	]
-	if _market_open():
-		valley_lines.append("Ромб — лесной рынок (перевал открыт)")
 	return "\n".join(valley_lines)
-
-
-## Открыт ли удалённый рынок (Акт IV): до этого на карте и в мире его нет.
-func _market_open() -> bool:
-	return bool(WorldState.quest_flags.get("remote_market_open", false)) \
-			or bool(WorldState.quest_flags.get("act3_done", false))
 
 
 func _refresh_data() -> void:
@@ -394,12 +382,6 @@ func _refresh_data() -> void:
 	var area_now: int = area_for_position(_player_pos) if _has_player else Area.VALLEY
 	if area_now != _area:
 		_area = area_now
-		_dirty = true
-		if _legend_label != null:
-			_legend_label.text = _legend_text()
-	var market_now := _market_open()
-	if market_now != _market_shown:
-		_market_shown = market_now
 		_dirty = true
 		if _legend_label != null:
 			_legend_label.text = _legend_text()
@@ -692,13 +674,6 @@ func _draw_valley_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, 
 	_plan_dot(CAMP_CENTER, 1.2, PLAN_CAMPFIRE, org, org_w, sc)
 	_plan_dot(VALLEY_HARVESTER_POS, 0.8, Color(0.75, 0.75, 0.72), org, org_w, sc)
 
-	# Лесной рынок (ромб) у дальнего края долины — только когда перевал открыт
-	# (Акт IV): до этого на поляне нет ни прилавков, ни вывески.
-	var market_open := _market_open()
-	if market_open:
-		_draw_marker(_w2s(MARKET_POS.x, MARKET_POS.y, org, org_w, sc), "diamond", MARKET_COLOR,
-			6.0 if labels else 4.5)
-
 	# Хутор (открывается с Акта III): забор, изба, пасека, станки, тропа.
 	if bool(WorldState.quest_flags.get("act3_done", false)):
 		_plan_polyline(HUTOR_PATH, PLAN_PATH, 2.0 if labels else 1.6, org, org_w, sc, clip)
@@ -722,8 +697,6 @@ func _draw_valley_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, 
 		_plan_label("Навес", 10.2, 24.0, org, org_w, sc, 11)
 		_plan_label("Дом Степана", 19.6, 8.0, org, org_w, sc, 11)
 		_plan_label("костёр", -3.6, -37.6, org, org_w, sc, 9)
-		if market_open:
-			_plan_label("Рынок", -48.0, -34.0, org, org_w, sc, 10)
 		_plan_label("← лесопилка", -68.0, 66.6, org, org_w, sc, 10)
 		_plan_label("город →", 55.0, 66.6, org, org_w, sc, 10)
 		_plan_label("лес", -60.0, -46.0, org, org_w, sc, 10, Color(0.72, 0.86, 0.70))

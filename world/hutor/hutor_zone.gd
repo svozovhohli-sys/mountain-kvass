@@ -12,6 +12,7 @@ const HutorScript := preload("res://core/hutor.gd")
 const HutorStationScript := preload("res://stations/hutor/hutor_station.gd")
 const EfimNpcScript := preload("res://world/hutor/efim_npc.gd")
 const LampPoolScript := preload("res://world/lamp_pool.gd")
+const WindFlagsScript := preload("res://world/wind_flags.gd")
 
 const RUBBLE_FLAG := "hutor_rubble_cleared"
 ## Дальше этого от камеры мелкие постройки хутора не рисуются (см. _apply_render_range).
@@ -63,6 +64,7 @@ func _ready() -> void:
 	_build_hives()
 	_build_lanterns()
 	_build_signs()
+	_build_revival()
 	_build_stations()
 	_build_efim()
 	_apply_render_range(self)
@@ -384,3 +386,160 @@ func _build_signs() -> void:
 	apiary_sign.rotation_degrees.y = 180.0
 	add_child(apiary_sign)
 	add_child(KvassModels._finish(b, "Signs"))
+
+
+# ---------------------------------------------------------------------------
+# Наполнение локаций (docs/REVIVAL_PLAN.md, Хутор)
+# ---------------------------------------------------------------------------
+## Только визуальный декор: все пропсы в одном Builder (1 draw call на материал),
+## крупное — с коллизиями в RevivalColliders; гирлянда флажков — WindFlags.
+## Фонари у столбов уже дают ночной пул (LampLights), животных нет.
+func _build_revival() -> void:
+	if get_node_or_null("RevivalProps") != null:
+		return
+	var b := KvassModels.Builder.new()
+	# 1. Пасека: два бревна-дуплянки, мёд-кадки, рамка с сотами.
+	for p in [Vector2(39.8, 37.8), Vector2(42.0, 37.6)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("oak", Vector3(p.x, y + 0.62, p.y), 0.24, 0.24, 0.78, 9, Vector3(0.0, 0.0, 90.0))
+		b.box("dark", Vector3(p.x, y + 0.18, p.y), Vector3(0.5, 0.36, 0.24))
+		b.box("dark", Vector3(p.x + 0.26, y + 0.09, p.y), Vector3(0.28, 0.18, 0.3))
+		b.ball("dark", Vector3(p.x - 0.02, y + 0.72, p.y + 0.225), Vector3(0.035, 0.035, 0.02), 6, 3)
+	for p in [Vector2(43.0, 34.5), Vector2(43.7, 34.9)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("oak", Vector3(p.x, y + 0.31, p.y), 0.26, 0.25, 0.62, 10)
+		for hy in [0.14, 0.48]:
+			b.cyl("iron", Vector3(p.x, y + hy, p.y), 0.275, 0.275, 0.045, 10)
+		b.cyl("ochre", Vector3(p.x, y + 0.625, p.y), 0.22, 0.22, 0.03, 10)
+	var fy: float = _ground(38.6, 33.4)
+	b.box("pine", Vector3(38.6, fy + 0.36, 33.42), Vector3(0.5, 0.68, 0.045), Vector3(74.0, 0.0, -12.0))
+	b.box("ochre", Vector3(38.6, fy + 0.37, 33.47), Vector3(0.36, 0.5, 0.03), Vector3(74.0, 0.0, -12.0))
+
+	# 2. Сеновал: стог, телега с сеном, колодец-журавль, поленница, корыто.
+	var hay: float = _ground(43.6, 31.7)
+	b.cyl("ochre", Vector3(43.6, hay + 0.42, 31.7), 0.84, 0.86, 0.84, 11)
+	b.cyl("ochre", Vector3(43.6, hay + 1.24, 31.7), 0.84, 0.07, 0.82, 11)
+	b.cyl("ochre", Vector3(43.6, hay + 1.68, 31.7), 0.10, 0.03, 0.20, 6)
+	var cy: float = _ground(41.3, 31.5)
+	b.box("pine", Vector3(41.3, cy + 0.62, 31.5), Vector3(1.7, 0.42, 0.9))
+	b.box("dark", Vector3(41.3, cy + 0.86, 31.05), Vector3(1.7, 0.28, 0.06))
+	b.box("dark", Vector3(41.3, cy + 0.86, 31.95), Vector3(1.7, 0.28, 0.06))
+	b.ball("ochre", Vector3(41.3, cy + 1.02, 31.5), Vector3(0.78, 0.30, 0.42), 9, 4)
+	for wx in [40.5, 42.1]:
+		for wz in [31.0, 32.0]:
+			b.cyl("dark", Vector3(wx, cy + 0.34, wz), 0.34, 0.34, 0.09, 10, Vector3(90.0, 0.0, 0.0))
+	for sz in [31.2, 31.8]:
+		b.box("pine", Vector3(42.55, cy + 0.55, sz), Vector3(0.9, 0.07, 0.07))
+	var wy: float = _ground(48.9, 31.6)
+	b.cyl("dark", Vector3(48.9, wy + 0.18, 31.6), 0.58, 0.58, 0.36, 10)
+	b.cyl("iron", Vector3(48.9, wy + 0.37, 31.6), 0.60, 0.60, 0.05, 10)
+	for sx in [-0.52, 0.52]:
+		b.box("dark", Vector3(48.9 + sx, wy + 1.05, 31.6), Vector3(0.1, 2.1, 0.1))
+	b.box("pine", Vector3(48.9, wy + 2.10, 31.6), Vector3(1.3, 0.1, 0.1))
+	b.box("pine", Vector3(49.15, wy + 1.95, 31.6), Vector3(0.09, 2.7, 0.09), Vector3(0.0, 0.0, 14.0))
+	b.cyl("dark", Vector3(49.52, wy + 1.40, 31.6), 0.016, 0.016, 0.7, 5)
+	b.cyl("dark", Vector3(49.52, wy + 0.90, 31.6), 0.16, 0.13, 0.22, 8)
+	var py: float = _ground(36.9, 32.0)
+	for row in 4:
+		for col in 3:
+			b.cyl("pine", Vector3(36.9 + (float(col) - 1.0) * 0.33 + (0.08 if row % 2 == 1 else 0.0),
+				py + 0.10 + float(row) * 0.16, 32.0), 0.08, 0.08, 0.58, 7, Vector3(90.0, 0.0, 0.0))
+	var ty: float = _ground(45.3, 32.3)
+	b.box("dark", Vector3(45.3, ty + 0.34, 32.3), Vector3(1.3, 0.30, 0.42))
+	for sx in [-0.5, 0.5]:
+		b.box("dark", Vector3(45.3 + sx, ty + 0.13, 32.3), Vector3(0.09, 0.26, 0.36))
+
+	# 3. Двор и станции: корзины, крынки, кеги, ящик у упаковки.
+	for p in [Vector2(46.6, 31.0), Vector2(47.2, 30.7)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("pine", Vector3(p.x, y + 0.11, p.y), 0.20, 0.22, 0.22, 8)
+		for k in 2:
+			b.ball("ochre" if k == 0 else "red",
+				Vector3(p.x + (0.07 if k == 0 else -0.06), y + 0.24, p.y + (0.03 if k == 0 else 0.05)),
+				Vector3(0.08, 0.08, 0.08), 6, 3)
+	for p in [Vector2(44.9, 33.0), Vector2(45.25, 33.1)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("brick_light", Vector3(p.x, y + 0.11, p.y), 0.095, 0.075, 0.22, 8)
+		b.cyl("brick_light", Vector3(p.x, y + 0.25, p.y), 0.05, 0.06, 0.06, 8)
+	for p in [Vector2(56.4, 25.2), Vector2(56.7, 26.1)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("pine", Vector3(p.x, y + 0.28, p.y), 0.26, 0.22, 0.56, 10)
+		for hy2 in [0.12, 0.44]:
+			b.cyl("iron", Vector3(p.x, y + hy2, p.y), 0.265, 0.265, 0.04, 10)
+	var ky: float = _ground(56.2, 23.6)
+	b.box("pine", Vector3(56.2, ky + 0.25, 23.6), Vector3(0.5, 0.5, 0.5))
+
+	# 4. Въезд: почтовый ящик, цветы, камни.
+	var my: float = _ground(37.3, 26.2)
+	b.box("dark", Vector3(37.3, my + 0.6, 26.2), Vector3(0.08, 1.2, 0.08))
+	b.box("brick_light", Vector3(37.3, my + 1.32, 26.2), Vector3(0.36, 0.30, 0.26))
+	b.box("red", Vector3(37.52, my + 1.36, 26.2), Vector3(0.03, 0.14, 0.1))
+	for p in [Vector2(39.8, 26.7), Vector2(42.2, 28.4), Vector2(44.8, 26.6)]:
+		var y: float = _ground(p.x, p.y)
+		b.ball("green", Vector3(p.x, y + 0.14, p.y), Vector3(0.26, 0.20, 0.26), 8, 3)
+		b.ball("red", Vector3(p.x - 0.08, y + 0.26, p.y + 0.04), Vector3(0.08, 0.07, 0.08), 6, 3)
+		b.ball("ochre", Vector3(p.x + 0.09, y + 0.25, p.y - 0.05), Vector3(0.08, 0.07, 0.08), 6, 3)
+		b.ball("linen", Vector3(p.x, y + 0.27, p.y + 0.12), Vector3(0.07, 0.06, 0.07), 6, 3)
+	for p in [Vector2(40.6, 28.5), Vector2(43.5, 26.5)]:
+		var y: float = _ground(p.x, p.y)
+		b.ball("dark", Vector3(p.x, y + 0.09, p.y), Vector3(0.34, 0.20, 0.28), 7, 3)
+
+	# 5. Сад: яблони, тыквы, подсолнухи, пруд-кадка.
+	for p in [Vector2(56.4, 34.2), Vector2(56.8, 38.2), Vector2(44.8, 38.6)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("dark", Vector3(p.x, y + 0.85, p.y), 0.13, 0.10, 1.7, 8)
+		b.ball("green", Vector3(p.x, y + 2.45, p.y), Vector3(1.15, 0.95, 1.15), 9, 4)
+		b.ball("green", Vector3(p.x - 0.55, y + 2.05, p.y + 0.2), Vector3(0.78, 0.68, 0.78), 8, 4)
+		b.ball("green", Vector3(p.x + 0.5, y + 2.1, p.y - 0.15), Vector3(0.74, 0.66, 0.74), 8, 4)
+		for k in 6:
+			var a: float = float(k) * 1.07 + 0.4
+			var rr: float = 0.92 if k % 2 == 0 else 0.60
+			b.ball("red" if k % 2 == 0 else "ochre",
+				Vector3(p.x + cos(a) * rr, y + 2.2 + 0.28 * sin(a * 2.0), p.y + sin(a) * rr * 0.9),
+				Vector3(0.085, 0.085, 0.085), 6, 3)
+	for p in [Vector2(55.2, 35.6), Vector2(54.9, 37.0), Vector2(45.9, 38.2), Vector2(43.9, 38.4)]:
+		var y: float = _ground(p.x, p.y)
+		b.ball("ochre", Vector3(p.x, y + 0.17, p.y), Vector3(0.26, 0.20, 0.26), 8, 3)
+	for p in [Vector2(46.0, 39.3), Vector2(46.4, 39.4), Vector2(42.8, 39.0), Vector2(55.6, 39.3)]:
+		var y: float = _ground(p.x, p.y)
+		b.cyl("green", Vector3(p.x, y + 0.7, p.y), 0.026, 0.026, 1.4, 5)
+		b.ball("ochre", Vector3(p.x, y + 1.44, p.y), Vector3(0.22, 0.22, 0.08), 8, 4)
+		b.ball("dark", Vector3(p.x, y + 1.44, p.y + 0.045), Vector3(0.10, 0.10, 0.05), 6, 3)
+	var oy: float = _ground(57.0, 36.2)
+	b.cyl("pine", Vector3(57.0, oy + 0.26, 36.2), 0.56, 0.60, 0.52, 12)
+	b.cyl("iron", Vector3(57.0, oy + 0.13, 36.2), 0.59, 0.59, 0.05, 12)
+	b.cyl("iron", Vector3(57.0, oy + 0.39, 36.2), 0.59, 0.59, 0.05, 12)
+	b.cyl("blue", Vector3(57.0, oy + 0.50, 36.2), 0.50, 0.50, 0.03, 12)
+	for k in 5:
+		var a: float = float(k) * 1.256 + 0.5
+		b.cyl("green", Vector3(57.0 + cos(a) * 0.46, oy + 0.82, 36.2 + sin(a) * 0.46),
+			0.020, 0.016, 0.72, 5)
+	b.ball("green", Vector3(57.18, oy + 0.525, 36.02), Vector3(0.20, 0.03, 0.16), 7, 2)
+	b.ball("green", Vector3(56.82, oy + 0.525, 36.34), Vector3(0.17, 0.03, 0.14), 7, 2)
+
+	# 6. Гирлянда флажков над тропой у входа (столбы — в том же Builder).
+	var gap_a := Vector3(39.0, _ground(39.0, 26.2), 26.2)
+	var gap_b := Vector3(39.0, _ground(39.0, 28.8), 28.8)
+	for p in [gap_a, gap_b]:
+		b.cyl("dark", p + Vector3(0.0, 1.25, 0.0), 0.05, 0.045, 2.5, 7)
+
+	var props := KvassModels._finish(b, "RevivalProps")
+	add_child(props)
+	var flags := WindFlagsScript.new()
+	flags.name = "HutorFlags"
+	add_child(flags)
+	flags.call("setup", gap_a + Vector3(0.0, 2.42, 0.0), gap_b + Vector3(0.0, 2.42, 0.0), 0.22, 6)
+
+	var body := StaticBody3D.new()
+	body.name = "RevivalColliders"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	for c in [[43.6, 31.7, 1.7, 1.7, 1.7], [41.3, 31.5, 1.9, 1.2, 1.05], [48.9, 31.6, 1.25, 1.25, 1.5],
+			[36.9, 32.0, 1.05, 0.65, 0.9], [57.0, 36.2, 1.25, 1.25, 0.55]]:
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(float(c[2]), float(c[4]), float(c[3]))
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position = Vector3(float(c[0]), _ground(float(c[0]), float(c[1])) + float(c[4]) * 0.5, float(c[1]))
+		body.add_child(col)
+	add_child(body)

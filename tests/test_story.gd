@@ -713,8 +713,8 @@ func _test_acts_3_to_5_gameplay() -> void:
 	var lamp_pool := city.get_node_or_null("LampLights") if city != null else null
 	_check(lamp_pool != null, "у фонарей города есть ночной пул света (LampLights)")
 	if lamp_pool != null:
-		_check_eq((lamp_pool.get("positions") as Array).size(), 14,
-			"в пуле 14 фонарей: 12 уличных + 2 у витрин лавки и магазина")
+		_check_eq((lamp_pool.get("positions") as Array).size(), 20,
+			"в пуле 20 фонарей: 12 уличных + 2 у витрин + 6 в парке и сквере")
 		_check(float(lamp_pool.call("night_factor", 0.90)) > 0.99
 			and float(lamp_pool.call("night_factor", 0.50)) < 0.01,
 			"пул фонарей зажигается ночью и гаснет днём")

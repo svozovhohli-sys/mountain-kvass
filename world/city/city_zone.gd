@@ -16,6 +16,7 @@ const CityDecorScript := preload("res://world/city/city_decor.gd")
 const CityWalkerScript := preload("res://world/city/city_walker.gd")
 const RoleNpcScript := preload("res://world/landmarks/role_npc.gd")
 const LampPoolScript := preload("res://world/lamp_pool.gd")
+const WindFlagsScript := preload("res://world/wind_flags.gd")
 ## 17 домов-прототипов Пскова четырьмя пакетами (см. docs/CITY_MAP.md):
 ## house_batch_1 — дома 01–04, batch_2 — 05–08, batch_3 — 09–12, batch_4 — 13–17.
 const HOUSE_BATCHES: Array = [
@@ -140,6 +141,8 @@ func _ready() -> void:
 	_build_decor()
 	_build_street_props()
 	_build_lamp_lights()
+	_build_decor_colliders()
+	_build_wind_flags()
 	_build_fair()
 	_build_residents()
 	_build_walkers()
@@ -1063,6 +1066,9 @@ func _build_lamp_lights() -> void:
 	# Фонари на кронштейнах у витрин лавки и магазина (см. _shop_lantern).
 	spots.append(Vector3(CITY_SALES_POINT.x + 1.72, 2.05, PAVILION_Z - 1.97))
 	spots.append(Vector3(CITY_SUPPLY_POINT.x - 1.72, 2.05, PAVILION_Z - 1.97))
+	# Фонарики парка и сквера из наполнения локаций (CityDecor.REVIVAL_LANTERNS).
+	for p: Vector3 in CityDecorScript.REVIVAL_LANTERNS:
+		spots.append(p)
 	var pool := LampPoolScript.new()
 	pool.name = "LampLights"
 	pool.positions = spots
@@ -1071,6 +1077,55 @@ func _build_lamp_lights() -> void:
 	pool.light_range = 12.0
 	pool.max_distance = 40.0
 	add_child(pool)
+
+
+## Коллайдеры крупных объектов наполнения (CityDecor.REVIVAL_COLLIDERS):
+## один StaticBody3D, формы-цилиндры у тумб/карусели/беседки/флагштока, коробки
+## у качелей, сцены, палаток, песочницы, горки, поленниц, столбов перголы, столов.
+func _build_decor_colliders() -> void:
+	if get_node_or_null("DecorColliders") != null:
+		return
+	var body := StaticBody3D.new()
+	body.name = "DecorColliders"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	for raw in CityDecorScript.REVIVAL_COLLIDERS:
+		var kind := String(raw[0])
+		var x := float(raw[1])
+		var z := float(raw[2])
+		var sx := float(raw[3])
+		var sz := float(raw[4])
+		var yaw := float(raw[5])
+		var h := float(raw[6])
+		var collider := CollisionShape3D.new()
+		if kind == "c":
+			var cyl := CylinderShape3D.new()
+			cyl.radius = sx
+			cyl.height = h
+			collider.shape = cyl
+		else:
+			var box := BoxShape3D.new()
+			box.size = Vector3(sx, h, sz)
+			collider.shape = box
+		collider.position = Vector3(x, h * 0.5, z)
+		collider.rotation_degrees.y = yaw
+		body.add_child(collider)
+	add_child(body)
+
+
+## Анимированные гирлянды флажков (WindFlags) в парке, на площади и в сквере.
+func _build_wind_flags() -> void:
+	if get_node_or_null("WindFlags") != null:
+		return
+	var holder := Node3D.new()
+	holder.name = "WindFlags"
+	add_child(holder)
+	for i in CityDecorScript.REVIVAL_GARLANDS.size():
+		var raw: Array = CityDecorScript.REVIVAL_GARLANDS[i]
+		var flags := WindFlagsScript.new()
+		flags.name = "Garland%d" % i
+		holder.add_child(flags)
+		flags.call("setup", raw[0], raw[1], float(raw[2]), int(raw[3]))
 
 
 func _in_parking(x: float) -> bool:
