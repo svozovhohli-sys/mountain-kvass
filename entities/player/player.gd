@@ -16,6 +16,8 @@ const GRAVITY := 18.0
 const GROUND_ACCEL := 45.0
 const AIR_ACCEL := 12.0
 const MOUSE_SENSITIVITY := 0.0026
+## Множитель из настроек (Settings.mouse_sensitivity), по умолчанию 1.0.
+var mouse_sensitivity: float = MOUSE_SENSITIVITY
 const PITCH_LIMIT_DEG := 85.0
 const INTERACT_RANGE := 3.6
 ## Сколько уровней вверх подниматься от коллайдера к InteractableBase.
@@ -124,8 +126,16 @@ func _ready() -> void:
 	if camera != null:
 		_base_fov = camera.fov
 	_build_footsteps()
+	var settings := get_node_or_null("/root/Settings")
+	if settings != null:
+		set_mouse_sensitivity_multiplier(float(settings.get("mouse_sensitivity")))
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Чувствительность мыши = базовая константа × множитель из настроек (0.2..3.0).
+func set_mouse_sensitivity_multiplier(mult: float) -> void:
+	mouse_sensitivity = MOUSE_SENSITIVITY * clampf(mult, 0.2, 3.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -197,7 +207,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
-		rotate_y(-motion.relative.x * MOUSE_SENSITIVITY)
+		rotate_y(-motion.relative.x * mouse_sensitivity)
 		# Импульс поворота копится между кадрами и затухает в _physics_process().
 		_turn_impulse = clampf(
 			_turn_impulse + motion.relative.x,
@@ -205,7 +215,7 @@ func _input(event: InputEvent) -> void:
 			TURN_IMPULSE_LIMIT
 		)
 		head.rotation.x = clampf(
-			head.rotation.x - motion.relative.y * MOUSE_SENSITIVITY,
+			head.rotation.x - motion.relative.y * mouse_sensitivity,
 			deg_to_rad(-PITCH_LIMIT_DEG),
 			deg_to_rad(PITCH_LIMIT_DEG)
 		)

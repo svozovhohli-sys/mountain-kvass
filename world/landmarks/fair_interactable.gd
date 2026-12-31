@@ -8,8 +8,11 @@ extends InteractableBase
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 const NODE_GROUP := "fair"
 const MINIGAME_LAYER_GROUP := "minigame_layer"
+const DIALOG_ID := "fair"
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
-var _dialog: MinigameBase = null
+var _dialog: Node = null
 
 
 func _ready() -> void:
@@ -133,31 +136,31 @@ func interact(_player: Node) -> void:
 	if _dialog != null:
 		return
 	if not StoryQuestsScript.fair_open():
-		_show_dialog(["Ярмарка на перевале ещё не открылась: сначала закрой Акт III (250 000 ₽)."])
+		_show_dialog(_player, "closed")
 		return
 	var next: Dictionary = StoryQuestsScript.fair_next()
 	if next.is_empty():
-		_show_dialog(["Все три ярмарки позади. Золотой знак качества — твой: квас продаётся на 20% дороже."])
+		_show_dialog(_player, "done")
 		return
 	var items: Dictionary = next.get("items", {})
 	var tree := get_tree()
 	if StoryQuestsScript.has_items(tree, global_position, items):
 		var result: Dictionary = StoryQuestsScript.fair_deliver(tree, global_position)
 		if bool(result.get("ok", false)):
-			_show_dialog([
+			_show_dialog(_player, "delivered", [
 				String(next.get("result", "Партия принята!")),
 				"Награда: +%d ₽" % int(result.get("reward", 0)),
 			])
 			return
 	var missing := StoryQuestsScript.missing_text(tree, global_position, items)
-	_show_dialog([
+	_show_dialog(_player, "missing", [
 		"%s — %s" % [String(next.get("title", "")), String(next.get("request", ""))],
 		"Не хватает: %s. Принеси партию к прилавку (руки, тачка или пикап рядом)." % missing,
 	])
 
 
-func _show_dialog(lines: Array[String]) -> void:
-	var dialog := DialogUi.new()
+func _show_dialog(player: Node, node: String, lines: Array = []) -> void:
+	var dialog: Node = DialogPlayerScript.new()
 	dialog.name = "FairDialog"
 	dialog.finished.connect(_on_dialog_finished)
 	dialog.cancelled.connect(_on_dialog_finished)
@@ -167,7 +170,10 @@ func _show_dialog(lines: Array[String]) -> void:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": "Ярмарка на перевале", "lines": lines})
+	dialog.call("open", DialogLibraryScript.load_script(DIALOG_ID), {
+		"id": DIALOG_ID, "title": "Ярмарка на перевале", "speaker": "Ярмарка на перевале",
+		"npc": self, "player": player, "start": node, "lines": lines, "camera": true,
+	})
 
 
 func _on_dialog_finished(_result: Variant = {}) -> void:

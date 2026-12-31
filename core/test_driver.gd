@@ -270,6 +270,10 @@ func _check_overlays() -> void:
 			continue
 		dialog_open = dialog_open or (node is DialogUi)
 		shop_open = shop_open or (node is ShopUi)
+	# Катсцены-диалоги (DialogPlayer) — CanvasLayer, не входят в группу оверлеев.
+	for node in get_tree().get_nodes_in_group("dialog_player"):
+		if node.has_method("is_open") and bool(node.call("is_open")):
+			dialog_open = true
 	if dialog_open and not _dialog_was_open:
 		_log("событие: диалог открыт")
 	if shop_open and not _shop_was_open:
@@ -296,6 +300,10 @@ func _on_node_added(node: Node) -> void:
 	if node is DialogUi:
 		_queue_shot("dialog_open")
 		_connect_overlay(node as MinigameBase, "dialog_end")
+	elif node.has_method("is_dialog_player"):
+		_queue_shot("dialog_open")
+		node.connect("finished", _queue_shot.unbind(1).bind("dialog_end"))
+		node.connect("cancelled", _queue_shot.bind("dialog_end"))
 	elif node is MinigameBase:
 		_queue_shot("minigame_start")
 		_connect_overlay(node as MinigameBase, "minigame_end")
@@ -977,6 +985,9 @@ func _live_overlays_state() -> Dictionary:
 			state["debt"] = true
 		else:
 			state["minigame"] = true
+	for node in tree.get_nodes_in_group("dialog_player"):
+		if node.has_method("is_open") and bool(node.call("is_open")):
+			state["dialog"] = true
 	var hud := tree.get_first_node_in_group("hud")
 	if hud != null and hud.has_method("is_inventory_open"):
 		state["inventory"] = bool(hud.call("is_inventory_open"))

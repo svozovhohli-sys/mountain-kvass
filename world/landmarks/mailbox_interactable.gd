@@ -9,8 +9,11 @@ extends InteractableBase
 const MAILBOX_GROUP := "mailbox"
 const MINIGAME_LAYER_GROUP := "minigame_layer"
 const DebtUiScript := preload("res://ui/debt_ui.gd")
+const DIALOG_ID := "mailbox"
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
-var _dialog: MinigameBase = null
+var _dialog: Node = null
 var _debt_ui: MinigameBase = null
 
 
@@ -70,7 +73,7 @@ func alt_interact(player: Node) -> void:
 # ---------------------------------------------------------------------------
 
 func _show_letter() -> void:
-	var dialog := DialogUi.new()
+	var dialog: Node = DialogPlayerScript.new()
 	dialog.name = "MailboxDialog"
 	dialog.finished.connect(_on_dialog_finished)
 	dialog.cancelled.connect(_on_dialog_finished)
@@ -87,9 +90,9 @@ func _show_letter() -> void:
 	var contracts_note := String(Story.get_contracts_note())
 	if not contracts_note.is_empty():
 		lines.append(contracts_note)
-	dialog.open({
-		"title": "Письмо кредитора",
-		"lines": lines,
+	dialog.call("open", DialogLibraryScript.load_script(DIALOG_ID), {
+		"id": DIALOG_ID, "title": "Письмо кредитора", "speaker": "Письмо кредитора",
+		"start": String(Story.get_letter_id()), "lines": lines, "camera": false,
 	})
 
 

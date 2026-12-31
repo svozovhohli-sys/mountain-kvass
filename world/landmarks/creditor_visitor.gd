@@ -14,18 +14,11 @@ const PAGE_ID := "notebook_page_3"
 const PAGE_FLAG := "notebook_page_3_given"
 
 const TITLE := "Кредитор"
-const LINES: Array[String] = [
-	"Гость: «Ящик у вас перекошен».",
-	"Ты: «Зато письма доходят».",
-	"Гость: «Знаю. Я их писал».",
-	"Гость: «Деньги вы переводите исправно. Я пришёл за квасом. И вернуть чужое».",
-	"Гость: «Мой отец дал вашему деду ссуду под дом. Тот опоздал на год, а отец не взял ни копейки пени — только расписку».",
-	"Гость: «На странице: „Долг отдан. Если внук придёт пустой — не жалейте его, дайте дело“».",
-	"Гость: «Пугал я по работе. Читал ваши платежи — по собственному желанию. А кружку возьму за свои».",
-	"Гость достаёт из кармана сложенный вчетверо лист: «Это последняя страница тетради. Держите — теперь она ваша по праву».",
-]
+const DIALOG_ID := "creditor"
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
-var _dialog: MinigameBase = null
+var _dialog: Node = null
 var _body: Node3D = null
 var _scene_cam: Camera3D = null
 var _scene_target := Vector3.ZERO
@@ -81,7 +74,7 @@ func interact(_player: Node) -> void:
 	if _dialog != null or not StoryQuestsScript.creditor_available():
 		return
 	_journal("scene", "Кредитор у почтового ящика: «Я пришёл за квасом. И вернуть чужое». Он раскрыл тайну тетради: ссуду деду дал его отец, а на странице 3/3 — «Долг отдан. Если внук придёт пустой — не жалейте его, дайте дело».")
-	var dialog := DialogUi.new()
+	var dialog: Node = DialogPlayerScript.new()
 	dialog.name = "CreditorDialog"
 	dialog.finished.connect(_on_dialog_finished)
 	dialog.cancelled.connect(_on_dialog_finished)
@@ -91,10 +84,12 @@ func interact(_player: Node) -> void:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": TITLE, "lines": LINES})
+	dialog.call("open", DialogLibraryScript.load_script(DIALOG_ID), {
+		"id": DIALOG_ID, "title": TITLE, "speaker": TITLE,
+		"npc": self, "player": _player, "camera": true,
+	})
 	StoryQuestsScript.complete_creditor_visit()
 	_grant_page(_player)
-	_play_camera_scene(_player)
 	_refresh()
 
 

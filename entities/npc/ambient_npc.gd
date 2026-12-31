@@ -153,8 +153,19 @@ const IGNAT_FREEPLAY_LINES: Array[String] = [
 
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 const CityHelpScript := preload("res://core/city_help.gd")
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
-var _dialog: MinigameBase = null
+var _dialog: Node = null
+
+
+## Сценарий диалога в data/dialogs/<id>.json: у Нины/Игната — свои, у прочих — общий.
+func _dialog_script_id() -> String:
+	if name == NINA_NODE:
+		return "nina"
+	if name == IGNAT_NODE:
+		return "ignat"
+	return "ambient"
 
 
 func _ready() -> void:
@@ -261,13 +272,6 @@ func _build_collider() -> void:
 
 
 func _show_dialog() -> void:
-	var dialog := DialogUi.new()
-	# Имя узла — по имени NPC: BabaNinaDialog, MasterIgnatDialog.
-	dialog.name = "%sDialog" % name
-	dialog.finished.connect(_on_dialog_finished)
-	dialog.cancelled.connect(_on_dialog_finished)
-	_dialog = dialog
-
 	# Первый [E]: вводная реплика вместо обычных и короткий тост о знакомстве.
 	var first_meeting := _is_first_meeting()
 	var dialog_lines: Array = (intro_lines if first_meeting else lines).duplicate()
@@ -286,29 +290,32 @@ func _show_dialog() -> void:
 		dialog_lines.append_array(_lesson_lines())
 		dialog_lines.append_array(_story_lines())
 
-	# Пустой набор не открываем: DialogUi показал бы заглушку «…» — вместо неё
-	# короткая живая реплика по имени NPC.
+	# Пустой набор не открываем: короткая живая реплика по имени NPC.
 	if dialog_lines.is_empty():
 		dialog_lines.append(_idle_line())
 
-	_open_dialog(dialog_lines, dialog)
+	_open_dialog(dialog_lines)
 
 
-## Открыть уже созданный DialogUi с готовыми репликами.
-func _open_dialog(lines: Array, dialog: DialogUi = null) -> void:
-	if dialog == null:
-		dialog = DialogUi.new()
-		dialog.name = "%sDialog" % name
-		dialog.finished.connect(_on_dialog_finished)
-		dialog.cancelled.connect(_on_dialog_finished)
-		_dialog = dialog
+## Открыть диалог-катсцену с готовыми репликами (сценарий — data/dialogs).
+func _open_dialog(lines: Array) -> void:
+	var script_id := _dialog_script_id()
+	var dialog: Node = DialogPlayerScript.new()
+	# Имя узла — по имени NPC: BabaNinaDialog, MasterIgnatDialog.
+	dialog.name = "%sDialog" % name
+	dialog.finished.connect(_on_dialog_finished)
+	dialog.cancelled.connect(_on_dialog_finished)
+	_dialog = dialog
 	_set_talking(true)
 	var layer := get_tree().get_first_node_in_group(StationInteractable.MINIGAME_LAYER_GROUP)
 	if layer != null:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": speaker, "lines": lines})
+	dialog.call("open", DialogLibraryScript.load_script(script_id), {
+		"id": script_id, "title": speaker, "speaker": speaker,
+		"npc": self, "lines": lines, "camera": true,
+	})
 
 
 ## Первый разговор: есть флаг знакомства и он ещё не взведён.

@@ -206,6 +206,7 @@ var _drawn_forage := -1
 
 
 func _ready() -> void:
+	add_to_group("minimap")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Дочерние подписи (компас, легенда) не должны выползать за рамку карты.
@@ -244,7 +245,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	if key.keycode == KEY_M:
+	# physical_keycode — чтобы [M] работала и на русской раскладке (ь).
+	if key.physical_keycode == KEY_M or key.keycode == KEY_M:
 		toggle_expanded()
 		get_viewport().set_input_as_handled()
 	elif _expanded and (key.is_action_pressed("ui_cancel") or key.is_action_pressed("pause_menu")):
@@ -265,6 +267,13 @@ func toggle_expanded() -> void:
 	for label in _heading_labels:
 		label.visible = _expanded
 	queue_redraw()
+
+
+## Свернуть карту (PauseMenu зовёт перед открытием паузы, чтобы карта не висела
+## под меню и не ела клики).
+func collapse() -> void:
+	if _expanded:
+		toggle_expanded()
 
 
 func is_expanded() -> bool:

@@ -29,6 +29,8 @@ const PANEL_WIDTH := 720.0
 const FRIEND_POSITION := Vector3(-2.6, 0.0, 7.4)
 
 var _content: VBoxContainer
+var _buttons: Array[Button] = []
+var _actions: Array[Callable] = []
 var _ending_id := ""
 var _is_open := false
 var _cutscene_playing := false
@@ -38,6 +40,7 @@ var _devil_mark: Node3D = null
 
 
 func _ready() -> void:
+	add_to_group("ending_ui")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -46,11 +49,36 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	# Финал нельзя случайно закрыть паузой.
+	# Финал нельзя случайно закрыть паузой (Esc здесь ничего не делает,
+	# но выбор всегда доступен с клавиатуры: стрелки/Enter/Space и цифры 1–3).
 	if not _is_open:
 		return
 	if event.is_action_pressed("pause_menu"):
 		get_viewport().set_input_as_handled()
+
+
+## Цифры 1–3 — быстрый выбор варианта (верхний ряд и цифровой блок).
+func _unhandled_input(event: InputEvent) -> void:
+	if not _is_open or not visible or _cutscene_playing:
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	var code := key.physical_keycode if key.physical_keycode != 0 else key.keycode
+	var index := -1
+	match code:
+		KEY_1, KEY_KP_1:
+			index = 0
+		KEY_2, KEY_KP_2:
+			index = 1
+		KEY_3, KEY_KP_3:
+			index = 2
+	if index < 0 or index >= _actions.size():
+		return
+	get_viewport().set_input_as_handled()
+	var action := _actions[index]
+	if action.is_valid():
+		action.call()
 
 
 ## Открыть финал. В живой игре сначала идёт сцена приезда друга, затем — его
@@ -388,11 +416,13 @@ func _show_choice() -> void:
 		_add_body("Все три ответа — не «правильный» и «неправильный». Выбор только за тобой.")
 	else:
 		_add_body("Оба ответа — не «правильный» и «неправильный». Выбор только за тобой.")
-	_add_button("Дать в долг", choose.bind("creditor"))
-	_add_button("Отказать", choose.bind("celebrity"))
+	_add_button("Дать в долг", choose.bind("creditor"), "1")
+	_add_button("Отказать", choose.bind("celebrity"), "2")
 	if Story.is_school_ending_unlocked():
-		_add_button("Открыть школу квасоваров", choose.bind("school"))
+		_add_button("Открыть школу квасоваров", choose.bind("school"), "3")
+	_add_hint("Клавиатура: ↑/↓ — выбор, Enter или Пробел — подтвердить, 1–3 — быстрый ответ.")
 	_add_hint("После эпилога можно остаться в долине: хозяйство и все станки сохранятся.")
+	_focus_first_button()
 
 
 func _show_epilogue(data: Dictionary) -> void:
@@ -402,9 +432,11 @@ func _show_epilogue(data: Dictionary) -> void:
 	var lines: Array = data.get("lines", [])
 	for line in lines:
 		_add_body(String(line))
-	_add_button(String(data.get("continue_label", "Жить дальше (свободная игра)")), continue_freeplay)
-	_add_button("Начать новую историю", restart_story)
+	_add_button(String(data.get("continue_label", "Жить дальше (свободная игра)")), continue_freeplay, "1")
+	_add_button("Начать новую историю", restart_story, "2")
+	_add_hint("Клавиатура: ↑/↓ — выбор, Enter или Пробел — подтвердить, 1–2 — быстрый выбор.")
 	_add_hint("«Начать новую историю» сбросит хозяйство и вернёт День 1.")
+	_focus_first_button()
 
 
 ## Записать концовку и вернуться в долину, ничего не сбрасывая.
@@ -472,6 +504,8 @@ func _build_shell() -> void:
 
 
 func _clear() -> void:
+	_buttons.clear()
+	_actions.clear()
 	for child in _content.get_children():
 		_content.remove_child(child)
 		child.queue_free()
@@ -499,18 +533,41 @@ func _add_body(text: String) -> void:
 func _add_hint(text: String) -> void:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_font_size_override("font_size", 13)
 	label.add_theme_color_override("font_color", Color(0.72, 0.74, 0.68))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(label)
 
 
-func _add_button(text: String, action: Callable) -> void:
+## Кнопка выбора; key_hint (например, "1") дописывается в конец подписи как
+## визуальная подсказка клавиши. Фокус по умолчанию — на первой кнопке.
+func _add_button(text: String, action: Callable, key_hint: String = "") -> void:
 	var button := Button.new()
-	button.text = text
+	button.text = text if key_hint.is_empty() else "%s   [%s]" % [text, key_hint]
 	button.custom_minimum_size = Vector2(0, 42)
+	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(action)
 	_content.add_child(button)
+	_buttons.append(button)
+	_actions.append(action)
+
+
+func _focus_first_button() -> void:
+	if _buttons.is_empty():
+		return
+	call_deferred("_focus_first_action")
+
+
+## Отложенный захват фокуса: экран могли пересобрать до конца кадра, поэтому
+## ищем первую живую кнопку заново.
+func _focus_first_action() -> void:
+	if not _is_open or not visible:
+		return
+	for button in _buttons:
+		if button != null and is_instance_valid(button) \
+				and not button.is_queued_for_deletion() and button.is_inside_tree():
+			button.grab_focus()
+			return
 
 
 func _set_player_locked(locked: bool) -> void:

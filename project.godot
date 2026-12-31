@@ -30,6 +30,7 @@ Story="*res://core/story.gd"
 Journal="*res://core/journal.gd"
 SaveManager="*res://core/save_manager.gd"
 GraphicsSettings="*res://core/graphics_settings.gd"
+Settings="*res://core/settings.gd"
 TestDriver="*res://core/test_driver.gd"
 
 [display]

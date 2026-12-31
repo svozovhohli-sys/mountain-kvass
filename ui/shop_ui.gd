@@ -136,8 +136,10 @@ const CARD_PAD_Y := 8.0
 const TITLE_FONT_SIZE := 20
 const MONEY_FONT_SIZE := 14
 const SECTION_FONT_SIZE := 15
-const HINT_FONT_SIZE := 11
-const STATUS_FONT_SIZE := 12
+const HINT_FONT_SIZE := 13
+const STATUS_FONT_SIZE := 13
+## Покупки дороже этой суммы и «Продать все» спрашивают подтверждение.
+const CONFIRM_PRICE := 10000
 const ICON_DEFAULT_PX := 56
 const SCROLL_MIN_HEIGHT := 400.0
 ## Сколько места кроме скролла занимают заголовки, статус и кнопка «Закрыть».
@@ -196,6 +198,11 @@ var _haggle: MinigameBase = null
 var _client_index := 0
 ## Заголовок вкладки «Заказы»: в нём показываем число доступных заказов.
 var _orders_title: Label = null
+## Модальное подтверждение дорогих/необратимых действий (своя панель поверх лавки).
+var _confirm_layer: Control = null
+var _confirm_label: Label = null
+var _confirm_action: Callable = Callable()
+var _confirm_open := false
 
 
 func _ready() -> void:
@@ -208,10 +215,74 @@ func _open() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Открыто подтверждение: Esc отменяет его, а не закрывает лавку.
+	if _confirm_open:
+		if event.is_action_pressed("pause_menu") or event.is_action_pressed("ui_cancel"):
+			_cancel_confirm()
+			get_viewport().set_input_as_handled()
+		return
 	# Пока открыт торг, Esc принадлежит ему — лавку не закрываем.
 	if _haggle != null:
 		return
 	super._unhandled_input(event)
+
+
+# ---------------------------------------------------------------------------
+# Подтверждение действий и формат денег
+# ---------------------------------------------------------------------------
+
+## Деньги с пробелами-разделителями разрядов: 1 000 000 ₽.
+static func format_money(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	var count := 0
+	for i in range(digits.length() - 1, -1, -1):
+		out = digits[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = " " + out
+	return ("-" if value < 0 else "") + out
+
+
+## Обёртка для кнопки: дорогая покупка сначала спрашивает подтверждение.
+func _confirmed(action: Callable, price: int, title: String) -> Callable:
+	if price < CONFIRM_PRICE:
+		return action
+	return func() -> void:
+		_ask_confirm("Купить «%s» за %s ₽?" % [title, format_money(price)], action)
+
+
+func _confirm_sell_all(item_id: String, price: int, have: int) -> void:
+	if have <= 0:
+		return
+	_ask_confirm(
+		"Продать всё «%s» ×%d за %s ₽?" % [_item_name(item_id), have, format_money(price * have)],
+		sell_forest.bind(item_id, 0)
+	)
+
+
+func _ask_confirm(text: String, on_yes: Callable) -> void:
+	if _confirm_layer == null:
+		on_yes.call()
+		return
+	_confirm_label.text = text
+	_confirm_action = on_yes
+	_confirm_open = true
+	_confirm_layer.visible = true
+
+
+func _on_confirm_yes() -> void:
+	var action := _confirm_action
+	_cancel_confirm()
+	if action.is_valid():
+		action.call()
+
+
+func _cancel_confirm() -> void:
+	_confirm_open = false
+	_confirm_action = Callable()
+	if _confirm_layer != null:
+		_confirm_layer.visible = false
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +442,7 @@ func sell_bottle() -> void:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Продано за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("Продано за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -387,7 +458,7 @@ func sell_okroshka() -> void:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Окрошечный продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("Окрошечный продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -420,7 +491,7 @@ func sell_berry() -> void:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Ягодный продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("Ягодный продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -435,7 +506,7 @@ func sell_herbal() -> void:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("Травяной продан за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("Травяной продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -450,7 +521,7 @@ func sell_legend() -> void:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("«Легенда долины» продана за %d ₽%s" % [price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("«Легенда долины» продана за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -465,7 +536,7 @@ func _sell_new_sort(item_id: String, base: int, title: String, fail_text: String
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("%s продан за %d ₽%s" % [title, price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("%s продан за %s ₽%s" % [title, format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
 
@@ -516,7 +587,7 @@ func sell_wholesale(item_id: String) -> bool:
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
 	_mark_first_sale()
-	_set_status("%s продан за %d ₽%s" % [_item_name(item_id), price, _aged_suffix(bool(deal["aged"]))])
+	_set_status("%s продан за %s ₽%s" % [_item_name(item_id), format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 	return true
 
@@ -563,7 +634,7 @@ func sell_forest(item_id: String, qty: int = 1) -> int:
 		return 0
 	var income := price * amount
 	WorldState.apply_intent({"action": "add_money", "amount": income})
-	_set_status("Сдано: %s ×%d за %d ₽" % [_item_name(item_id), amount, income])
+	_set_status("Сдано: %s ×%d за %s ₽" % [_item_name(item_id), amount, format_money(income)])
 	_rebuild()
 	return income
 
@@ -620,7 +691,7 @@ func sell_vinegar() -> void:
 		_set_status("Нет уксусного кваса")
 		return
 	WorldState.apply_intent({"action": "add_money", "amount": VINEGAR_PRICE})
-	_set_status("Уксус сдан за %d ₽" % VINEGAR_PRICE)
+	_set_status("Уксус сдан за %s ₽" % format_money(VINEGAR_PRICE))
 	_rebuild()
 
 
@@ -638,7 +709,7 @@ func buy_item(item_id: String, price: int) -> void:
 		WorldState.apply_intent({"action": "add_money", "amount": price})
 		_set_status("Не удалось выдать товар")
 		return
-	_set_status("Куплено: %s за %d ₽" % [_item_name(item_id), price])
+	_set_status("Куплено: %s за %s ₽" % [_item_name(item_id), format_money(price)])
 	_rebuild()
 
 
@@ -653,12 +724,12 @@ func buy_self_checkout() -> void:
 	var data := ShopCatalogScript.SELF_CHECKOUT
 	var price := int(data["price"])
 	if WorldState.money < price:
-		_set_status("Не хватает денег: касса стоит %d ₽" % price)
+		_set_status("Не хватает денег: касса стоит %s ₽" % format_money(price))
 		return
 	WorldState.apply_intent({"action": "add_money", "amount": -price})
 	WorldState.quest_flags[String(data["flag"])] = true
 	EventBus.notification.emit("Касса самообслуживания установлена: продажа без торга")
-	_set_status("Куплено: %s за %d ₽" % [String(data["name"]), price])
+	_set_status("Куплено: %s за %s ₽" % [String(data["name"]), format_money(price)])
 	_rebuild()
 
 
@@ -670,7 +741,7 @@ func pay_debt(amount: int) -> void:
 		payable = mini(WorldState.money, WorldState.debt)
 	var result: Dictionary = WorldState.apply_intent({"action": "pay_debt", "amount": payable})
 	if bool(result.get("ok", false)):
-		_set_status("Долг уменьшен на %d ₽" % int(result.get("paid", 0)))
+		_set_status("Долг уменьшен на %s ₽" % format_money(int(result.get("paid", 0))))
 	else:
 		_set_status("Платить пока нечем")
 	_rebuild()
@@ -724,7 +795,7 @@ func deliver_contract(contract_id: String) -> bool:
 				_set_status("Такого заказа уже нет")
 		_rebuild()
 		return false
-	_set_status("Заказ сдан: +%d ₽" % int(result.get("reward", 0)))
+	_set_status("Заказ сдан: +%s ₽" % format_money(int(result.get("reward", 0))))
 	_rebuild()
 	return true
 
@@ -822,12 +893,12 @@ func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
 	var aged_note := _aged_suffix(bool(deal["aged"]))
 	match zone:
 		"good":
-			EventBus.notification.emit("Выгодная сделка! +25%% к выручке: %d ₽%s" % [paid, aged_note])
-			_set_status("Выгодная сделка! Покупатель заплатил %d ₽ (+25%%)%s" % [paid, aged_note])
+			EventBus.notification.emit("Выгодная сделка! +25%% к выручке: %s ₽%s" % [format_money(paid), aged_note])
+			_set_status("Выгодная сделка! Покупатель заплатил %s ₽ (+25%%)%s" % [format_money(paid), aged_note])
 		"walked":
-			_set_status("Покупатель сбил цену: %d ₽ (−15%%)%s" % [paid, aged_note])
+			_set_status("Покупатель сбил цену: %s ₽ (−15%%)%s" % [format_money(paid), aged_note])
 		_:
-			_set_status("Обычная цена: %d ₽%s" % [paid, aged_note])
+			_set_status("Обычная цена: %s ₽%s" % [format_money(paid), aged_note])
 	_rebuild()
 
 
@@ -1034,6 +1105,62 @@ func _build_ui() -> void:
 	close_button.pressed.connect(cancel)
 	box.add_child(close_button)
 
+	_build_confirm_layer()
+
+
+## Слой подтверждения поверх окна лавки: вопрос, «Да» и «Отмена».
+func _build_confirm_layer() -> void:
+	var layer := Control.new()
+	layer.name = "ConfirmLayer"
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.visible = false
+	add_child(layer)
+	_confirm_layer = layer
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.04, 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(440, 0)
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	panel.add_child(margin)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	margin.add_child(box)
+
+	_confirm_label = _make_label("", 15, Color(0.96, 0.93, 0.85), true)
+	_confirm_label.custom_minimum_size = Vector2(400, 0)
+	box.add_child(_confirm_label)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+
+	var no_button := _make_button("Отмена", Vector2(110, 32))
+	no_button.pressed.connect(_cancel_confirm)
+	row.add_child(no_button)
+
+	var yes_button := _make_button("Да", Vector2(110, 32))
+	yes_button.pressed.connect(_on_confirm_yes)
+	row.add_child(yes_button)
+
 
 ## HFlowContainer с базовыми отступами (масштабируются в `_apply_ui_scale`).
 func _make_flow() -> HFlowContainer:
@@ -1114,6 +1241,8 @@ func _kind_known(item_id: String) -> bool:
 func _rebuild() -> void:
 	if _content == null:
 		return
+	# Прокрутка переживает пересборку: покупка в середине списка не кидает вверх.
+	var scroll_pos := _scroll.scroll_vertical if _scroll != null else 0
 	_clear_children(_sell_flow)
 	_clear_children(_contracts_flow)
 	_clear_children(_forest_flow)
@@ -1142,7 +1271,8 @@ func _rebuild() -> void:
 	# Источники рядом — только подсказка: без игрока в группе вернётся "Нет доступа".
 	var near_sources := ItemAccess.describe_sources_near(ItemAccess.get_player(get_tree()) as Node3D)
 	_money_label.text = (
-		"В кармане: %d ₽   ·   Долг: %d ₽" % [WorldState.money, WorldState.debt]
+		"В кармане: %s ₽   ·   Долг: %s ₽" % [
+			format_money(WorldState.money), format_money(WorldState.debt)]
 		+ "   ·   " + near_sources
 	)
 
@@ -1283,6 +1413,10 @@ func _rebuild() -> void:
 	_add_self_checkout_card()
 	# Карточки только что пересобраны: применяем к новым узлам текущий масштаб.
 	_apply_ui_scale(ui_scale)
+	if _scroll != null and scroll_pos > 0:
+		_scroll.scroll_vertical = scroll_pos
+		# Раскладка новых карточек досчитывается к концу кадра — повторяем.
+		_scroll.set_deferred("scroll_vertical", scroll_pos)
 
 
 func _add_sell_card(
@@ -1307,13 +1441,13 @@ func _add_sell_card(
 	row.add_child(info)
 
 	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label(subtitle, 11, Color(0.72, 0.76, 0.7), true))
-	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+	info.add_child(_make_label(subtitle, HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("%s ₽ · у вас: %d" % [format_money(price), have], STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 	if haggle_action.is_valid() and not has_self_checkout():
 		var client := _current_client()
 		info.add_child(_make_label(
 			"Покупатель: %s — %s" % [String(client.get("name", "")), String(client.get("note", ""))],
-			11,
+			HINT_FONT_SIZE,
 			Color(0.86, 0.8, 0.52),
 			true
 		))
@@ -1372,7 +1506,7 @@ func _render_contracts() -> void:
 	if contracts.is_empty():
 		_contracts_flow.add_child(_make_label(
 			"На сегодня заказов нет — соседи принесут новые завтра.",
-			12,
+			STATUS_FONT_SIZE,
 			Color(0.7, 0.73, 0.67),
 			true
 		))
@@ -1408,15 +1542,15 @@ func _add_contract_card(contract: Dictionary) -> void:
 		14,
 		Color(0.96, 0.93, 0.85)
 	))
-	info.add_child(_make_label(String(contract.get("note", "")), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(String(contract.get("note", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label(
 		"Нужно: %s ×%d · у вас: %d" % [_item_name(item_id), qty, have],
-		12,
+		STATUS_FONT_SIZE,
 		Color(0.88, 0.92, 0.66)
 	))
 	info.add_child(_make_label(
-		"Награда: %d ₽ (+%d%%) · срок: день %d" % [reward, bonus, deadline],
-		11,
+		"Награда: %s ₽ (+%d%%) · срок: день %d" % [format_money(reward), bonus, deadline],
+		HINT_FONT_SIZE,
 		Color(0.86, 0.8, 0.52)
 	))
 
@@ -1448,7 +1582,7 @@ func _render_export_orders() -> void:
 	if orders.is_empty():
 		_export_flow.add_child(_make_label(
 			"На сегодня экспортных заказов нет — город пришлёт новые завтра.",
-			12,
+			STATUS_FONT_SIZE,
 			Color(0.7, 0.73, 0.67),
 			true
 		))
@@ -1479,14 +1613,14 @@ func _add_export_card(order: Dictionary) -> void:
 	info.add_child(_make_label(
 		"%s — %s" % [String(order.get("title", "Экспорт")), String(order.get("customer", "город"))],
 		14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label(String(order.get("note", "")), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(String(order.get("note", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label(
 		"Нужно: %s ×%d · у вас: %d" % [_item_name(item_id), qty, have],
-		12, Color(0.88, 0.92, 0.66)))
+		STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 	info.add_child(_make_label(
-		"Награда ×3: %d ₽ · срок: день %d (осталось %d дн.)" % [
-			reward, deadline, ExportOrdersScript.days_left(order)],
-		11, Color(0.86, 0.8, 0.52)))
+		"Награда ×3: %s ₽ · срок: день %d (осталось %d дн.)" % [
+			format_money(reward), deadline, ExportOrdersScript.days_left(order)],
+		HINT_FONT_SIZE, Color(0.86, 0.8, 0.52)))
 
 	var deliver := _make_button("Сдать", Vector2(110, 30))
 	deliver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1511,7 +1645,7 @@ func deliver_export_order(order_id: String) -> bool:
 				_set_status("Такого экспортного заказа уже нет")
 		_rebuild()
 		return false
-	_set_status("Экспорт сдан: +%d ₽ (×3)" % int(result.get("reward", 0)))
+	_set_status("Экспорт сдан: +%s ₽ (×3)" % format_money(int(result.get("reward", 0))))
 	_rebuild()
 	return true
 
@@ -1534,8 +1668,8 @@ func _add_forest_card(good: Dictionary) -> void:
 	row.add_child(info)
 
 	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label("Скупка: %d ₽ за шт." % price, 11, Color(0.72, 0.76, 0.7), true))
-	info.add_child(_make_label("у вас: %d" % have, 12, Color(0.88, 0.92, 0.66)))
+	info.add_child(_make_label("Скупка: %s ₽ за шт." % format_money(price), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("у вас: %d" % have, STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 4)
@@ -1549,7 +1683,7 @@ func _add_forest_card(good: Dictionary) -> void:
 
 	var sell_all := _make_button("Продать все (%d)" % have, Vector2(126, 28))
 	sell_all.disabled = have <= 0
-	sell_all.pressed.connect(sell_forest.bind(item_id, 0))
+	sell_all.pressed.connect(_confirm_sell_all.bind(item_id, price, have))
 	buttons.add_child(sell_all)
 
 	_forest_flow.add_child(card)
@@ -1575,7 +1709,7 @@ func _add_infusion_card(kind: String) -> void:
 	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(
 		"Нужно: %s ×1 + %s ×1" % [_item_name(BOTTLE), _item_name(ingredient)],
-		11,
+		HINT_FONT_SIZE,
 		Color(0.72, 0.76, 0.7),
 		true
 	))
@@ -1585,7 +1719,7 @@ func _add_infusion_card(kind: String) -> void:
 			_item_name(ingredient),
 			_have(ingredient),
 		],
-		12,
+		STATUS_FONT_SIZE,
 		Color(0.88, 0.92, 0.66)
 	))
 
@@ -1626,11 +1760,11 @@ func _add_self_checkout_card() -> void:
 	row.add_child(info)
 
 	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label(String(data.get("description", "")), 11, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(String(data.get("description", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	if owned:
-		info.add_child(_make_label("Куплено · продажа без торга", 12, Color(0.66, 0.9, 0.62)))
+		info.add_child(_make_label("Куплено · продажа без торга", STATUS_FONT_SIZE, Color(0.66, 0.9, 0.62)))
 	else:
-		info.add_child(_make_label("%d ₽ · пока не куплено" % price, 12, Color(0.88, 0.92, 0.66)))
+		info.add_child(_make_label("%s ₽ · пока не куплено" % format_money(price), STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 
 	var buy := _make_button("Куплено" if owned else "Купить", Vector2(96, 30))
 	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1664,16 +1798,39 @@ func _add_supply_card(good: Dictionary) -> void:
 	row.add_child(info)
 
 	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label(_used_by_text(item_id), 11, Color(0.72, 0.76, 0.7), true))
-	info.add_child(_make_label("%d ₽ · у вас: %d" % [price, have], 12, Color(0.88, 0.92, 0.66)))
+	info.add_child(_make_label(_used_by_text(item_id), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label("%s ₽ · у вас: %d" % [format_money(price), have], STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
+
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 4)
+	buttons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(buttons)
 
 	var buy := _make_button("Купить", Vector2(96, 30))
-	buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	buy.disabled = not affordable
 	buy.pressed.connect(buy_item.bind(item_id, price))
-	row.add_child(buy)
+	buttons.add_child(buy)
+
+	# Покупка пачкой: пять штук подряд, пока хватает денег.
+	var buy_five := _make_button("×5", Vector2(96, 26))
+	buy_five.tooltip_text = "Купить 5 шт. (%s ₽)" % format_money(price * 5)
+	buy_five.disabled = WorldState.money < price * 5
+	buy_five.pressed.connect(_buy_item_qty.bind(item_id, price, 5))
+	buttons.add_child(buy_five)
 
 	_supply_grid.add_child(card)
+
+
+## Купить count штук подряд (каждая покупка идёт обычным путём buy_item).
+func _buy_item_qty(item_id: String, price: int, count: int) -> void:
+	var bought := 0
+	for _i in count:
+		if WorldState.money < price:
+			break
+		buy_item(item_id, price)
+		bought += 1
+	if bought > 1:
+		_set_status("Куплено: %s ×%d" % [_item_name(item_id), bought])
 
 
 ## Для какой автоматизации пригодится материал: только уже известные игроку станки.
@@ -1739,7 +1896,7 @@ func _render_harvester_upgrade() -> void:
 	var fine := int(entry["fine_boards"])
 	var have_boards := _have("boards")
 	var have_fine := _have("fine_boards")
-	var cost_parts: Array[String] = ["%d ₽" % price]
+	var cost_parts: Array[String] = ["%s ₽" % format_money(price)]
 	if boards > 0:
 		cost_parts.append("доски %d/%d" % [have_boards, boards])
 	if fine > 0:
@@ -1747,7 +1904,7 @@ func _render_harvester_upgrade() -> void:
 	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
 	_add_upgrade_card(icon, String(entry["title"]), String(entry["description"]),
 		"Тир %d из 3 · %s" % [current + 1, " · ".join(cost_parts)],
-		true, "Купить", buy_harvester_tier, affordable)
+		true, "Купить", _confirmed(buy_harvester_tier, price, String(entry["title"])), affordable)
 
 
 ## Покупка следующего тира Пахаря: деньги + доски/улучшенные доски у прилавка.
@@ -1804,7 +1961,7 @@ func _render_station_upgrade(entry: Dictionary) -> void:
 	var fine := int(next["fine_boards"])
 	var have_boards := _have("boards")
 	var have_fine := _have("fine_boards")
-	var cost_parts: Array[String] = ["%d ₽" % price]
+	var cost_parts: Array[String] = ["%s ₽" % format_money(price)]
 	if boards > 0:
 		cost_parts.append("доски %d/%d" % [have_boards, boards])
 	if fine > 0:
@@ -1812,7 +1969,8 @@ func _render_station_upgrade(entry: Dictionary) -> void:
 	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
 	_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
 		"Тир %d из %d · %s" % [int(next["tier"]), max_tier, " · ".join(cost_parts)],
-		true, "Купить", buy_station_upgrade.bind(station_id), affordable)
+		true, "Купить",
+		_confirmed(buy_station_upgrade.bind(station_id), price, String(next["title"])), affordable)
 
 
 ## Последний (максимальный) тир станка в каталоге: 3 у большинства, 2 у парника.
@@ -1876,7 +2034,7 @@ func _render_conveyor_upgrade() -> void:
 	var fine := int(next["fine_boards"])
 	var have_boards := _have("boards")
 	var have_fine := _have("fine_boards")
-	var cost_parts: Array[String] = ["%d ₽" % price]
+	var cost_parts: Array[String] = ["%s ₽" % format_money(price)]
 	if boards > 0:
 		cost_parts.append("доски %d/%d" % [have_boards, boards])
 	if fine > 0:
@@ -1884,7 +2042,7 @@ func _render_conveyor_upgrade() -> void:
 	var affordable := WorldState.money >= price and have_boards >= boards and have_fine >= fine
 	_add_upgrade_card(icon, String(next["title"]), String(next["description"]),
 		"Уровень %d из 3 · %s" % [int(next["level"]), " · ".join(cost_parts)],
-		true, "Купить", buy_conveyor_level, affordable)
+		true, "Купить", _confirmed(buy_conveyor_level, price, String(next["title"])), affordable)
 
 
 ## Покупка следующего уровня конвейера (1 — лента за 10 000 ₽, 2–3 — быстрее).
@@ -1911,7 +2069,7 @@ func buy_conveyor_level() -> bool:
 ## true — списано; иначе статус уже объясняет, чего не хватает.
 func _pay_upgrade(price: int, boards: int, fine: int) -> bool:
 	if WorldState.money < price:
-		_set_status("Не хватает денег: нужно %d ₽" % price)
+		_set_status("Не хватает денег: нужно %s ₽" % format_money(price))
 		return false
 	var tree := get_tree()
 	if boards > 0 and ItemAccess.count_near(tree, shop_point, "boards") < boards:
@@ -1949,8 +2107,8 @@ func _add_upgrade_card(icon_kind: String, title: String, description: String,
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
-	info.add_child(_make_label(description, 11, Color(0.72, 0.76, 0.7), true))
-	info.add_child(_make_label(cost_text, 12, Color(0.88, 0.92, 0.66)))
+	info.add_child(_make_label(description, HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
+	info.add_child(_make_label(cost_text, STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 	if has_button and action.is_valid():
 		var buy := _make_button(button_text, Vector2(110, 30))
 		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1986,17 +2144,17 @@ func _render_recipes() -> void:
 		info.add_theme_constant_override("separation", 2)
 		row.add_child(info)
 		info.add_child(_make_label(String(entry["name"]), 14, Color(0.96, 0.93, 0.85)))
-		info.add_child(_make_label(String(entry.get("description", "")), 11, Color(0.72, 0.76, 0.7), true))
-		var cost_text := "Куплено" if owned else "%d ₽" % price
+		info.add_child(_make_label(String(entry.get("description", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
+		var cost_text := "Куплено" if owned else "%s ₽" % format_money(price)
 		if locked:
 			cost_text = "Откроется после летней ярмарки"
 		elif not owned:
 			cost_text += " · пока не куплено"
-		info.add_child(_make_label(cost_text, 12, Color(0.88, 0.92, 0.66)))
+		info.add_child(_make_label(cost_text, STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 		var buy := _make_button("Куплено" if owned else "Купить", Vector2(96, 30))
 		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		buy.disabled = owned or not affordable
-		buy.pressed.connect(buy_recipe.bind(recipe_id))
+		buy.pressed.connect(_confirmed(buy_recipe.bind(recipe_id), price, String(entry["name"])))
 		row.add_child(buy)
 		_recipes_flow.add_child(card)
 
@@ -2018,7 +2176,7 @@ func buy_recipe(recipe_id: String) -> bool:
 		return false
 	var price := int(entry["price"])
 	if WorldState.money < price:
-		_set_status("Не хватает денег: рецепт стоит %d ₽" % price)
+		_set_status("Не хватает денег: рецепт стоит %s ₽" % format_money(price))
 		_rebuild()
 		return false
 	WorldState.apply_intent({"action": "add_money", "amount": -price})
@@ -2043,7 +2201,7 @@ func _render_own_price() -> void:
 		"Ваша цена сейчас: %s. Золотой знак качества: %s." % [
 			StoryQuestsScript.own_price_title(),
 			"есть (+20%)" if StoryQuestsScript.golden_mark() else "пока нет"],
-		12, Color(0.78, 0.82, 0.72))
+		STATUS_FONT_SIZE, Color(0.78, 0.82, 0.72))
 	_own_price_flow.add_child(hint)
 
 

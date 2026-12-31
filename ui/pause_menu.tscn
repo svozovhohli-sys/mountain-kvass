@@ -29,23 +29,23 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -220.0
-offset_top = -250.0
-offset_right = 220.0
-offset_bottom = 250.0
+offset_left = -270.0
+offset_top = -322.0
+offset_right = 270.0
+offset_bottom = 322.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Margin" type="MarginContainer" parent="Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 22
-theme_override_constants/margin_top = 18
+theme_override_constants/margin_top = 14
 theme_override_constants/margin_right = 22
-theme_override_constants/margin_bottom = 18
+theme_override_constants/margin_bottom = 14
 
 [node name="VBox" type="VBoxContainer" parent="Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 6
 
 [node name="Title" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
@@ -65,6 +65,10 @@ text = "Сохранить (слот 1)"
 [node name="LoadButton" type="Button" parent="Panel/Margin/VBox"]
 layout_mode = 2
 text = "Загрузить (слот 1)"
+
+[node name="NewGameButton" type="Button" parent="Panel/Margin/VBox"]
+layout_mode = 2
+text = "Новая игра"
 
 [node name="PresetTitle" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
@@ -100,8 +104,127 @@ text = "Ультра"
 layout_mode = 2
 text = "VSync: Выкл"
 
+[node name="FullscreenButton" type="Button" parent="Panel/Margin/VBox"]
+layout_mode = 2
+text = "Полный экран: Вкл"
+
+[node name="SettingsTitle" type="Label" parent="Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.8, 0.82, 0.86, 1)
+theme_override_font_sizes/font_size = 13
+text = "Звук и управление"
+
+[node name="MasterRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Panel/Margin/VBox/MasterRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Звук"
+
+[node name="MasterSlider" type="HSlider" parent="Panel/Margin/VBox/MasterRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 100.0
+
+[node name="MasterValue" type="Label" parent="Panel/Margin/VBox/MasterRow"]
+custom_minimum_size = Vector2(44, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="MusicRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Panel/Margin/VBox/MusicRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Музыка"
+
+[node name="MusicSlider" type="HSlider" parent="Panel/Margin/VBox/MusicRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 100.0
+
+[node name="MusicValue" type="Label" parent="Panel/Margin/VBox/MusicRow"]
+custom_minimum_size = Vector2(44, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="SfxRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Panel/Margin/VBox/SfxRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Эффекты"
+
+[node name="SfxSlider" type="HSlider" parent="Panel/Margin/VBox/SfxRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 100.0
+
+[node name="SfxValue" type="Label" parent="Panel/Margin/VBox/SfxRow"]
+custom_minimum_size = Vector2(44, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="SensitivityRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Label" type="Label" parent="Panel/Margin/VBox/SensitivityRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Мышь"
+
+[node name="SensitivitySlider" type="HSlider" parent="Panel/Margin/VBox/SensitivityRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+min_value = 0.2
+max_value = 3.0
+step = 0.05
+value = 1.0
+
+[node name="SensitivityValue" type="Label" parent="Panel/Margin/VBox/SensitivityRow"]
+custom_minimum_size = Vector2(44, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "1.0×"
+horizontal_alignment = 2
+
+[node name="ControlsButton" type="Button" parent="Panel/Margin/VBox"]
+layout_mode = 2
+text = "Управление"
+
 [node name="Spacer" type="Control" parent="Panel/Margin/VBox"]
-custom_minimum_size = Vector2(0, 10)
+custom_minimum_size = Vector2(0, 4)
 layout_mode = 2
 
 [node name="QuitButton" type="Button" parent="Panel/Margin/VBox"]

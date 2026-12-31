@@ -25,6 +25,10 @@ func _ready() -> void:
 	set_body(Phase2PropsScript.build_citizen(Color(0.40, 0.25, 0.14), Color(0.13, 0.11, 0.10)))
 
 
+func _dialog_script_id() -> String:
+	return "efim"
+
+
 func get_prompt(_player: Node) -> String:
 	if not HutorScript.is_open():
 		return prompt

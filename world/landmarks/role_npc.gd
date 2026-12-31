@@ -5,12 +5,23 @@ extends AmbientNpc
 ##   * cook — повариха Аксинья у ярмарки: скупает сыр по 220 ₽ за головку;
 ##   * judge — один из трёх ярмарочных судей у прилавка: комментирует этапы
 ##     ярмарки и золотой знак качества.
-## Диалоги открываются штатным DialogUi через AmbientNpc._open_dialog().
+## Диалоги открываются катсценой DialogPlayer через AmbientNpc._open_dialog().
 
 const CHEESE_ITEM := "cheese"
 const CHEESE_PRICE := 220
 
 @export var role: String = ""
+
+
+func _dialog_script_id() -> String:
+	match role:
+		"driver":
+			return "role_driver"
+		"cook":
+			return "role_cook"
+		"judge":
+			return "role_judge"
+	return super()
 
 
 func get_prompt(_player: Node) -> String:

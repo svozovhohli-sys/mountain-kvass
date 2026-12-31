@@ -35,6 +35,30 @@ const AUTO_GROUPS: Array[String] = ["phys_prop", "interactable"]
 const PHYS_PROP_PATH := "res://entities/physics/phys_prop.gd"
 var _phys_prop_script: Script = null
 
+## Хэш состояния на момент последнего сохранения/загрузки (или старта партии):
+## по нему PauseMenu понимает, есть ли несохранённый прогресс.
+var _clean_hash: int = -1
+
+
+func _ready() -> void:
+	_clean_hash = _state_hash()
+
+
+func is_dirty() -> bool:
+	if _clean_hash == -1:
+		return false
+	return _state_hash() != _clean_hash
+
+
+func _state_hash() -> int:
+	var data: Dictionary = WorldState.to_dict()
+	# Время суток и радио тикают сами — это не прогресс игрока.
+	var world: Variant = data.get("world")
+	if world is Dictionary:
+		(world as Dictionary).erase("time_of_day")
+		(world as Dictionary).erase("radio")
+	return hash(JSON.stringify(data))
+
 
 func ensure_dir() -> bool:
 	if DirAccess.dir_exists_absolute(SAVE_DIR):
@@ -96,6 +120,7 @@ func save_slot(slot: int = 1) -> bool:
 		push_error("SaveManager: не удалось переименовать %s -> %s (ошибка %d)" % [tmp_abs, final_abs, err])
 		return false
 
+	_clean_hash = _state_hash()
 	if EventBus:
 		EventBus.notification.emit("Сохранено (слот %d)" % slot)
 	return true
@@ -142,6 +167,7 @@ func load_slot(slot: int = 1) -> bool:
 	if phys_world is Dictionary:
 		_apply_phys_world(phys_world)
 
+	_clean_hash = _state_hash()
 	if EventBus:
 		EventBus.notification.emit("Загружено (слот %d)" % slot)
 		EventBus.game_loaded.emit()

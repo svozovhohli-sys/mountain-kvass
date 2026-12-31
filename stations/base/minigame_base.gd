@@ -85,6 +85,9 @@ static func any_overlay_open(tree: SceneTree) -> bool:
 	for node in tree.get_nodes_in_group(OVERLAY_GROUP):
 		if node is MinigameBase and (node as MinigameBase).is_open():
 			return true
+	for node in tree.get_nodes_in_group("dialog_player"):
+		if node is Node and bool(node.call("is_open")):
+			return true
 	return false
 
 

@@ -9,10 +9,13 @@ const StoryQuestsScript := preload("res://core/story_quests.gd")
 const Phase2PropsScript := preload("res://assets/models/custom/phase2_props.gd")
 const NODE_GROUP := "merchant_lykov"
 const MINIGAME_LAYER_GROUP := "minigame_layer"
+const DIALOG_ID := "merchant"
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
 var speaker := "Купец Лыков"
 var prompt := "[E] Поговорить с купцом Лыковым"
-var _dialog: MinigameBase = null
+var _dialog: Node = null
 var _body: Node3D = null
 
 
@@ -53,7 +56,7 @@ func get_prompt(_player: Node) -> String:
 	return prompt
 
 
-func interact(_player: Node) -> void:
+func interact(player: Node) -> void:
 	if _dialog != null or not StoryQuestsScript.merchant_available():
 		return
 	var lines: Array[String] = []
@@ -78,17 +81,17 @@ func interact(_player: Node) -> void:
 				lines.append("Следующий заказ — «%s»: %s" % [
 					String(next_order.get("title", "")), String(next_order.get("request", ""))])
 			_refresh()
-			_show_dialog(lines)
+			_show_dialog(lines, player)
 			return
 	lines.append("Лыков: «%s»" % request)
 	var missing := StoryQuestsScript.missing_text(tree, global_position, items)
 	if not missing.is_empty():
 		lines.append("Не хватает: %s. Принеси — приму по уговору: +%d ₽." % [missing, int(order.get("reward", 0))])
-	_show_dialog(lines)
+	_show_dialog(lines, player)
 
 
-func _show_dialog(lines: Array[String]) -> void:
-	var dialog := DialogUi.new()
+func _show_dialog(lines: Array[String], player: Node = null) -> void:
+	var dialog: Node = DialogPlayerScript.new()
 	dialog.name = "MerchantDialog"
 	dialog.finished.connect(_on_dialog_finished)
 	dialog.cancelled.connect(_on_dialog_finished)
@@ -98,7 +101,11 @@ func _show_dialog(lines: Array[String]) -> void:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": speaker, "lines": lines})
+	dialog.call("open", DialogLibraryScript.load_script(DIALOG_ID), {
+		"id": DIALOG_ID, "title": speaker, "speaker": speaker,
+		"npc": self, "player": player, "start": "missing" if lines.is_empty() else "order",
+		"lines": lines, "camera": true,
+	})
 
 
 func _on_dialog_finished(_result: Variant = {}) -> void:

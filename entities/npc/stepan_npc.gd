@@ -1,4 +1,4 @@
-class_name StepanNpc
+﻿class_name StepanNpc
 extends InteractableBase
 ## Дед Степан — единственный NPC вертикального среза. Стоит у своей мастерской.
 ##
@@ -58,189 +58,14 @@ const FLAG_FIRST_SALE := "first_sale_done"
 const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 
-## Личный квест Степана «Колодец и колесо» (Акт III, личный квест для школы):
-## пока колодец не почищен и колесо Матвея не поставлено — Степан просит.
-const STEPAN_QUEST_LINES := {
-	"start": [
-		"Слышал, колодец во дворе мутнеет? Ещё с той поры, как на карьере гремели. Вода уходит — значит, жила забилась.",
-		"Почисти колодец: две верёвки и две ткани, обвяжись — и вычерпай ил. [R] у колодца.",
-	],
-	"well": [
-		"Колодец чист? Добро. Теперь второе: на ручье вмёрзло старое колесо Матвея.",
-		"Поставь его на место — две доски и одна улучшенная доска. Колесо снова закрутится, и вода пойдёт как надо.",
-	],
-	"wheel": [
-		"Колодец чист, а колесо Матвея всё ждёт. Две доски и одна улучшенная доска — и оно снова закрутится на ручье.",
-	],
-	"done": [
-		"Колесо крутится… Я этот родник чуть не убил. Теперь постерегу.",
-		"Спасибо, сосед. Дверь моего дома для тебя всегда открыта.",
-	],
-}
-
-## Завязка: долг в миллион — старый кредит прежнего хозяина хутора, долина —
-## далеко от банков, квас — самый быстрый честный заработок. Дальше — шаги.
-const INTRO_LINES: Array[String] = [
-	"А, сосед! Миллион долга за хутором — это старый кредит прежнего хозяина. Тебе его оставили, и разгребать тебе.",
-	"Долина тихая и далеко от банков. Здесь никто не спросит, откуда ты приехал, — зато и отсиживаться не выйдет.",
-	"Квас — самый быстрый честный заработок: вода, рожь и время. Жара идёт, а долг ждать не станет.",
-	"Грядки за домом, шесть штук. Семена есть — посади и полей из колодца или ручья. Потом печь, котёл, бочка, продажа.",
-]
-
-const REMINDER_LINES: Array[String] = [
-	"Рожь растёт не по щучьему веленью. Посади, полей, дай ей день-другой.",
-	"Печь, котёл, бочка — всё под моим навесом. Приноси что выросло.",
-	"Нужна первая партия — шесть бутылок классики. Принеси, куплю по той же цене, что в лавке.",
-	"И не забудь: лом и брёвна в сарае, чертежи там же. Верстак сам себя не соберёт.",
-]
-
-const REWARD_LINES: Array[String] = [
-	"Продал первую?! Вот это по-нашему.",
-	"Держи тысячу — уговор дороже денег. И чертёж моего штампа: будешь свой рисунок на всю партию отпечатывать.",
-	"Штамп собери на верстаке в сарае. Материалы там же, под ногами.",
-	"Дальше — автоматизация, брат: улучшения для станков, чтобы руки беречь.",
-	"А долг гаси частями. Деньги неси мне — нажми [R] рядом со мной, я передам кредиторам.",
-]
-
-## Подсказки после награды: только ближайшие дела — станки, тара и этикетки.
-## Дальние затеи (дары за мостом, котёл, транспорт) игрок узнаёт сам.
-const NUDGE_LINES: Array[String] = [
-	"Смотри дальше: чем больше станков в хозяйстве, тем быстрее идёт варка и розлив — с них и выручка.",
-	"Бутылки разливай у мастерской, а этикетки печатай на столе этикеток под навесом: этикетка — для красоты и порядка.",
-	"Загляни к соседям, когда управишься: у каждого в долине своё хозяйство и свой разговор.",
-]
-
-const FIRST_MACHINE_LINES: Array[String] = [
-	"Верстак в сарае, чертёж у тебя. Собери первый станок — начни со штампа.",
-	"Станок — это не роскошь, а время. Пока руки заняты, голова должна думать о следующей партии.",
-	"Материалы: берёза, сосна, лом, ткань, верёвка. Всё в сарае лежит.",
-]
-
-const AUTOMATE_LINES: Array[String] = [
-	"Штамп — хорошо. Теперь автоматика: собери улучшения для хозяйства и станков, чтобы варка и розлив шли сами.",
-	"Чертежи ищи у людей: у каждого мастера своя затея, а что-то валяется по сараям и у розлива.",
-	"Когда поток пойдёт сам — сможешь варить больше, чем руками. Тогда и до миллиона недалеко.",
-]
-
-const PAY_DEBT_LINES: Array[String] = [
-	"Долг — дело долгое, но ты уже не тот, что приехал с пустыми руками.",
-	"Неси деньги мне: [R] — внести платёж. Можно частями: тысяча, десять тысяч — кредиторы считают.",
-	"Как наберётся на порог — напишут. Тон писем меняется, ты заметишь.",
-]
-
-## Реплики на шаге pay_debt по фактически выплаченному (пороги Story.DEBT_STAGES):
-## до 10k — тетрадь и первый платёж, дальше — намёки на Акт II–V.
-const PAY_DEBT_STAGE_LINES := {
-	"under_10k": [
-		"Первый десяток тысяч — он самый тяжёлый: с него кредитор впервые поднимет голову и напишет тебе письмо.",
-		"Наберёшь десять — приходи, у меня для тебя тетрадь дедова припрятана. А там и до лесопилки рукой подать.",
-	],
-	"10k": [
-		"Десять тысяч уже в деле, тетрадь при тебе. За западным тоннелем — лесопилка, да тоннель камнями завалило.",
-		"Наберёшь пятьдесят тысяч — завал в тоннеле разберут, и доски пойдут. Доски — это ящики, навесы и всё хозяйство, что держится гвоздём.",
-		"До пятидесяти тысяч доберёшься — считай, Акт II закрыт.",
-	],
-	"50k": [
-		"Пятьдесят тысяч! Тоннель к лесопилке открыт — ступай, разбери завал брёвен во дворе.",
-		"Брёвна — в штабель, а там и пилорама доски даст. Доски — это ящики, навесы и парник.",
-		"Накопишь двести пятьдесят — зима на перевале сама напомнит, что Акт III не за горами.",
-	],
-	"250k": [
-		"Двести пятьдесят тысяч — половина пути. Зима на перевале позади, купец тебя не перехитрил.",
-		"Теперь оглянись на усадьбу: старый хутор не просто брёвна, за ним — корни твоей долины.",
-		"Кредитор уже пишет не казённо, а по-человечески. Ещё двести пятьдесят — и заговорит как сосед.",
-	],
-	"500k": [
-		"Полмиллиона на счету! Кредитор в письмах уже не грозит, а почти кланяется.",
-		"Остался последний рывок: своя лавка у дороги да визит кредитора. Тут и решится — город или долина.",
-		"Наберёшь миллион — сам всё поймёшь. А пока не сбавляй: квас ждать не любит.",
-	],
-	"1m": [
-		"Миллион закрыт. Кредитор уехал, долг остался в бумагах, а ты — здесь.",
-		"Теперь выбирай: город или долина. Оба пути твои, я тебе не судья.",
-	],
-}
-
-## Короткий отклик на шаге pay_debt, когда акт II–V уже закрыт.
-const ACT_DEBT_LINES := {
-	"act2_done": [
-		"Лесопилка и усадьба — Акт II позади, двор стоит на досках твоего труда.",
-		"Дальше холод и купцы: зима на перевале не спросит, готов ли ты.",
-	],
-	"act3_done": [
-		"Зиму пережил, купца не испугался — Акт III закрыт.",
-		"Впереди ярмарка: там судьи и люди, покажи, что умеешь.",
-	],
-	"act4_done": [
-		"Ярмарка позади, золотой знак на бутылке — Акт IV за тобой.",
-		"Остался последний шаг: долг до конца, лавка у дороги и кредитор на пороге.",
-	],
-	"act5_done": [
-		"Миллион закрыт, кредитор уехал — Акт V позади.",
-		"Теперь твой черёд: город или долина. Дверь не закрывай.",
-	],
-}
-
-## Завал на лесопилке расчищен, а Акт II ещё не закрыт — Степан это заметил.
-const SAWMILL_CLEARED_LINES: Array[String] = [
-	"Слышал, завал на лесопилке разобрал? Теперь там доски пойдут — одна к одной.",
-	"Доски — это ящики, навесы и новый сарай. Хозяйство с них и растёт.",
-]
+## Сценарий диалогов в data/dialogs/stepan.json (условия и награды — здесь).
+const DIALOG_ID := "stepan"
 const FLAG_SAWMILL_GREETED := "stepan_sawmill_greeted"
-
-const DEBT_CLEARED_LINES: Array[String] = [
-	"Слышал, долг закрыт. Не поздравляю — тут не с чем поздравлять, просто работа сделана.",
-	"Теперь решай сам: остаться в долине или вернуться в город. Оба пути — твои.",
-	"А если останешься — печь твоя, ручей твой. Вари. В горах квас всегда нужен.",
-]
-
-const FREEPLAY_LINES: Array[String] = [
-	"Живёшь? Вот и славно. Квас — дело неспешное.",
-	"Заходи, когда будет что показать. Или просто посидеть на скамейке.",
-]
-
-const CALM_LINES: Array[String] = [
-	"Квас — дело неспешное. Напористый квас — это уже не квас.",
-	"Заходи, когда будет что показать. Или просто посидеть на скамейке.",
-]
-
-## Финал Акта I: тетрадь деда с тремя вырванными страницами.
-const NOTEBOOK_LINES: Array[String] = [
-	"Ты: «Степан Ильич, что за карьер? Тетрадь под половицей нашёл, три страницы вырваны».",
-	"(перестаёт строгать) Где взял?.. «М. Хлеб, вода, время». Матвеева.",
-	"Значит, кому-то надо было. Убери тетрадку от сырости.",
-	"И вари по первой странице — по остальным тебе рано.",
-]
-
-## Игрок выплатил 10 000 ₽, но тетрадь ещё не найдена: Степан шлёт за страницей.
-const PAGE_SEARCH_LINES: Array[String] = [
-	"Ты: «Степан Ильич, я набрал 10 000 ₽. Ты говорил про тетрадь — что дальше?»",
-	"Страница не у меня. Поищи её за станками, у стены мастерской, или под брёвнами у дома. Найдёшь — приходи, тогда и поговорим.",
-]
-
-## Тёплая реплика Степана при первом разговоре после закрытия акта (II–V).
-## Показывается один раз на самом высоком закрытом акте; см. _pending_act_flag().
 const ACT_GREETED_SUFFIX := "_greeted"
-const ACT_GREETINGS := {
-	"act2_done": [
-		"Смотрю на твой двор и радуюсь. Ящики по двенадцать, сухарорезка гудит — это уже хозяйство, а не огород.",
-		"Накладную из санатория не выбрасывай. Пригодится, когда будешь ящики считать.",
-	],
-	"act3_done": [
-		"Зима на перевале, а у тебя в мастерской тепло. Вот это и называется — свой дом.",
-		"Конопатку не забывай: щель свистит тише, но не молчит. Заткни её — и вой ветра стихнет.",
-	],
-	"act4_done": [
-		"Ярмарка — не лавка. Там судьи, там люди смотрят. Ты не тушевался — молодец.",
-		"Золотой знак на бутылке, а квас всё тот же. Клеймо клеймом, вкус вкусом.",
-	],
-	"act5_done": [
-		"Миллион — цифра. А вот что ты людей квасом накормил — это уже не цифра.",
-		"Скоро решишь: город или долина. Оба пути твои. Я одно скажу — дверь не закрывай.",
-	],
-}
+const DialogPlayerScript := preload("res://ui/dialog_player.gd")
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
 
-var _dialog: MinigameBase = null
+var _dialog: Node = null
 var _debt_ui: MinigameBase = null
 var _turn_tween: Tween = null
 ## Диалог закрыл Акт I — после его закрытия один раз играем кат-сцену города.
@@ -319,18 +144,18 @@ func interact(player: Node) -> void:
 	if StoryQuestsScript.storm_active():
 		var fixed := StoryQuestsScript.help_repair_station()
 		if not fixed.is_empty():
-			_show_dialog(["Слышал, ветром печь и котёл повалило? Я подлатал, где расшаталось. Счёт? Убери."])
+			_show_dialog("storm_fix", [], player)
 			return
 
+	var node := ""
 	var lines: Array = []
 	if not bool(WorldState.quest_flags.get(FLAG_INTRO, false)):
 		_grant_starter_kit()
-		lines = INTRO_LINES.duplicate()
+		node = "intro"
 	elif bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)) \
 			and not bool(WorldState.quest_flags.get(FLAG_REWARD, false)):
 		_grant_reward()
-		lines = REWARD_LINES.duplicate()
-		lines.append_array(NUDGE_LINES)
+		node = "reward"
 	elif bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
 		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
@@ -344,32 +169,33 @@ func interact(player: Node) -> void:
 		EventBus.notification.emit("Акт I завершён: Первый ковш")
 		get_tree().call_group("city_gate", "refresh")
 		_city_intro_pending = true
-		lines = NOTEBOOK_LINES.duplicate()
+		node = "notebook"
 	elif not bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
 			and WorldState.debt_paid() >= Story.ACT1_PAYMENT:
 		WorldState.quest_flags[FLAG_SENT_FOR_PAGE] = true
-		lines = PAGE_SEARCH_LINES.duplicate()
+		node = "page_search"
 	elif not bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)):
 		var sold := _try_sell_first_batch()
-		lines = sold if not sold.is_empty() else REMINDER_LINES.duplicate()
+		lines = sold
+		node = "first_batch" if not sold.is_empty() else "reminder"
 	elif bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)) \
 			and not bool(WorldState.quest_flags.get(FLAG_SAWMILL_GREETED, false)):
 		WorldState.quest_flags[FLAG_SAWMILL_GREETED] = true
-		lines = SAWMILL_CLEARED_LINES.duplicate()
+		node = "sawmill_cleared"
 	elif StoryQuestsScript.stepan_quest_ready():
-		lines = _stepan_quest_lines()
+		node = _stepan_quest_node()
 	elif _pending_act_flag() != "":
 		var act_flag := _pending_act_flag()
 		WorldState.quest_flags[act_flag + ACT_GREETED_SUFFIX] = true
-		lines = (ACT_GREETINGS[act_flag] as Array).duplicate()
+		node = act_flag
 	elif WorldState.debt <= 0:
 		# HUD уже показывает финал; если игрок успел подойти — говорим по-человечески.
-		lines = (FREEPLAY_LINES if WorldState.is_freeplay() else DEBT_CLEARED_LINES).duplicate()
+		node = "freeplay" if WorldState.is_freeplay() else "debt_cleared"
 	else:
-		lines = _goal_lines()
+		node = _goal_node()
 
-	_show_dialog(lines)
+	_show_dialog(node, lines, player)
 
 
 func alt_interact(player: Node) -> void:
@@ -417,58 +243,57 @@ func _pending_act_flag() -> String:
 	return ""
 
 
-## Личный квест Степана: колодец и колесо Матвея (Акт III).
-func _stepan_quest_lines() -> Array:
+## Личный квест Степана: колодец и колесо Матвея (Акт III). Возвращает узел сценария.
+func _stepan_quest_node() -> String:
 	var stage := StoryQuestsScript.stepan_quest_stage()
 	if stage < 1:
 		StoryQuestsScript.stepan_quest_start()
-		return (STEPAN_QUEST_LINES["start"] as Array).duplicate()
+		return "quest_start"
 	var well_done := bool(WorldState.quest_flags.get("stepan_well_cleaned", false))
 	var wheel_done := bool(WorldState.quest_flags.get("stepan_wheel_fixed", false))
 	if well_done and wheel_done:
 		StoryQuestsScript.stepan_quest_turn_in()
-		return (STEPAN_QUEST_LINES["done"] as Array).duplicate()
+		return "quest_done"
 	if not well_done:
-		return (STEPAN_QUEST_LINES["start"] as Array).duplicate()
-	return (STEPAN_QUEST_LINES["wheel"] as Array).duplicate()
+		return "quest_start"
+	return "quest_wheel"
 
 
 ## Текущая цель словами Степана — игрок всегда понимает, что делать дальше.
-func _goal_lines() -> Array:
+func _goal_node() -> String:
 	match String(WorldState.quest_step):
 		"first_machine":
-			return FIRST_MACHINE_LINES.duplicate()
+			return "first_machine"
 		"automate":
-			return AUTOMATE_LINES.duplicate()
+			return "automate"
 		"pay_debt":
-			return _pay_debt_lines()
+			return _pay_debt_node()
 		"ending_choice":
-			return PAY_DEBT_LINES.duplicate()
+			return "ending_choice"
 		"freeplay":
-			return FREEPLAY_LINES.duplicate()
+			return "freeplay"
 		_:
-			return CALM_LINES.duplicate()
+			return "calm"
 
 
 ## Реплика на шаге pay_debt: сначала короткий отклик по закрытому акту (II–V),
 ## иначе — по фактически выплаченной сумме (пороги Story.DEBT_STAGES).
-func _pay_debt_lines() -> Array:
+func _pay_debt_node() -> String:
 	for act_flag in ["act5_done", "act4_done", "act3_done", "act2_done"]:
 		if bool(WorldState.quest_flags.get(act_flag, false)):
-			return (ACT_DEBT_LINES[act_flag] as Array).duplicate()
+			return "act_debt_" + act_flag
 	var paid := WorldState.debt_paid()
-	var key := "under_10k"
 	if paid >= 1_000_000:
-		key = "1m"
-	elif paid >= 500_000:
-		key = "500k"
-	elif paid >= 250_000:
-		key = "250k"
-	elif paid >= 50_000:
-		key = "50k"
-	elif paid >= 10_000:
-		key = "10k"
-	return (PAY_DEBT_STAGE_LINES[key] as Array).duplicate()
+		return "pay_debt_1m"
+	if paid >= 500_000:
+		return "pay_debt_500k"
+	if paid >= 250_000:
+		return "pay_debt_250k"
+	if paid >= 50_000:
+		return "pay_debt_50k"
+	if paid >= 10_000:
+		return "pay_debt_10k"
+	return "pay_debt_under_10k"
 
 
 # ---------------------------------------------------------------------------
@@ -588,8 +413,10 @@ func _grant_reward() -> void:
 # Диалог
 # ---------------------------------------------------------------------------
 
-func _show_dialog(lines: Array) -> void:
-	var dialog := DialogUi.new()
+## Катсцена-диалог: узел берётся из data/dialogs/stepan.json; lines — только
+## динамические реплики (суммы, цены), которые GDScript считает на месте.
+func _show_dialog(node: String, lines: Array = [], player: Node = null) -> void:
+	var dialog: Node = DialogPlayerScript.new()
 	dialog.name = "StepanDialog"
 	dialog.finished.connect(_on_dialog_finished)
 	dialog.cancelled.connect(_on_dialog_finished)
@@ -600,7 +427,10 @@ func _show_dialog(lines: Array) -> void:
 		layer.add_child(dialog)
 	else:
 		get_tree().root.add_child(dialog)
-	dialog.open({"title": "Дед Степан", "lines": lines})
+	dialog.call("open", DialogLibraryScript.load_script(DIALOG_ID), {
+		"id": DIALOG_ID, "title": "Дед Степан", "speaker": "Дед Степан",
+		"npc": self, "player": player, "start": node, "lines": lines,
+	})
 
 
 func _on_dialog_finished(_result: Variant = {}) -> void:

@@ -63,10 +63,9 @@ func is_finished() -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or _done:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause_menu"):
-		_skip()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_right"):
+	# Esc вступление НЕ пропускает случайно: он открывает паузу (PauseMenu),
+	# а карточки листаются Enter/Пробелом или кнопками.
+	if event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_right"):
 		_advance()
 		get_viewport().set_input_as_handled()
 
@@ -113,6 +112,13 @@ func _build_ui() -> void:
 	_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_label.custom_minimum_size = Vector2(500, 130)
 	box.add_child(_text_label)
+
+	var hint := Label.new()
+	hint.name = "HintLabel"
+	hint.text = "Enter / Пробел — далее · Esc — пауза"
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.62, 0.66, 0.6))
+	box.add_child(hint)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END

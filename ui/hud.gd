@@ -200,8 +200,13 @@ func _refresh_stats() -> void:
 	var debt_open := _payment_open()
 	debt_label.visible = debt_open
 	debt_stage_label.visible = debt_open
-	debt_total_label.visible = debt_open
-	debt_label.text = "Долг: %s ₽" % _format_money(WorldState.debt)
+	# «Всего долг» объединён со строкой долга (остаток «из» исходного миллиона):
+	# отдельная строка DebtTotalLabel остаётся в дереве для совместимости, но скрыта.
+	debt_total_label.visible = false
+	debt_label.text = "Долг: %s ₽ из %s ₽" % [
+		_format_money(WorldState.debt),
+		_format_money(WorldState.DEFAULT_DEBT),
+	]
 	_refresh_debt_stage()
 
 
@@ -271,8 +276,9 @@ func _update_perf(delta: float) -> void:
 # Прицел и подсказки
 # ---------------------------------------------------------------------------
 
-## Прицел рисуется на CanvasLayer-10 и перекрывал бы меню паузы/мини-игры.
-## HUD живёт в process_mode = ALWAYS, поэтому синхронизацию видимости делаем здесь же.
+## Прицел живёт на CanvasLayer HUD (layer -1, под паузой и мини-играми) и не
+## должен висеть поверх них. HUD в process_mode = ALWAYS, поэтому синхронизацию
+## видимости делаем здесь же.
 func _update_crosshair() -> void:
 	if _crosshair == null:
 		return

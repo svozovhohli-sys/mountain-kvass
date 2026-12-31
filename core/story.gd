@@ -16,6 +16,8 @@ extends Node
 ## WorldState (quest_step, quest_flags, ending_flag), поэтому загрузка слота
 ## восстанавливает сюжет без отдельной сериализации.
 
+const DialogLibraryScript := preload("res://core/dialog_library.gd")
+
 const STEP_INTRO := "talk_stepan_intro"
 const STEP_GROW_RYE := "grow_rye"
 ## Первая продажа: между собранной рожью и наградой Степана есть ещё варка
@@ -436,43 +438,28 @@ func get_ending(ending_id: String) -> Dictionary:
 
 ## Текст последнего письма кредитора — его читает почтовый ящик.
 ## Первая строка всегда начинается с «Кредитор:» — по ней UI и тесты узнают письмо.
-func get_letter_lines() -> Array[String]:
-	var paid := WorldState.debt_paid()
+func get_letter_id() -> String:
 	if WorldState.is_debt_paid():
-		return [
-			"Кредитор: «Долг закрыт. Документы закрыты, звонки прекращены.»",
-			"«Не станем делать вид, что это было легко. Но вы дошли.»",
-			"Больше писем не будет. Только долина, печь и ручей.",
-		]
+		return "paid"
+	var paid := WorldState.debt_paid()
 	if paid >= 500_000:
-		return [
-			"Кредитор: «Мы недооценили вас. Осталось совсем немного.»",
-			"«Если нужна отсрочка — скажите. Впрочем, вы и так идёте вперёд.»",
-			"«И ещё: в горах, говорят, варят лучший квас в округе. Неужели это вы?»",
-		]
+		return "500k"
 	if paid >= 200_000:
-		return [
-			"Кредитор: «Чем вы там занимаетесь? Нам стало любопытно.»",
-			"«Судя по платежам — чем-то настоящим. Так не платят те, кто бежит.»",
-			"«Продолжайте. И письма читайте до конца — там бывает полезное.»",
-		]
+		return "200k"
 	if paid >= 50_000:
-		return [
-			"Кредитор: «Сроки поджимают, но вы платите. Это меняет разговор.»",
-			"«Напоминаем: остаток %s ₽.»" % _format_money(WorldState.debt),
-			"«Держите темп — и, глядишь, мы ещё поговорим по-человечески.»",
-		]
+		return "50k"
 	if paid >= 10_000:
-		return [
-			"Кредитор: «Вы серьёзно? Первый платёж получен.»",
-			"«Остаток: %s ₽. Не останавливайтесь — мы следим за счётом.»" % _format_money(WorldState.debt),
-			"«Признаться, в горах на вас уже ставили меньше, чем вы стоите.»",
-		]
-	return [
-		"Кредитор: «Во избежание дальнейших мер настоятельно рекомендуем внести платёж.»",
-		"«Остаток: %s ₽. Ждём.»" % _format_money(WorldState.debt),
-		"«Долина большая, но расписка длиннее. Начните с малого — хотя бы с тысячи.»",
-	]
+		return "10k"
+	return "under_10k"
+
+
+func get_letter_lines() -> Array[String]:
+	var out: Array[String] = []
+	var script_data: Dictionary = DialogLibraryScript.load_script("mailbox")
+	var node: Dictionary = (script_data.get("nodes", {}) as Dictionary).get(get_letter_id(), {}) as Dictionary
+	for raw in (node.get("lines", []) as Array):
+		out.append(String(raw).replace("{debt}", _format_money(WorldState.debt)))
+	return out
 
 
 ## Короткая приписка к письму кредитора о сданных заказах долины.
