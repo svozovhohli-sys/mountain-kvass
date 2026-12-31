@@ -1,27 +1,30 @@
-﻿extends SceneTree
-## «Честный» headless-прогон всех UI-мини-игр проекта.
+extends SceneTree
+## «Честный» headless-прогон всех мини-игр проекта.
 ##
 ## Зачем: остальные тесты (tests/test_step3.gd) проходят станции через
 ## auto_result()/skip_in_headless() — то есть вообще не открывают мини-игру.
 ## Здесь каждая игра инстанцируется, открывается с контекстом реальной станции
 ## и проходится настоящей механикой:
-##   • события мыши/клавиатуры — настоящие InputEventMouseMotion /
-##     InputEventMouseButton / InputEventKey;
+##   • 10 игр на Minigame3DBase (baking/pour/cooling/weeding/brewing/fermenting/
+##     haggle/smoky/packing/rubble) открываются в 3D-мире у станка, камера
+##     целится в локальные цели, ввод идёт в _unhandled_input;
+##   • оставшаяся 2D-игра timing гоняется через SubViewport 1280×720
+##     (в headless у корневого окна get_local_mouse_position() даёт мусор,
+##     а SubViewport обновляет позицию мыши из push_input());
+##   • события мыши/клавиатуры — настоящие InputEventMouseButton / InputEventKey;
 ##   • время — ручные вызовы `_process(dt)` той же функции, что крутит движок
 ##     (у игры выставлен set_process(false), dt = 1/60 c, если не указано иное).
 ##
-## Почему SubViewport 1280×720: в headless у корневого окна нет курсора и
-## `get_local_mouse_position()` всегда возвращает мусор. SubViewport обновляет
-## позицию мыши из push_input(), поэтому ведро розлива, ложка варки, поленья
-## печи и т.д. получают реальные координаты курсора, а GUI-события доходят до
-## `gui_input` холстов ровно как в игре.
+## Полные сценарии 3D-игр живут в отдельных tests/minigame_<name>_3d.gd;
+## здесь для них компактный смоук/контракт: открытие, HUD/бирка/цели,
+## успешный/ошибочный результат, отмена, формат finished/auto_result.
 ##
 ## Что проверяется для каждой игры:
 ##   • успешный проход + граничный/ошибочный кейс + отмена;
 ##   • finished(result) ровно один раз и с валидным форматом результата;
-##   • cancelled() на отмену (Esc и кнопка «Отмена»);
-##   • панель вписана в viewport 1280×720 (и в 1920×1080);
-##   • холсты масштабируются вместе с панелью (ui_scale);
+##   • cancelled() на отмену (Esc; у 2D timing — ещё и кнопка «Отмена»);
+##   • 2D: панель вписана в viewport 1280×720 (и в 1920×1080), холсты
+##     масштабируются вместе с панелью (ui_scale);
 ##   • сценарий доработал до конца (иначе печатается [BUG] «сценарий прерван»).
 ##
 ## Запуск (из корня проекта):
@@ -92,11 +95,6 @@ var _cancels := 0
 var _results: Array = []
 var _saved_flags: Dictionary = {}
 var _saved_inventory: Dictionary = {}
-## Игрок-фикстура для мини-игр (кейс варки): без него ItemAccess не находит
-## рук, и лоток добавок падает на запасной WorldState-счётчик.
-var _test_player: Node3D = null
-
-
 func _init() -> void:
 	await process_frame
 	for arg in OS.get_cmdline_user_args():
@@ -542,212 +540,208 @@ func _expect_cancelled(label: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Розлив
+# Общая 3D-обвязка мини-игр на Minigame3DBase
 # ---------------------------------------------------------------------------
+# Полные сценарии каждой игры — в tests/minigame_<name>_3d.gd; здесь компактный
+# смоук/контракт: открытие у станка, HUD/бирка/цели, результат, отмена.
+const M3_STATION_POS := Vector3(10.0, 0.0, 10.0)
+## Игрок перед станком (+Z, ~1.6 м): с этой дистанции цели-слоты не перекрывают
+## друг друга лучом прицела (как в реальных сценах станций).
+const M3_PLAYER_HOME := Vector3(10.0, 0.0, 11.6)
 
-const POUR_X := [96.0, 240.0, 384.0]
-
-
-func _test_pour() -> void:
-	var ctx := {
-		"title": "Розлив по бутылкам",
-		"hint": "Двигай ведро над бутылками и лей носок в горло. Меньше — недолив, больше — пена.",
-	}
-
-	# A. Три бутылки до нормы: последняя добивается до 0.72 и игра закрывается сама.
-	var game = _spawn("pour")
-	await _open_game(game, ctx)
-	await _layout_check(game, "pour/ok")
-	var canvas: Control = game.get("_canvas")
-	_check(is_equal_approx((canvas.get_meta("base_size") as Vector2).x, 480.0),
-		"pour: холст 480×260", "base_size=%s" % str(canvas.get_meta("base_size")))
-
-	for i in 3:
-		var point := _to_vp(canvas, Vector2(float(POUR_X[i]), 120.0))
-		await _mouse_move(point)
-		await _mouse_down(point)
-		var guard := 0
-		while float((game.get("_fills") as Array)[i]) < 0.72 and _fin == 0 and guard < 400:
-			_tick(game)
-			guard += 1
-		await _mouse_up(point)
-		if _fin > 0:
-			break
-
-	_expect_value("ok", "pour/ok")
-	var fills: Array = game.get("_fills")
-	var min_fill := 9.0
-	for fill in fills:
-		min_fill = minf(min_fill, float(fill))
-	_check(min_fill >= 0.72 and min_fill <= 1.0,
-		"pour/ok: все три бутылки в норме (min fill=%.2f)" % min_fill,
-		"заполнения: %s" % str(fills))
-	game.call("_on_done_pressed")
-	_check(_fin == 1, "pour/ok: повторное «Готово» не даёт второго finished",
-		"finished получен %d раз(а)" % _fin)
-	await _layout_at_big_view(game, "pour/ok")
-	await _free_game(game)
-
-	# B. Недолив: по ~0.4 в каждую бутылку и «Готово» руками.
-	game = _spawn("pour")
-	await _open_game(game, ctx)
-	canvas = game.get("_canvas")
-	for i in 3:
-		var point2 := _to_vp(canvas, Vector2(float(POUR_X[i]), 120.0))
-		await _mouse_move(point2)
-		await _mouse_down(point2)
-		var guard2 := 0
-		while float((game.get("_fills") as Array)[i]) < 0.40 and _fin == 0 and guard2 < 300:
-			_tick(game)
-			guard2 += 1
-		await _mouse_up(point2)
-	var done_button: Button = game.get("_done_button")
-	var fills_b: Array = game.get("_fills")
-	var avg_b := 0.0
-	for f_b in fills_b:
-		avg_b += float(f_b)
-	avg_b /= 3.0
-	if done_button.disabled:
-		_check(false, "pour/thin: кнопка «Готово» доступна после неполного розлива",
-			("все бутылки налиты на %.2f (больше READY_FILL=%.2f), но кнопка заблокирована: "
-			+ "«_status_key_now()» считает только бутылки на FULL_FILL=%.2f, поэтому "
-			+ "«_update_status()» не доходит до «disabled = not _started()», пока хоть одна "
-			+ "бутылка не налита до %.2f — ровный недолив (value=\"thin\") через UI не завершить") % [
-				avg_b, float(game.get("READY_FILL")), float(game.get("FULL_FILL")),
-				float(game.get("FULL_FILL"))])
-		# Обход бага внутри UI: доливаем первую бутылку до FULL_FILL — ключ меняется,
-		# кнопка включается — и жмём «Готово» по-настоящему.
-		var top_up := _to_vp(canvas, Vector2(float(POUR_X[0]), 120.0))
-		await _mouse_move(top_up)
-		await _mouse_down(top_up)
-		var guard_top := 0
-		while float((game.get("_fills") as Array)[0]) < 0.75 and _fin == 0 and guard_top < 300:
-			_tick(game)
-			guard_top += 1
-		await _mouse_up(top_up)
-		_check(not done_button.disabled,
-			"pour/thin: после одной полной бутылки кнопка «Готово» включилась")
-	await _click(done_button.get_global_rect().get_center())
-	_expect_value("thin", "pour/thin")
-	await _free_game(game)
-
-	# C. Перелив/пена: одна бутылка больше 1.0.
-	game = _spawn("pour")
-	await _open_game(game, ctx)
-	canvas = game.get("_canvas")
-	var over_point := _to_vp(canvas, Vector2(float(POUR_X[0]), 120.0))
-	await _mouse_move(over_point)
-	await _mouse_down(over_point)
-	var guard3 := 0
-	while float((game.get("_fills") as Array)[0]) <= 1.05 and _fin == 0 and guard3 < 600:
-		_tick(game)
-		guard3 += 1
-	await _mouse_up(over_point)
-	_check(int(game.call("_overfilled_count")) > 0,
-		"pour/foam: перелив зафиксирован (fill=%.2f)" % float((game.get("_fills") as Array)[0]))
-	await _click((game.get("_done_button") as Button).get_global_rect().get_center())
-	_expect_value("foam", "pour/foam")
-	await _free_game(game)
-
-	# D. Лужа: льём мимо горлышка (между бутылками) — наполнения нет, лужа растёт.
-	game = _spawn("pour")
-	await _open_game(game, ctx)
-	canvas = game.get("_canvas")
-	var miss_point := _to_vp(canvas, Vector2(170.0, 120.0))
-	await _mouse_move(miss_point)
-	await _mouse_down(miss_point)
-	_ticks(game, 90)
-	await _mouse_up(miss_point)
-	var puddles: Array = game.get("_puddles")
-	var fills_d: Array = game.get("_fills")
-	var total := 0.0
-	for fill in fills_d:
-		total += float(fill)
-	_check(puddles.size() > 0, "pour/spill: на полу лужа (puddles=%d)" % puddles.size())
-	_check(is_zero_approx(total), "pour/spill: мимо горлышка ничего не налилось",
-		"заполнения: %s" % str(fills_d))
-	await _press_key(KEY_ESCAPE)
-	_expect_cancelled("pour/spill")
-	await _free_game(game)
-
-	# E. Отмена кнопкой.
-	game = _spawn("pour")
-	await _open_game(game, ctx)
-	await _click_button(game, "Отмен")
-	_expect_cancelled("pour/cancel-button")
-	await _free_game(game)
-	_mark_done()
+var _m3_world: Node3D = null
+var _m3_layer: Node = null
+var _m3_player: Node3D = null
+var _m3_head: Node3D = null
+var _m3_station: Node3D = null
+var _m3_carry: Node = null
+var _m3_game = null
+var _m3_broken := 0
 
 
-# ---------------------------------------------------------------------------
-# Охлаждение
-# ---------------------------------------------------------------------------
-
-func _test_cooling() -> void:
-	var ctx := {
-		"title": "Охлаждение сусла",
-		"hint": "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт.",
-		"temp": 90.0,
-	}
-
-	var game = _spawn("cooling")
-	await _open_game(game, ctx)
-	await _layout_check(game, "cooling/ok")
-	var canvas: Control = game.get("_canvas")
-	var base: Vector2 = canvas.get_meta("base_size")
-	_check(is_equal_approx(base.y, 168.0), "cooling: высота холста 168 px (колба не обрезана)",
-		"base_size=%s" % str(base))
-	_check(absf(canvas.size.y - 168.0 * float(game.get("ui_scale"))) < 1.0,
-		"cooling: холст по высоте %.0f px с учётом ui_scale" % canvas.size.y,
-		"size=%s при ui_scale=%.3f" % [str(canvas.size), float(game.get("ui_scale"))])
-
-	var stir: Button = game.get("_stir_button")
-	_check(stir != null, "cooling: кнопка «Размешать / Остудить» найдена")
-	var guard := 0
-	var last_stir := -100
-	while _fin == 0 and guard < 6000:
-		if float(game.get("_temp")) > 30.5 and guard - last_stir >= 8:
-			last_stir = guard
-			await _click(stir.get_global_rect().get_center())
-		_tick(game)
-		guard += 1
-	_expect_value("ok", "cooling/ok")
-	var temp := float(game.get("_temp"))
-	_check(temp >= 22.0 and temp <= 28.0,
-		"cooling/ok: сусло поймано в коридоре (%.2f °C)" % temp,
-		"финальная температура %.2f °C вне 22–28" % temp)
-	_check(int(game.get("_stirs")) > 0, "cooling/ok: размешивания были (%d)" % int(game.get("_stirs")))
-	_note("охлаждение: %.1f с игрового времени, результат %s" % [_sim, str(_results)])
-	await _free_game(game)
-
-	# Перестудил: мешаем без остановки, проскакиваем коридор.
-	game = _spawn("cooling")
-	await _open_game(game, ctx)
-	stir = game.get("_stir_button")
-	guard = 0
-	while _fin == 0 and guard < 400:
-		if float(game.get("_temp")) > 20.5:
-			await _click(stir.get_global_rect().get_center())
-		_tick(game)
-		guard += 1
-	_expect_value("cold", "cooling/cold")
-	_check(float(game.get("_temp")) < 20.0,
-		"cooling/cold: температура ниже 20 °C (%.2f)" % float(game.get("_temp")))
-	await _free_game(game)
-
-	# Отмена по Esc.
-	game = _spawn("cooling")
-	await _open_game(game, ctx)
-	_ticks(game, 30)
-	await _press_key(KEY_ESCAPE)
-	_expect_cancelled("cooling/cancel")
-	await _free_game(game)
-	_mark_done()
+func _m3_on_broken(_info: Dictionary) -> void:
+	_m3_broken += 1
 
 
-# ---------------------------------------------------------------------------
-# Варка сусла
-# ---------------------------------------------------------------------------
+func _m3_const(game, key: String) -> Variant:
+	var script := game.get_script() as Script
+	if script == null:
+		return null
+	return script.get_script_constant_map().get(key, null)
+
+
+func _m3_ensure_fixture() -> void:
+	if _m3_world != null and is_instance_valid(_m3_world):
+		return
+	_m3_world = Node3D.new()
+	_m3_world.name = "M3TestWorld"
+	root.add_child(_m3_world)
+	_m3_layer = Node.new()
+	_m3_layer.name = "M3TestLayer"
+	_m3_layer.add_to_group("minigame_layer")
+	root.add_child(_m3_layer)
+	_m3_player = Node3D.new()
+	_m3_player.name = "M3TestPlayer"
+	_m3_player.add_to_group("player")
+	_m3_player.position = M3_PLAYER_HOME
+	_m3_carry = load("res://entities/player/carry_component.gd").new()
+	_m3_carry.name = "CarryComponent"
+	_m3_player.add_child(_m3_carry)
+	_m3_head = Node3D.new()
+	_m3_head.name = "Head"
+	_m3_head.position = Vector3(0.0, 1.65, 0.0)
+	_m3_player.add_child(_m3_head)
+	var cam := Camera3D.new()
+	cam.name = "Camera3D"
+	cam.current = true
+	cam.fov = 72.0
+	_m3_head.add_child(cam)
+	_m3_world.add_child(_m3_player)
+
+
+func _m3_start(id: String, ctx: Dictionary = {}):
+	_m3_ensure_fixture()
+	await process_frame
+	if _m3_game != null and is_instance_valid(_m3_game):
+		if bool(_m3_game.call("is_open")):
+			_m3_game.call("cancel")
+		_m3_game.free()
+	_m3_game = null
+	if _m3_station != null and is_instance_valid(_m3_station):
+		_m3_station.free()
+	_m3_station = null
+	var script := load(String(GAME_PATHS.get(id, ""))) as Script
+	if script == null:
+		_check(false, "не удалось загрузить скрипт 3D-миниигры '%s'" % id)
+		return null
+	_case_reset()
+	_m3_broken = 0
+	_m3_player.global_position = M3_PLAYER_HOME
+	_m3_player.rotation = Vector3.ZERO
+	_m3_head.rotation = Vector3.ZERO
+	if bool(_m3_carry.call("is_carrying")):
+		_m3_carry.call("consume_carried")
+	_m3_station = Node3D.new()
+	_m3_station.name = "M3Station"
+	_m3_station.position = M3_STATION_POS
+	_m3_world.add_child(_m3_station)
+	var full_ctx := ctx.duplicate(true)
+	full_ctx["station"] = _m3_station
+	full_ctx["station_id"] = "test_%s_01" % id
+	if not full_ctx.has("station_name"):
+		full_ctx["station_name"] = String(full_ctx.get("title", id))
+	if not full_ctx.has("title"):
+		full_ctx["title"] = String(full_ctx["station_name"])
+	var game = script.new()
+	_m3_layer.add_child(game)
+	game.finished.connect(_on_finished)
+	game.cancelled.connect(_on_cancelled)
+	game.broken.connect(_m3_on_broken)
+	game.set_process(false)
+	_m3_game = game
+	game.open(full_ctx)
+	return game
+
+
+func _m3_tick(delta: float = DT) -> void:
+	if _m3_game == null or not is_instance_valid(_m3_game) or not bool(_m3_game.call("is_open")):
+		return
+	_sim += delta
+	_m3_game.call("_process", delta)
+
+
+func _m3_aim_local(local: Vector3) -> void:
+	if _m3_game == null or not is_instance_valid(_m3_game) or _m3_station == null:
+		return
+	var target: Vector3 = _m3_station.to_global(local)
+	var cam_pos := _m3_player.global_position + Vector3(0.0, 1.65, 0.0)
+	var d := target - cam_pos
+	_m3_player.rotation.y = atan2(-d.x, -d.z)
+	_m3_head.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+	_m3_tick(0.0001)
+
+
+func _m3_mouse(button: int, pressed: bool) -> void:
+	if _m3_game == null or not is_instance_valid(_m3_game):
+		return
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.position = Vector2(640.0, 360.0)
+	ev.global_position = ev.position
+	_m3_game.call("_unhandled_input", ev)
+
+
+func _m3_click_left() -> void:
+	_m3_mouse(MOUSE_BUTTON_LEFT, true)
+	_m3_mouse(MOUSE_BUTTON_LEFT, false)
+
+
+func _m3_click_right() -> void:
+	_m3_mouse(MOUSE_BUTTON_RIGHT, true)
+	_m3_mouse(MOUSE_BUTTON_RIGHT, false)
+
+
+func _m3_key_event(code: int, pressed: bool) -> void:
+	if _m3_game == null or not is_instance_valid(_m3_game):
+		return
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	_m3_game.call("_unhandled_input", ev)
+
+
+func _m3_key(code: int) -> void:
+	_m3_key_event(code, true)
+	_m3_key_event(code, false)
+
+
+func _m3_contract(game, label: String, title_part: String) -> void:
+	_check(game is MinigameBase, "%s: MinigameBase" % label)
+	_check(game is Minigame3DBase, "%s: Minigame3DBase" % label)
+	_check(game.is_in_group(MinigameBase.OVERLAY_GROUP), "%s: в группе ui_overlay" % label)
+	_check(bool(game.call("is_open")), "%s: is_open()" % label)
+	_check(Minigame3DBase.active() == game, "%s: Minigame3DBase.active() — открытая игра" % label)
+	_check(game.get("_panel") == null, "%s: 2D-панели нет (действие в 3D-мире)" % label)
+	_check(_m3_station.get_node_or_null("Minigame3DWorld") != null,
+		"%s: 3D-объекты на станке (Minigame3DWorld)" % label)
+	var hud: Dictionary = game.call("hud_state")
+	_check(String(hud.get("title", "")).contains(title_part) and not (hud.get("bars") as Array).is_empty(),
+		"%s: HUD — название «%s» и шкалы" % [label, String(hud.get("title", ""))])
+	var pin: Dictionary = game.call("pin_state")
+	_check(bool(pin.get("visible", false)) and String(pin.get("text", "")).contains(title_part),
+		"%s: 3D-бирка процесса «%s»" % [label, String(pin.get("text", ""))])
+	var dbg: Dictionary = game.call("_debug_state")
+	_check(dbg.has("station_id") and dbg.has("time_left") and dbg.has("aimed"),
+		"%s: live-состояние процесса (station_id/time_left/aimed)" % label)
+	_check(bool(game.call("skip_in_headless")), "%s: skip_in_headless() = true (headless → auto_result)" % label)
+	var auto: Dictionary = game.call("auto_result")
+	_check(not auto.is_empty() and (game_has_result_shape(auto) or auto.has("kind")),
+		"%s: auto_result() непустой и валидного формата" % label)
+
+
+func _m3_cleanup() -> void:
+	if _m3_game != null and is_instance_valid(_m3_game):
+		if bool(_m3_game.call("is_open")):
+			_m3_game.call("cancel")
+		_m3_game.free()
+	_m3_game = null
+	if _m3_station != null and is_instance_valid(_m3_station):
+		_m3_station.free()
+	_m3_station = null
+	if _m3_layer != null and is_instance_valid(_m3_layer):
+		_m3_layer.queue_free()
+	_m3_layer = null
+	if _m3_world != null and is_instance_valid(_m3_world):
+		_m3_world.queue_free()
+	_m3_world = null
+	_m3_player = null
+	_m3_head = null
+	_m3_carry = null
+	await process_frame
+	await process_frame
+
 
 func _result_dict() -> Dictionary:
 	if _results.is_empty():
@@ -766,147 +760,164 @@ func _set_flag(flag: String, value: bool) -> void:
 	_world.set("quest_flags", flags)
 
 
-## Положить предмет в руки фикстуре-игроку (см. _test_player): настоящий
-## CarryComponent, а не строка в WorldState.inventory — иначе тест проверял бы
-## старую маскировку лотка добавок.
-func _give_to_hands(item_id: String) -> bool:
-	if _test_player == null or not is_instance_valid(_test_player):
-		_test_player = Node3D.new()
-		_test_player.name = "MinigameTestPlayer"
-		_test_player.add_to_group("player")
-		var carry: Node = load("res://entities/player/carry_component.gd").new()
-		carry.name = "CarryComponent"
-		_test_player.add_child(carry)
-		root.add_child(_test_player)
-	var carry_node: Node = _test_player.get_node_or_null("CarryComponent")
-	if carry_node == null:
-		return false
-	return bool(carry_node.call("pick_up", item_id))
+# ---------------------------------------------------------------------------
+# Розлив (3D у стола розлива)
+# ---------------------------------------------------------------------------
 
+func _test_pour() -> void:
+	var ctx := {
+		"title": "Розлив по бутылкам",
+		"hint": "Наводись на бутылку и держи ЛКМ — лей до риски. Меньше — недолив, больше — пена.",
+	}
 
-## Убрать игрока-фикстуру: остальные мини-игры видят ту же сцену, что и раньше.
-func _free_test_player() -> void:
-	if _test_player != null and is_instance_valid(_test_player):
-		_test_player.queue_free()
-	_test_player = null
-
-
-## Честное помешивание: держим ЛКМ в котле и ведём курсор по кругу.
-func _brew_stir(game, canvas: Control, seconds: float, delta: float, omega: float) -> void:
-	var center := Vector2(200.0, 112.0)
-	var radius := 50.0
-	var angle := 0.0
-	var start := _to_vp(canvas, center + Vector2(radius, 0.0))
-	await _mouse_move(start)
-	await _mouse_down(start)
-	var ticks := int(round(seconds / delta))
-	for _i in ticks:
+	# A. Три бутылки до нормы: последняя добивается до 0.72 и игра закрывается сама.
+	var game = await _m3_start("pour", ctx)
+	_m3_contract(game, "pour/3d", "Розлив")
+	var bottle_x: Array = _m3_const(game, "BOTTLE_X")
+	var ty := float(_m3_const(game, "BOTTLE_TARGET_Y"))
+	var tz := float(_m3_const(game, "BOTTLE_Z"))
+	for i in 3:
 		if _fin > 0:
 			break
-		angle += omega * delta
-		var point := center + Vector2(cos(angle), sin(angle)) * radius
-		var ev := InputEventMouseMotion.new()
-		ev.position = _to_vp(canvas, point)
-		ev.global_position = ev.position
-		ev.button_mask = MOUSE_BUTTON_MASK_LEFT
-		_vp.push_input(ev)
-		await process_frame
-		_tick(game, delta)
-	await _mouse_up(_to_vp(canvas, center + Vector2(radius, 0.0)))
+		_m3_aim_local(Vector3(float(bottle_x[i]), ty, tz))
+		_m3_mouse(MOUSE_BUTTON_LEFT, true)
+		var guard := 0
+		while float((game.get("_fills") as Array)[i]) < 0.72 and _fin == 0 and guard < 400:
+			_m3_tick()
+			guard += 1
+		_m3_mouse(MOUSE_BUTTON_LEFT, false)
+	_expect_value("ok", "pour/ok")
+	var fills: Array = game.get("_fills")
+	var min_fill := 9.0
+	for fill in fills:
+		min_fill = minf(min_fill, float(fill))
+	_check(min_fill >= 0.72 and min_fill <= 1.0,
+		"pour/ok: все три бутылки в норме (min fill=%.2f)" % min_fill,
+		"заполнения: %s" % str(fills))
+	game.call("_try_done")
+	_check(_fin == 1, "pour/ok: повторное «Готово» не даёт второго finished",
+		"finished получен %d раз(а)" % _fin)
+	_note("розлив 3D: %.1f с игрового времени, результат %s; полный сценарий — tests/minigame_pouring_3d.gd" % [
+		_sim, str(_results)])
 
+	# B. Недолив: одна бутылка ~0.4 и «Готово» клавишей E.
+	game = await _m3_start("pour", ctx)
+	bottle_x = _m3_const(game, "BOTTLE_X")
+	_m3_aim_local(Vector3(float(bottle_x[0]), ty, tz))
+	_m3_mouse(MOUSE_BUTTON_LEFT, true)
+	var guard_b := 0
+	while float((game.get("_fills") as Array)[0]) < 0.40 and _fin == 0 and guard_b < 300:
+		_m3_tick()
+		guard_b += 1
+	_m3_mouse(MOUSE_BUTTON_LEFT, false)
+	_m3_key(KEY_E)
+	_expect_value("thin", "pour/thin")
+
+	# C. Перелив/пена: одна бутылка больше 1.0.
+	game = await _m3_start("pour", ctx)
+	bottle_x = _m3_const(game, "BOTTLE_X")
+	_m3_aim_local(Vector3(float(bottle_x[0]), ty, tz))
+	_m3_mouse(MOUSE_BUTTON_LEFT, true)
+	var guard_c := 0
+	while float((game.get("_fills") as Array)[0]) <= 1.05 and _fin == 0 and guard_c < 600:
+		_m3_tick()
+		guard_c += 1
+	_m3_mouse(MOUSE_BUTTON_LEFT, false)
+	_check(int(game.call("_overfilled_count")) > 0,
+		"pour/foam: перелив зафиксирован (fill=%.2f)" % float((game.get("_fills") as Array)[0]))
+	_m3_key(KEY_E)
+	_expect_value("foam", "pour/foam")
+
+	# D. Отмена по Esc.
+	game = await _m3_start("pour", ctx)
+	_m3_tick()
+	_m3_key(KEY_ESCAPE)
+	_expect_cancelled("pour/cancel-esc")
+	await _m3_cleanup()
+	_mark_done()
+
+
+# ---------------------------------------------------------------------------
+# Охлаждение (3D у котла)
+# ---------------------------------------------------------------------------
+
+func _test_cooling() -> void:
+	var ctx := {
+		"title": "Охлаждение сусла",
+		"hint": "ЛКМ/Пробел у котла — размешать. Поймай 22–28 °C и удержи секунду.",
+		"temp": 90.0,
+	}
+	var game = await _m3_start("cooling", ctx)
+	_m3_contract(game, "cooling/3d", "Охлаждение")
+	_m3_aim_local(_m3_const(game, "BOILER_TARGET"))
+	var guard := 0
+	var last_stir := -100
+	while _fin == 0 and guard < 6000:
+		if float(game.get("_temp")) > 30.5 and guard - last_stir >= 8:
+			last_stir = guard
+			_m3_click_left()
+		_m3_tick()
+		guard += 1
+	_expect_value("ok", "cooling/ok")
+	var temp := float(game.get("_temp"))
+	_check(temp >= 22.0 and temp <= 28.0,
+		"cooling/ok: сусло поймано в коридоре (%.2f °C)" % temp,
+		"финальная температура %.2f °C вне 22–28" % temp)
+	_check(int(game.get("_stirs")) > 0, "cooling/ok: размешивания были (%d)" % int(game.get("_stirs")))
+	_note("охлаждение 3D: %.1f с игрового времени, результат %s; полный сценарий — tests/minigame_cooling_3d.gd" % [
+		_sim, str(_results)])
+
+	# Перестудил: мешаем без остановки, проскакиваем коридор.
+	game = await _m3_start("cooling", ctx)
+	_m3_aim_local(_m3_const(game, "BOILER_TARGET"))
+	guard = 0
+	while _fin == 0 and guard < 400:
+		if float(game.get("_temp")) > 20.5:
+			_m3_click_left()
+		_m3_tick()
+		guard += 1
+	_expect_value("cold", "cooling/cold")
+	_check(float(game.get("_temp")) < 20.0,
+		"cooling/cold: температура ниже 20 °C (%.2f)" % float(game.get("_temp")))
+
+	# Отмена по Esc.
+	game = await _m3_start("cooling", ctx)
+	_ticks(game, 30)
+	_m3_key(KEY_ESCAPE)
+	_expect_cancelled("cooling/cancel")
+	await _m3_cleanup()
+	_mark_done()
+
+
+# ---------------------------------------------------------------------------
+# Варка сусла (3D у котла)
+# ---------------------------------------------------------------------------
 
 func _test_brewing() -> void:
 	_set_flag(STORY_FORAGE_FLAG, false)
-	var ctx := {
-		"title": "Варка сусла",
-		"hint": "Зажми ЛКМ в котле и води по кругу ровно, без спешки.",
-	}
-
-	# A. До урока бабки Нины: лотка добавок нет, ровное помешивание варит сусло.
-	var game = _spawn("brewing")
-	await _open_game(game, ctx)
-	await _layout_check(game, "brewing/no-lesson")
-	var tray: Control = game.get("_tray")
-	_check(tray != null and not tray.visible,
-		"brewing: до урока бабки Нины лоток добавок скрыт",
-		"tray.visible=%s" % (str(tray.visible) if tray != null else "нет узла"))
-	var canvas: Control = game.get("_canvas")
-	await _brew_stir(game, canvas, 13.5, 0.05, 2.6)
-	_expect_value("ok", "brewing/ok")
-	_check(float(_result_dict().get("quality", 0.0)) >= 0.5,
-		"brewing/ok: качество %.2f" % float(_result_dict().get("quality", 0.0)),
-		"низкое качество: %s" % str(_result_dict()))
-	_check(String(_result_dict().get("additive", "")) == "",
-		"brewing/ok: без добавки additive=\"\"")
-	_note("варка: %.1f с игрового времени, результат %s" % [_sim, str(_results)])
-	await _free_game(game)
-
-	# B. После урока + ягоды в руках (физический ItemAccess, не инвентарь):
-	#    лоток виден, ягоды тащим из лотка в котёл.
-	_set_flag(STORY_FORAGE_FLAG, true)
-	_check(_give_to_hands("forest_berries"), "brewing: ягода взята в руки (физический предмет)")
-	game = _spawn("brewing")
-	await _open_game(game, ctx)
-	await _layout_check(game, "brewing/tray")
-	tray = game.get("_tray")
-	canvas = game.get("_canvas")
-	_check(tray != null and tray.visible, "brewing: после урока лоток добавок виден")
-	var counted := int(game.call("_additive_count", "forest_berries"))
-	_check(counted == 1,
-		"brewing: лоток считает добавку через ItemAccess (ягода в руках)",
-		"насчитано: %d" % counted)
-	_check(int(_world.get_item_count("forest_berries")) == 0,
-		"brewing: в невидимом инвентаре ягод нет — лоток читает физический предмет")
-	if tray != null and tray.visible:
-		var tile := _to_vp(tray, Vector2(48.0, 72.0))
-		await _mouse_move(tile)
-		await _mouse_down(tile)
-		_check(String(game.get("_drag_item")) == "forest_berries",
-			"brewing: ягоды взяты из лотка в руку")
-		var pot := _to_vp(canvas, Vector2(200.0, 112.0))
-		await _mouse_move(pot)
-		await _mouse_up(pot)
-		_tick(game, 0.05)
-		_check(String(game.get("_additive")) == "berry",
-			"brewing: ягоды оказались в котле (additive=%s)" % String(game.get("_additive")))
-	await _brew_stir(game, canvas, 13.5, 0.05, 2.6)
-	_expect_value("ok", "brewing/additive")
-	_check(String(_result_dict().get("additive", "")) == "berry",
-		"brewing/additive: результат несёт additive=berry",
-		"результат: %s" % str(_result_dict()))
-	await _free_game(game)
-
-	# C. Брызги: слишком быстрое кручение + время вышло.
-	_set_flag(STORY_FORAGE_FLAG, false)
-	game = _spawn("brewing")
-	await _open_game(game, ctx)
-	canvas = game.get("_canvas")
-	await _brew_stir(game, canvas, 1.2, 0.05, 12.0)
-	_check(float(game.get("_splash_penalty")) > 0.0,
-		"brewing/splash: быстрое кручение даёт брызги (penalty=%.3f)" % float(game.get("_splash_penalty")),
-		"штраф за брызги не вырос: %.3f" % float(game.get("_splash_penalty")))
-	_ticks(game, 720, 0.05)
-	_expect_value("weak", "brewing/timeout")
-	_check(float(_result_dict().get("quality", 1.0)) < 1.0,
-		"brewing/timeout: качество снижено брызгами (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	await _free_game(game)
-
-	# D. Авто-мешалка: сусло варится само, качество 100%.
-	game = _spawn("brewing")
-	await _open_game(game, {"title": "Варка с мешалкой", "auto_stir": true})
-	_ticks(game, 300, 0.05)
+	var ctx := {"title": "Варка сусла", "auto_stir": true}
+	var game = await _m3_start("brewing", ctx)
+	_m3_contract(game, "brewing/3d", "Варка")
+	_check(game.get("_tray_node") == null and not bool(game.call("_additives_unlocked")),
+		"brewing: до урока бабки Нины лоток добавок скрыт")
+	var guard := 0
+	while _fin == 0 and guard < 1000:
+		_m3_tick()
+		guard += 1
 	_expect_value("ok", "brewing/auto-stir")
 	_check(is_equal_approx(float(_result_dict().get("quality", 0.0)), 1.0),
 		"brewing/auto-stir: качество 100%% (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	await _free_game(game)
+	_check(String(_result_dict().get("additive", "")) == "",
+		"brewing/auto-stir: без добавки additive=\"\"")
+	_note("варка 3D: %.1f с игрового времени, результат %s; полный сценарий — tests/minigame_brewing_3d.gd" % [
+		_sim, str(_results)])
 
-	# E. Отмена.
-	game = _spawn("brewing")
-	await _open_game(game, ctx)
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("brewing", {"title": "Варка сусла"})
+	_ticks(game, 30)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("brewing/cancel")
-	await _free_game(game)
-	_free_test_player()
+	await _m3_cleanup()
 	_mark_done()
 
 
@@ -1400,190 +1411,126 @@ func _layout_check_3d(game, label: String) -> void:
 	_check(String(game.get("station_id")) == "stepan_oven_01", "%s: привязана к печи stepan_oven_01" % label)
 
 # ---------------------------------------------------------------------------
-# Брожение в бочке
+# Брожение (3D в бочке)
 # ---------------------------------------------------------------------------
 
 func _test_fermenting() -> void:
-	var ctx := {"title": "Брожение в бочке", "hint": "Сбивай пену и сбрасывай газ в зелёной зоне."}
-
-	# Успех: Space — снять пену, G — сбросить газ в зелёной зоне.
-	var game = _spawn("fermenting")
-	await _open_game(game, ctx)
-	await _layout_check(game, "fermenting/ok")
+	var ctx := {"title": "Брожение в бочке", "hint": "Пробел — снять пену, G — сбросить газ в зелёной зоне."}
+	var game = await _m3_start("fermenting", ctx)
+	_m3_contract(game, "fermenting/3d", "брожения")
 	var guard := 0
 	while _fin == 0 and guard < 2000:
 		var pressure := float(game.get("_pressure"))
 		if pressure >= 50.0 and pressure <= 66.0:
-			await _press_key(KEY_G)
+			_m3_key(KEY_G)
 		elif float(game.get("_foam")) >= 25.0:
-			await _press_key(KEY_SPACE)
-		_tick(game)
+			_m3_key(KEY_SPACE)
+		_m3_tick()
 		guard += 1
 	_expect_value("optimal", "fermenting/ok")
 	_check(float(_result_dict().get("quality", 0.0)) >= 0.6,
 		"fermenting/ok: качество %.2f (база 0.6 + бонусы за газ)" % float(_result_dict().get("quality", 0.0)))
 	_check(float(_result_dict().get("progress", 0.0)) >= 100.0,
 		"fermenting/ok: брожение дошло до 100%% (%.0f)" % float(_result_dict().get("progress", 0.0)))
-	_note("брожение: %.1f с игрового времени, результат %s" % [_sim, str(_results)])
-	await _layout_at_big_view(game, "fermenting/ok")
-	await _free_game(game)
+	_note("брожение 3D: %.1f с игрового времени, результат %s; полный сценарий — tests/minigame_fermenting_3d.gd" % [
+		_sim, str(_results)])
 
 	# Перелив по давлению: ничего не делаем.
-	game = _spawn("fermenting")
-	await _open_game(game, ctx)
-	_ticks(game, 1000)
+	game = await _m3_start("fermenting", ctx)
+	guard = 0
+	while _fin == 0 and guard < 1000:
+		_m3_tick()
+		guard += 1
 	_expect_value("over", "fermenting/over")
 	_check(float(game.get("_pressure")) >= 99.0,
 		"fermenting/over: причина — давление (%.0f)" % float(game.get("_pressure")))
-	await _free_game(game)
-
-	# Перелив по пене: газ сбрасываем кликом по клапану, пену не сбиваем.
-	game = _spawn("fermenting")
-	await _open_game(game, ctx)
-	var canvas: Control = game.get("_canvas")
-	guard = 0
-	while _fin == 0 and guard < 2000:
-		var p2 := float(game.get("_pressure"))
-		if p2 >= 50.0 and p2 <= 66.0:
-			await _click(_to_vp(canvas, Vector2(150.0, 22.0)))
-		_tick(game)
-		guard += 1
-	_expect_value("over", "fermenting/foam-over")
-	_check(float(game.get("_foam")) >= 99.0,
-		"fermenting/foam-over: причина — пена (%.0f)" % float(game.get("_foam")),
-		"пена %.0f, давление %.0f — перелив не из-за пены" % [
-			float(game.get("_foam")), float(game.get("_pressure"))])
-	await _free_game(game)
 
 	# Отмена по Esc.
-	game = _spawn("fermenting")
-	await _open_game(game, ctx)
+	game = await _m3_start("fermenting", ctx)
 	_ticks(game, 20)
-	await _press_key(KEY_ESCAPE)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("fermenting/cancel")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()
 
 
 # ---------------------------------------------------------------------------
-# Ящик «Дюжина»
+# Ящик «Дюжина» (3D у упаковочного станка)
 # ---------------------------------------------------------------------------
 
-func _pack_click(game, canvas: Control, slot: int) -> void:
-	var rect: Rect2 = game.call("_slot_rect", slot)
-	await _click(_to_vp(canvas, rect.get_center()))
-
-
 func _test_packing() -> void:
-	var game = _spawn("packing")
-	await _open_game(game, {"title": "Сборка ящика «Дюжина»"})
-	await _layout_check(game, "packing/ok")
-	var canvas: Control = game.get("_canvas")
+	var ctx := {"title": "Сборка ящика «Дюжина»"}
+	var game = await _m3_start("packing", ctx)
+	_m3_contract(game, "packing/3d", "Упаковка")
 	var queue: Array = game.get("_queue")
 	var middle := [4, 5, 6, 7]
 	var edge := [0, 1, 2, 3, 8, 9, 10, 11]
 	var expected := 0.0
 	for i in 12:
 		var tall := bool(queue[i])
+		var slot := -1
 		if tall and not middle.is_empty():
 			expected += 1.0
-			await _pack_click(game, canvas, int(middle.pop_front()))
+			slot = int(middle.pop_front())
 		elif not tall and not edge.is_empty():
 			expected += 1.0
-			await _pack_click(game, canvas, int(edge.pop_front()))
+			slot = int(edge.pop_front())
 		elif not middle.is_empty():
 			expected += 0.6
-			await _pack_click(game, canvas, int(middle.pop_front()))
+			slot = int(middle.pop_front())
 		else:
 			expected += 0.6
-			await _pack_click(game, canvas, int(edge.pop_front()))
+			slot = int(edge.pop_front())
+		_m3_aim_local(game.call("slot_target_local", slot))
+		_m3_click_left()
+		if _fin > 0:
+			break
 	expected /= 12.0
 	_expect_value("ok", "packing/ok")
 	_check(absf(float(_result_dict().get("quality", 0.0)) - expected) <= 0.02,
-		"packing/ok: качество %.2f совпало с раскладкой %.2f" % [float(_result_dict().get("quality", 0.0)), expected],
+		"packing/ok: качество %.2f совпало с раскладкой %.2f" % [
+			float(_result_dict().get("quality", 0.0)), expected],
 		"качество %.2f, ожидалось %.2f (queue=%s)" % [
 			float(_result_dict().get("quality", 0.0)), expected, str(queue)])
-	_note("ящик: %d кликов по слотам, результат %s" % [12, str(_results)])
-	await _free_game(game)
+	_note("ящик 3D: 12 кликов по слотам, результат %s; полный сценарий — tests/minigame_packing_3d.gd" % [
+		str(_results)])
 
 	# Возвраты: Backspace, правый клик и клик мимо слота.
-	game = _spawn("packing")
-	await _open_game(game, {"title": "Сборка ящика"})
-	canvas = game.get("_canvas")
-	await _pack_click(game, canvas, 0)
+	game = await _m3_start("packing", {"title": "Сборка ящика"})
+	_m3_aim_local(game.call("slot_target_local", 0))
+	_m3_click_left()
 	_check((game.get("_placed") as Array).size() == 1,
 		"packing/undo: бутылка поставлена (%d)" % (game.get("_placed") as Array).size())
-	await _press_key(KEY_BACKSPACE)
+	_m3_key(KEY_BACKSPACE)
 	_check((game.get("_placed") as Array).is_empty(),
 		"packing/undo: Backspace вернул последнюю бутылку")
-	await _pack_click(game, canvas, 0)
-	await _click(_to_vp(canvas, Vector2(200.0, 130.0)), MOUSE_BUTTON_RIGHT)
+	_m3_aim_local(game.call("slot_target_local", 0))
+	_m3_click_left()
+	_m3_click_right()
 	_check((game.get("_placed") as Array).is_empty(),
 		"packing/undo: правый клик вернул последнюю бутылку",
 		"осталось %d" % (game.get("_placed") as Array).size())
-	await _click(_to_vp(canvas, Vector2(4.0, 4.0)))
+	_m3_aim_local(Vector3(5.0, 0.0, 5.0))
+	_m3_click_left()
 	_check((game.get("_placed") as Array).is_empty(),
 		"packing/undo: клик мимо слота ничего не ставит")
-	await _free_game(game)
 
-	# Кривая сборка: высокие — в крайние ряды. Ящик всё равно засчитывается.
-	game = _spawn("packing")
-	await _open_game(game, {"title": "Сборка ящика"})
-	canvas = game.get("_canvas")
-	queue = game.get("_queue")
-	middle = [4, 5, 6, 7]
-	edge = [0, 1, 2, 3, 8, 9, 10, 11]
-	expected = 0.0
-	for i in 12:
-		var tall2 := bool(queue[i])
-		if tall2 and not edge.is_empty():
-			expected += 0.6
-			await _pack_click(game, canvas, int(edge.pop_front()))
-		elif not tall2 and not middle.is_empty():
-			expected += 0.6
-			await _pack_click(game, canvas, int(middle.pop_front()))
-		elif not edge.is_empty():
-			expected += 1.0
-			await _pack_click(game, canvas, int(edge.pop_front()))
-		else:
-			expected += 1.0
-			await _pack_click(game, canvas, int(middle.pop_front()))
-	expected /= 12.0
-	_expect_value("ok", "packing/wrong")
-	_check(absf(float(_result_dict().get("quality", 0.0)) - expected) <= 0.02,
-		"packing/wrong: качество %.2f совпало с ожиданием %.2f" % [
-			float(_result_dict().get("quality", 0.0)), expected])
-	await _free_game(game)
-
-	# Отмена: Esc и кнопка «Отмена».
-	game = _spawn("packing")
-	await _open_game(game, {"title": "Сборка ящика"})
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("packing", {"title": "Сборка ящика"})
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("packing/cancel-esc")
-	await _free_game(game)
-
-	game = _spawn("packing")
-	await _open_game(game, {"title": "Сборка ящика"})
-	await _click_button(game, "Отмен")
-	_expect_cancelled("packing/cancel-button")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()
 
 
 # ---------------------------------------------------------------------------
-# Завал
+# Завал (3D у станка хутора)
 # ---------------------------------------------------------------------------
 
-func _rubble_click(game, canvas: Control, index: int) -> void:
-	var rect: Rect2 = game.call("_log_rect", index)
-	await _click(_to_vp(canvas, rect.get_center()))
-
-
 func _test_rubble() -> void:
-	var game = _spawn("rubble")
-	await _open_game(game, {"title": "Завал"})
-	await _layout_check(game, "rubble/ok")
-	var canvas: Control = game.get("_canvas")
+	var ctx := {"title": "Завал"}
+	var game = await _m3_start("rubble", ctx)
+	_m3_contract(game, "rubble/3d", "завала")
 	var guard := 0
 	while _fin == 0 and guard < 20:
 		var index := -1
@@ -1593,33 +1540,31 @@ func _test_rubble() -> void:
 				break
 		if index < 0:
 			break
-		await _rubble_click(game, canvas, index)
+		_m3_aim_local(game.call("_slot", index))
+		_m3_click_left()
 		guard += 1
 	_expect_value("ok", "rubble/ok")
 	_check(is_equal_approx(float(_result_dict().get("quality", 0.0)), 1.0),
 		"rubble/ok: качество 1.0 без ошибок (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	_note("завал: кликов %d, результат %s" % [guard, str(_results)])
-	await _free_game(game)
+	_note("завал 3D: кликов %d, результат %s; полный сценарий — tests/minigame_rubble_3d.gd" % [
+		guard, str(_results)])
 
-	# Ошибка: тянем бревно из-под верхнего ряда — куча просто оседает.
-	game = _spawn("rubble")
-	await _open_game(game, {"title": "Завал"})
-	canvas = game.get("_canvas")
-	await _rubble_click(game, canvas, 6)
+	# Ошибка: тянем нижнее бревно; возврат последнего правым кликом.
+	game = await _m3_start("rubble", ctx)
+	_m3_aim_local(game.call("_slot", 6))
+	_m3_click_left()
 	_check(int(game.get("_mistakes")) == 1,
 		"rubble/error: ошибка засчитана (%d)" % int(game.get("_mistakes")))
 	_check((game.get("_removed") as Array).is_empty(),
 		"rubble/error: бревно из-под верхнего ряда не убрано")
-
-	# Возврат последнего: правый клик.
-	await _rubble_click(game, canvas, 0)
+	_m3_aim_local(game.call("_slot", 0))
+	_m3_click_left()
 	_check((game.get("_removed") as Array).size() == 1,
 		"rubble/undo: верхнее бревно убрано")
-	await _click(_to_vp(canvas, Vector2(200.0, 100.0)), MOUSE_BUTTON_RIGHT)
+	_m3_click_right()
 	_check((game.get("_removed") as Array).is_empty(),
 		"rubble/undo: правый клик вернул бревно",
 		"осталось %d" % (game.get("_removed") as Array).size())
-
 	guard = 0
 	while _fin == 0 and guard < 20:
 		var index2 := -1
@@ -1629,182 +1574,152 @@ func _test_rubble() -> void:
 				break
 		if index2 < 0:
 			break
-		await _rubble_click(game, canvas, index2)
+		_m3_aim_local(game.call("_slot", index2))
+		_m3_click_left()
 		guard += 1
 	_expect_value("ok", "rubble/with-mistake")
 	_check(is_equal_approx(float(_result_dict().get("quality", 0.0)), 0.95),
 		"rubble/with-mistake: одна ошибка = качество 0.95 (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	await _free_game(game)
 
-	# Отмена: Esc и кнопка.
-	game = _spawn("rubble")
-	await _open_game(game, {"title": "Завал"})
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("rubble", ctx)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("rubble/cancel-esc")
-	await _free_game(game)
-
-	game = _spawn("rubble")
-	await _open_game(game, {"title": "Завал"})
-	await _click_button(game, "Отмен")
-	_expect_cancelled("rubble/cancel-button")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()
 
 
 # ---------------------------------------------------------------------------
-# Дымок и соты
+# Дымок и соты (3D у пасеки)
 # ---------------------------------------------------------------------------
 
 func _test_smoky() -> void:
-	var game = _spawn("smoky")
-	await _open_game(game, {"title": "Дымок и соты"})
-	await _layout_check(game, "smoky/ok")
-	var canvas: Control = game.get("_canvas")
-	var center := Vector2(200.0, 75.0)
-
-	# Промах: дымим, когда стрелка далеко от центра.
+	var ctx := {"title": "Дымок и соты"}
+	var game = await _m3_start("smoky", ctx)
+	_m3_contract(game, "smoky/3d", "Дымок")
 	var guard := 0
 	while guard < 3000 and absf(float(game.call("_hum")) - 0.5) <= 0.30:
-		_tick(game)
+		_m3_tick()
 		guard += 1
-	await _press_key(KEY_SPACE)
+	_m3_key(KEY_SPACE)
 	_check(int(game.get("_level")) == 0, "smoky: промах не засчитывает ступень (level=%d)" % int(game.get("_level")))
 	_check(float(game.get("_penalty")) > 0.0,
 		"smoky: промах снижает качество (штраф %.2f)" % float(game.get("_penalty")),
 		"штраф не вырос: %.2f" % float(game.get("_penalty")))
-
-	# «Почти»: 0.10 < |гул − центр| ≤ 0.25.
-	guard = 0
-	while guard < 3000:
-		var offset := absf(float(game.call("_hum")) - 0.5)
-		if offset > 0.12 and offset <= 0.24:
-			break
-		_tick(game)
-		guard += 1
-	await _press_key(KEY_SPACE)
-	_check(int(game.get("_level")) == 1,
-		"smoky: «почти» засчитывает ступень (level=%d)" % int(game.get("_level")),
-		"уровень не вырос: %d" % int(game.get("_level")))
-
-	# Добиваем остальные ступени точными кликами по полю.
 	guard = 0
 	while _fin == 0 and guard < 6000:
 		if absf(float(game.call("_hum")) - 0.5) <= 0.05:
-			await _click(_to_vp(canvas, center))
-		_tick(game)
+			_m3_key(KEY_SPACE)
+		_m3_tick()
 		guard += 1
 	_expect_value("ok", "smoky/ok")
-	_check(absf(float(_result_dict().get("quality", 0.0)) - 0.92) <= 0.011,
-		"smoky/ok: качество 0.92 (промах −0.05, «почти» −0.03): %.2f" % float(_result_dict().get("quality", 0.0)),
-		"качество %.2f, ожидалось 0.92" % float(_result_dict().get("quality", 0.0)))
-	_note("дымок: %.1f с игрового времени, результат %s" % [_sim, str(_results)])
-	await _free_game(game)
+	_check(absf(float(_result_dict().get("quality", 0.0)) - 0.95) <= 0.011,
+		"smoky/ok: качество 0.95 (один промах −0.05): %.2f" % float(_result_dict().get("quality", 0.0)),
+		"качество %.2f, ожидалось 0.95" % float(_result_dict().get("quality", 0.0)))
+	_note("дымок 3D: %.1f с игрового времени, результат %s; полный сценарий — tests/minigame_smoky_3d.gd" % [
+		_sim, str(_results)])
 
-	# Отмена: Esc и кнопка.
-	game = _spawn("smoky")
-	await _open_game(game, {"title": "Дымок и соты"})
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("smoky", ctx)
+	_ticks(game, 10)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("smoky/cancel-esc")
-	await _free_game(game)
-
-	game = _spawn("smoky")
-	await _open_game(game, {"title": "Дымок и соты"})
-	await _click_button(game, "Отмен")
-	_expect_cancelled("smoky/cancel-button")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()
 
 
 # ---------------------------------------------------------------------------
-# Прополка
+# Прополка (3D на грядке)
 # ---------------------------------------------------------------------------
 
-func _pull_plant(canvas: Control, pos: Vector2) -> void:
-	var from := _to_vp(canvas, pos)
-	await _mouse_move(from)
-	await _mouse_down(from)
-	await _mouse_move(_to_vp(canvas, pos - Vector2(0.0, 40.0)))
-	await _mouse_up(_to_vp(canvas, pos - Vector2(0.0, 40.0)))
+func _m3_weeding_plants(game) -> Array:
+	var extra: Dictionary = game.call("_debug_extra")
+	return extra.get("plant_list", [])
+
+
+func _m3_pull_plant(game, local: Vector3) -> void:
+	_m3_aim_local(local)
+	_m3_mouse(MOUSE_BUTTON_LEFT, true)
+	var guard := 0
+	while _fin == 0 and guard < 45:
+		_m3_tick()
+		guard += 1
+	_m3_mouse(MOUSE_BUTTON_LEFT, false)
 
 
 func _test_weeding() -> void:
 	# Успех: выдёргиваем все сорняки, рожь не трогаем.
-	var game = _spawn("weeding")
-	await _open_game(game, {"title": "Прополка", "count": 5, "time": 12.0})
-	await _layout_check(game, "weeding/ok")
-	var canvas: Control = game.get("_canvas")
-	var plants: Array = game.get("_plants")
+	var game = await _m3_start("weeding", {"title": "Прополка", "count": 5, "time": 12.0})
+	_m3_contract(game, "weeding/3d", "Прополка")
 	var weeds := 0
-	for plant in plants:
-		var data: Dictionary = plant
-		if String(data["kind"]) != "weed":
-			continue
-		weeds += 1
-		await _pull_plant(canvas, data["pos"])
+	for raw in _m3_weeding_plants(game):
+		var plant: Dictionary = raw
+		if String(plant.get("kind", "")) == "weed":
+			weeds += 1
+	var guard_w := 0
+	while _fin == 0 and guard_w < 12:
+		var loc: Variant = null
+		for raw in _m3_weeding_plants(game):
+			var idle: Dictionary = raw
+			if String(idle.get("kind", "")) == "weed" and String(idle.get("state", "")) == "idle":
+				loc = idle["local"]
+				break
+		if not (loc is Array):
+			break
+		_m3_pull_plant(game, Vector3(float(loc[0]), float(loc[1]), float(loc[2])))
+		guard_w += 1
 	_check(weeds >= 5, "weeding/ok: на поле %d сорняков" % weeds)
 	_expect_value("ok", "weeding/ok")
 	_check(is_equal_approx(float(_result_dict().get("quality", 0.0)), 1.0),
 		"weeding/ok: качество 1.0 (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	_note("прополка: %d сорняков, время %.1f с" % [weeds, _sim])
-	await _free_game(game)
+	_note("прополка 3D: %d сорняков, время %.1f с; полный сценарий — tests/minigame_weeding_3d.gd" % [
+		weeds, _sim])
 
 	# Ошибка: сначала выдернули колос ржи.
-	game = _spawn("weeding")
-	await _open_game(game, {"title": "Прополка", "count": 5, "time": 12.0})
-	canvas = game.get("_canvas")
-	plants = game.get("_plants")
-	for plant in plants:
-		var data2: Dictionary = plant
-		if String(data2["kind"]) != "rye":
+	game = await _m3_start("weeding", {"title": "Прополка", "count": 5, "time": 12.0})
+	for raw in _m3_weeding_plants(game):
+		var plant2: Dictionary = raw
+		if String(plant2.get("kind", "")) != "rye":
 			continue
-		await _pull_plant(canvas, data2["pos"])
+		var loc2: Array = plant2["local"]
+		_m3_pull_plant(game, Vector3(float(loc2[0]), float(loc2[1]), float(loc2[2])))
 		break
 	_check(float(game.get("_quality")) < 1.0,
 		"weeding/rye: колос ржи снизил качество (%.2f)" % float(game.get("_quality")))
-	plants = game.get("_plants")
-	for plant in plants:
-		var data3: Dictionary = plant
-		if String(data3["kind"]) != "weed" or bool(data3.get("pulled", false)):
+	for raw in _m3_weeding_plants(game):
+		var plant3: Dictionary = raw
+		if String(plant3.get("kind", "")) != "weed" or String(plant3.get("state", "")) != "idle":
 			continue
-		await _pull_plant(canvas, data3["pos"])
+		var loc3: Array = plant3["local"]
+		_m3_pull_plant(game, Vector3(float(loc3[0]), float(loc3[1]), float(loc3[2])))
 	_expect_value("ok", "weeding/rye")
 	_check(is_equal_approx(float(_result_dict().get("quality", 0.0)), 0.88),
 		"weeding/rye: одна рожина = 0.88 (%.2f)" % float(_result_dict().get("quality", 0.0)))
-	await _free_game(game)
 
 	# Провал по времени: маленький таймер, ничего не делаем.
-	game = _spawn("weeding")
-	await _open_game(game, {"title": "Прополка", "count": 3, "time": 0.5})
+	game = await _m3_start("weeding", {"title": "Прополка", "count": 3, "time": 0.5})
 	_ticks(game, 60)
 	_expect_value("fail", "weeding/timeout")
 	_check(int(_result_dict().get("left", 0)) > 0,
 		"weeding/timeout: left=%d (сорняки остались)" % int(_result_dict().get("left", 0)))
-	await _free_game(game)
 
-	# Отмена: Esc и кнопка.
-	game = _spawn("weeding")
-	await _open_game(game, {"title": "Прополка"})
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("weeding", {"title": "Прополка"})
+	_ticks(game, 10)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("weeding/cancel-esc")
-	await _free_game(game)
-
-	game = _spawn("weeding")
-	await _open_game(game, {"title": "Прополка"})
-	await _click_button(game, "Отмен")
-	_expect_cancelled("weeding/cancel-button")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()
 
 
 # ---------------------------------------------------------------------------
-# Торг (вне ui/minigames, но это тоже мини-игра)
+# Торг (3D у прилавка)
 # ---------------------------------------------------------------------------
 
 func _test_haggle() -> void:
-	var ctx := {"base_price": 100, "title": "Торг"}
-	var game = _spawn("haggle")
-	await _open_game(game, ctx)
-	await _layout_check(game, "haggle/ok")
+	var ctx := {"base_price": 100, "title": "Торг", "zone_seed": 424242}
+	var game = await _m3_start("haggle", ctx)
+	_m3_contract(game, "haggle/3d", "Торг")
 
 	# Успех: останавливаем бегунок в зелёной зоне, объявляем цену, подтверждаем.
 	var guard := 0
@@ -1812,10 +1727,9 @@ func _test_haggle() -> void:
 		var zone: Dictionary = game.call("zone_at", float(game.get("_position")))
 		if String(zone.get("value", "")) == "good":
 			break
-		_tick(game)
+		_m3_tick()
 		guard += 1
-	var button: Button = game.get("_action_button")
-	await _click(button.get_global_rect().get_center())
+	_m3_key(KEY_SPACE)
 	var result: Dictionary = game.get("_result")
 	_check(String(result.get("zone", "")) == "good",
 		"haggle: остановка в зелёной зоне (zone=%s)" % String(result.get("zone", "")))
@@ -1824,47 +1738,36 @@ func _test_haggle() -> void:
 		"цена %d, ожидалось 125 (base=%d, mult=%s)" % [
 			int(result.get("price", 0)), int(result.get("base_price", 0)), str(result.get("multiplier"))])
 	_check(not bool(game.get("_moving")), "haggle: после объявления цены бегунок стоит")
-	await _click(button.get_global_rect().get_center())
+	_m3_key(KEY_SPACE)
 	_once("haggle/ok")
 	var final_result := _result_dict()
 	_check(final_result.has("zone") and final_result.has("multiplier") and final_result.has("price")
 		and final_result.has("base_price"), "haggle: формат результата валиден",
 		"результат: %s" % str(final_result))
-	_note("торг: цена %d при базе %d, результат %s" % [
+	_note("торг 3D: цена %d при базе %d, результат %s; полный сценарий — tests/minigame_haggle_3d.gd" % [
 		int(final_result.get("price", 0)), int(final_result.get("base_price", 0)), str(final_result)])
-	await _free_game(game)
 
 	# Промах: остановка в красной зоне — цена минус 15%.
-	game = _spawn("haggle")
-	await _open_game(game, ctx)
+	game = await _m3_start("haggle", ctx)
 	guard = 0
 	while guard < 4000:
 		var zone2: Dictionary = game.call("zone_at", float(game.get("_position")))
 		if String(zone2.get("value", "")) == "walked":
 			break
-		_tick(game)
+		_m3_tick()
 		guard += 1
-	button = game.get("_action_button")
-	await _click(button.get_global_rect().get_center())
+	_m3_key(KEY_SPACE)
 	result = game.get("_result")
 	_check(String(result.get("zone", "")) == "walked",
 		"haggle/walked: остановка в красной зоне (zone=%s)" % String(result.get("zone", "")))
 	_check(int(result.get("price", 0)) == 85,
 		"haggle/walked: цена −15%% (price=%d)" % int(result.get("price", 0)))
-	await _click(button.get_global_rect().get_center())
+	_m3_key(KEY_SPACE)
 	_once("haggle/walked")
-	await _free_game(game)
 
-	# Отмена: Esc и кнопка «Уйти».
-	game = _spawn("haggle")
-	await _open_game(game, ctx)
-	await _press_key(KEY_ESCAPE)
+	# Отмена по Esc.
+	game = await _m3_start("haggle", ctx)
+	_m3_key(KEY_ESCAPE)
 	_expect_cancelled("haggle/cancel-esc")
-	await _free_game(game)
-
-	game = _spawn("haggle")
-	await _open_game(game, ctx)
-	await _click_button(game, "Уйти")
-	_expect_cancelled("haggle/cancel-button")
-	await _free_game(game)
+	await _m3_cleanup()
 	_mark_done()

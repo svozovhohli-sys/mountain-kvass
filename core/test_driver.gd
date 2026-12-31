@@ -483,6 +483,16 @@ func _live_do_action(action: Dictionary) -> bool:
 			await _live_fermenting()
 		"pouring":
 			await _live_pouring()
+		"baking":
+			await _live_baking()
+		"smoky":
+			await _live_smoky()
+		"packing":
+			await _live_packing()
+		"rubble":
+			await _live_rubble()
+		"haggle":
+			await _live_haggle()
 		"give":
 			_live_give(String(action.get("item", action.get("item_id", ""))), int(action.get("qty", 1)))
 		"text":
@@ -498,179 +508,389 @@ func _live_do_action(action: Dictionary) -> bool:
 	return false
 
 
-## Автопрополка для live-плейтеста: шлёт в поле мини-игры те же press/motion/
-## release, что делает мышь игрока (в локальных координатах поля), и тянет
-## каждый сорняк вверх. Колосья ржи не трогает.
-func _live_weeding() -> void:
-	var game: Node = null
-	for node in get_tree().get_nodes_in_group("ui_overlay"):
-		if node.has_method("is_open") and bool(node.call("is_open")) and node.get("_plants") != null:
-			game = node
-			break
-	if game == null:
-		_log("live: мини-игра прополки не открыта")
+# ---------------------------------------------------------------------------
+# Мини-игры 3D (Minigame3DBase): live-хелперы для агента-тестера
+# ---------------------------------------------------------------------------
+# Все игры станций теперь 3D (Minigame3DBase): у них нет 2D-холста/кнопок.
+# Хелперы ведут прицел (то же, что live-действие look), жмут ЛКМ/ПКМ и клавиши
+# через Input.parse_input_event — ровно как ручной ввод. Полное состояние
+# процесса агент видит в state.json → process3d (Minigame3DBase._debug_state()).
+
+## Открытый 3D-процесс нужного скрипта (иначе null).
+func _live_minigame3d(script_name: String) -> Minigame3DBase:
+	var game := Minigame3DBase.active()
+	if game == null or not _node_script_ends_with(game, script_name):
+		return null
+	return game
+
+
+## Константа скрипта мини-игры (локальные координаты целей на станке).
+func _live_3d_const(game: Minigame3DBase, key: String) -> Variant:
+	var script := game.get_script() as Script
+	if script == null:
+		return null
+	return script.get_script_constant_map().get(key, null)
+
+
+## Навести камеру игрока на локальную точку станка (как live-действие look).
+func _live_3d_aim(game: Minigame3DBase, local: Vector3) -> void:
+	if game.station == null or not is_instance_valid(game.station) or not game.station.is_inside_tree():
 		return
-	var plants: Array = game.get("_plants")
-	var pulled := 0
-	for i in range(plants.size() - 1, -1, -1):
-		var plant: Dictionary = plants[i]
-		if String(plant["kind"]) != "weed" or bool(plant["pulled"]):
-			continue
-		var at: Vector2 = plant["pos"]
-		var to := at - Vector2(0.0, 48.0)
-		var down := InputEventMouseButton.new()
-		down.button_index = MOUSE_BUTTON_LEFT
-		down.pressed = true
-		down.position = at
-		game.call("_on_field_input", down)
-		var move := InputEventMouseMotion.new()
-		move.position = to
-		move.global_position = to
-		move.relative = to - at
-		move.button_mask = MOUSE_BUTTON_MASK_LEFT
-		game.call("_on_field_input", move)
-		var up := InputEventMouseButton.new()
-		up.button_index = MOUSE_BUTTON_LEFT
-		up.pressed = false
-		up.position = to
-		game.call("_on_field_input", up)
-		pulled += 1
-		await get_tree().process_frame
-	_log("live: прополка — дёрнуто %d сорняков, осталось %s" % [pulled, str(game.get("_weeds_left"))])
-
-
-## Помешивание сусла для live-плейтеста: держит ЛКМ и водит курсор по кругу
-## внутри котла (2.6 рад/с — середина «спокойного» коридора 1.2–4.5).
-func _live_brewing() -> void:
-	var game: Node = null
-	for node in get_tree().get_nodes_in_group("ui_overlay"):
-		if node.has_method("is_open") and bool(node.call("is_open")) \
-				and node.get("_progress") != null and node.get("_holding") != null:
-			game = node
-			break
-	if game == null:
-		_log("live: варка сусла не открыта")
+	var player := _find_player() as Node3D
+	if player == null:
 		return
-	var canvas := game.get("_canvas") as Control
-	var vp_scale := get_viewport().get_screen_transform().get_scale().x
-	var pot := Vector2(200.0, 112.0)
-	var to_window := func(local: Vector2) -> Vector2:
-		return (canvas.get_global_transform() * local) * vp_scale
-	_log("live: варка — канва %s, кот в окне %s, vp_scale=%.4f" % [
-		str(canvas.get_global_rect()), str(to_window.call(pot)), vp_scale])
-	_live_button(1, true, to_window.call(pot + Vector2(0.0, -44.0)))
-	var t := 0.0
-	var frames := 0
-	var finished := false
-	while frames < 60 * 40:
-		await get_tree().process_frame
-		frames += 1
-		t += get_process_delta_time()
-		if not is_instance_valid(game) or not bool(game.call("is_open")) or bool(game.get("_finished")):
-			finished = true
-			break
-		var local := pot + Vector2(cos(t * 2.6), sin(t * 2.6)) * 44.0
-		var vp: Vector2 = canvas.get_global_transform() * local
-		get_viewport().warp_mouse(vp)
-		var mv := InputEventMouseMotion.new()
-		mv.position = vp * vp_scale
-		mv.global_position = mv.position
-		mv.button_mask = MOUSE_BUTTON_MASK_LEFT
-		Input.parse_input_event(mv)
-	_live_button(1, false, to_window.call(pot))
-	var progress := float(game.get("_progress")) if is_instance_valid(game) else -1.0
-	_log("live: варка — прогресс=%.2f, finished=%s" % [progress, str(finished)])
+	var target: Vector3 = game.station.to_global(local)
+	var head: Variant = player.get("head")
+	var cam_pos := player.global_position + Vector3(0.0, 1.65, 0.0)
+	if head is Node3D:
+		cam_pos = (head as Node3D).global_position
+	var d := target - cam_pos
+	player.rotation.y = atan2(-d.x, -d.z)
+	if head is Node3D:
+		(head as Node3D).rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+	if game.has_method("_update_aim"):
+		game.call("_update_aim")
 
 
-## Открытая мини-игра, у которой есть все перечисленные поля (иначе null).
-func _live_minigame(props: Array) -> Node:
-	for node in get_tree().get_nodes_in_group("ui_overlay"):
-		if not (node.has_method("is_open") and bool(node.call("is_open"))):
-			continue
-		var ok := true
-		for prop in props:
-			if node.get(prop) == null:
-				ok = false
-				break
-		if ok:
-			return node
-	return null
+func _live_3d_click(button: int = MOUSE_BUTTON_LEFT) -> void:
+	var pos := get_viewport().get_mouse_position()
+	_live_button(button, true, pos)
+	_live_button(button, false, pos)
 
 
-func _live_minigame_done(game: Node) -> bool:
-	return not is_instance_valid(game) or not bool(game.call("is_open")) or bool(game.get("_finished"))
+func _live_3d_tap(code: int) -> void:
+	for pressed: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.pressed = pressed
+		ev.echo = false
+		Input.parse_input_event(ev)
 
 
-## Охлаждение сусла: жмёт «Размешать / Остудить», пока жар не войдёт в коридор
-## 22–28 °C с запасом. Порог 28.6: даже максимальный разброс −5.5 °C от него даёт
-## 23.1 °C — коридор удержится секунду до остывания ниже 22 °C.
-func _live_cooling() -> void:
-	var game := _live_minigame(["_temp", "_stir_button"])
-	if game == null:
-		_log("live: охлаждение не открыто")
-		return
-	var button := game.get("_stir_button") as Button
-	var frames := 0
-	while frames < 60 * 90 and not _live_minigame_done(game):
-		await get_tree().process_frame
-		frames += 1
-		if float(game.get("_temp")) > 28.6 and button != null and not button.disabled:
-			button.pressed.emit()
-	_log("live: охлаждение — темп=%.1f" % (float(game.get("_temp")) if is_instance_valid(game) else -1.0))
+func _live_3d_done(game: Minigame3DBase) -> bool:
+	return not is_instance_valid(game) or not game.is_open()
 
 
-## Брожение в бочке: сбивает пену при подходе к краю и стравливает газ в зелёной
-## зоне давления (52–66%). Кнопки мини-игры зовутся их же обработчиками.
-func _live_fermenting() -> void:
-	var game := _live_minigame(["_foam", "_pressure", "_vent_button"])
-	if game == null:
-		_log("live: брожение не открыто")
-		return
-	var frames := 0
-	while frames < 60 * 30 and not _live_minigame_done(game):
-		await get_tree().process_frame
-		frames += 1
-		if float(game.get("_foam")) >= 55.0:
-			game.call("_skim")
-		var pressure := float(game.get("_pressure"))
-		if pressure >= 52.0 and pressure <= 66.0:
-			game.call("_vent")
-	_log("live: брожение — прогресс=%.0f, качество=%.2f" % [
-		float(game.get("_progress")) if is_instance_valid(game) else -1.0,
-		float(game.get("_quality")) if is_instance_valid(game) else -1.0])
+func _live_3d_extra(game: Minigame3DBase) -> Dictionary:
+	if not is_instance_valid(game):
+		return {}
+	return game.call("_debug_state") as Dictionary
 
 
-## Розлив по бутылкам: ведёт ведро мышью к каждой бутылке и держит ЛКМ ~1.40 с
-## (налив ≈0.80 при риске 0.72, перелив 1.0 не достигается).
+## Розлив: ведёт прицел по бутылкам и держит ЛКМ до риски FULL_FILL (0.72).
 func _live_pouring() -> void:
-	var game := _live_minigame(["_fills", "_canvas"])
+	var game := _live_minigame3d("pouring_minigame.gd")
 	if game == null:
-		_log("live: розлив не открыт")
+		_log("live: 3D-розлив не открыт")
 		return
-	var canvas := game.get("_canvas") as Control
-	var vp_scale := get_viewport().get_screen_transform().get_scale().x
-	for x: float in [96.0, 240.0, 384.0]:
-		if _live_minigame_done(game):
+	var bottle_x: Variant = _live_3d_const(game, "BOTTLE_X")
+	var ty := float(_live_3d_const(game, "BOTTLE_TARGET_Y"))
+	var tz := float(_live_3d_const(game, "BOTTLE_Z"))
+	if not (bottle_x is Array):
+		_log("live: розлив — нет констант целей")
+		return
+	for i in (bottle_x as Array).size():
+		if _live_3d_done(game):
 			break
-		var vp: Vector2 = canvas.get_global_transform() * Vector2(x, 150.0)
-		get_viewport().warp_mouse(vp)
-		var mv := InputEventMouseMotion.new()
-		mv.position = vp * vp_scale
-		mv.global_position = mv.position
-		Input.parse_input_event(mv)
+		_live_3d_aim(game, Vector3(float((bottle_x as Array)[i]), ty, tz))
 		await get_tree().process_frame
-		await get_tree().process_frame
-		_live_button(1, true, vp * vp_scale)
-		var t := 0.0
+		_live_button(1, true, get_viewport().get_mouse_position())
 		var frames := 0
-		while t < 1.40 and frames < 240 and not _live_minigame_done(game):
+		while frames < 60 * 4 and not _live_3d_done(game):
 			await get_tree().process_frame
 			frames += 1
-			t += get_process_delta_time()
-		_live_button(1, false, vp * vp_scale)
+			if float((game.get("_fills") as Array)[i]) >= 0.72:
+				break
+		_live_button(1, false, get_viewport().get_mouse_position())
 		await get_tree().process_frame
+	_log("live: розлив 3D — fills=%s" % str(_live_3d_extra(game).get("fills", [])))
+
+
+## Охлаждение: жмёт ЛКМ по котлу, пока жар не войдёт в коридор 22–28 °C.
+func _live_cooling() -> void:
+	var game := _live_minigame3d("cooling_minigame.gd")
+	if game == null:
+		_log("live: 3D-охлаждение не открыто")
+		return
+	var boiler: Variant = _live_3d_const(game, "BOILER_TARGET")
+	if not (boiler is Vector3):
+		_log("live: охлаждение — нет цели котла")
+		return
+	_live_3d_aim(game, boiler as Vector3)
+	var frames := 0
+	while frames < 60 * 90 and not _live_3d_done(game):
 		await get_tree().process_frame
-	_log("live: розлив — %s" % (str(game.get("_fills")) if is_instance_valid(game) else "закрыт"))
+		frames += 1
+		if not _live_3d_done(game) and float(game.get("_temp")) > 28.6:
+			_live_3d_aim(game, boiler as Vector3)
+			_live_3d_click()
+	_log("live: охлаждение 3D — темп=%.1f" % float(_live_3d_extra(game).get("temp", -1.0)))
+
+
+## Варка: auto_stir просто дожидается конца; ручная — держит ЛКМ и ведёт прицел
+## по кругу радиуса 0.19 вокруг POT_CENTER со скоростью 2.6 рад/с.
+func _live_brewing() -> void:
+	var game := _live_minigame3d("brewing_minigame.gd")
+	if game == null:
+		_log("live: 3D-варка сусла не открыта")
+		return
+	var center_v: Variant = _live_3d_const(game, "POT_CENTER")
+	if not (center_v is Vector3):
+		_log("live: варка — нет центра котла")
+		return
+	var center := center_v as Vector3
+	var auto_stir := bool(game.get("_auto_stir"))
+	var holding := false
+	var angle := 0.0
+	var frames := 0
+	if not auto_stir:
+		_live_3d_aim(game, center)
+		await get_tree().process_frame
+		_live_button(1, true, get_viewport().get_mouse_position())
+		holding = true
+	while frames < 60 * 40 and not _live_3d_done(game):
+		if not auto_stir:
+			angle += get_process_delta_time() * 2.6
+			_live_3d_aim(game, center + Vector3(cos(angle), 0.0, sin(angle)) * 0.19)
+		await get_tree().process_frame
+		frames += 1
+	if holding and is_instance_valid(game):
+		_live_button(1, false, get_viewport().get_mouse_position())
+	var extra := _live_3d_extra(game)
+	_log("live: варка 3D — прогресс=%.2f, качество=%.2f, авто=%s" % [
+		float(extra.get("progress", -1.0)), float(extra.get("quality", -1.0)), str(auto_stir)])
+
+
+## Брожение: сбивает пену Пробелом и стравливает газ G в зелёной зоне (52–66%).
+func _live_fermenting() -> void:
+	var game := _live_minigame3d("fermenting_minigame.gd")
+	if game == null:
+		_log("live: 3D-брожение не открыто")
+		return
+	var frames := 0
+	while frames < 60 * 30 and not _live_3d_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if _live_3d_done(game):
+			break
+		if float(game.get("_foam")) >= 55.0:
+			_live_3d_tap(KEY_SPACE)
+		var pressure := float(game.get("_pressure"))
+		if pressure >= 52.0 and pressure <= 66.0:
+			_live_3d_tap(KEY_G)
+	var extra := _live_3d_extra(game)
+	_log("live: брожение 3D — прогресс=%.0f, качество=%.2f" % [
+		float(extra.get("progress", -1.0)), float(extra.get("quality", -1.0))])
+
+
+## Прополка: наводится на каждый сорняк и держит ЛКМ до выдёргивания. Рожь не трогает.
+func _live_weeding() -> void:
+	var game := _live_minigame3d("weeding_minigame.gd")
+	if game == null:
+		_log("live: 3D-прополка не открыта")
+		return
+	var pulled := 0
+	var frames := 0
+	while frames < 60 * 60 and not _live_3d_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if _live_3d_done(game):
+			break
+		var extra := _live_3d_extra(game)
+		var target: Variant = null
+		for raw in extra.get("plant_list", []):
+			var plant: Dictionary = raw
+			if String(plant.get("kind", "")) == "weed" and String(plant.get("state", "")) == "idle":
+				target = plant.get("local")
+				break
+		if not (target is Array):
+			break
+		var loc: Array = target as Array
+		var left_before := int(extra.get("weeds_left", 0))
+		_live_3d_aim(game, Vector3(float(loc[0]), float(loc[1]), float(loc[2])))
+		await get_tree().process_frame
+		frames += 1
+		_live_button(1, true, get_viewport().get_mouse_position())
+		var hold := 0
+		while hold < 240 and not _live_3d_done(game):
+			await get_tree().process_frame
+			hold += 1
+			frames += 1
+			if int(game.get("_weeds_left")) < left_before:
+				break
+		_live_button(1, false, get_viewport().get_mouse_position())
+		pulled += 1
+	var extra2 := _live_3d_extra(game)
+	_log("live: прополка 3D — дёрнуто %d сорняков, осталось %s" % [
+		pulled, str(extra2.get("weeds_left", "?"))])
+
+
+## Выпечка: полено → топка, жар в «тепло»; кочерга сбивает перегрев.
+func _live_baking() -> void:
+	var game := _live_minigame3d("baking_minigame.gd")
+	if game == null:
+		_log("live: 3D-выпечка не открыта")
+		return
+	var firebox: Variant = _live_3d_const(game, "FIREBOX")
+	var rake_t: Variant = _live_3d_const(game, "RAKE_TARGET_CENTER")
+	var slots: Variant = _live_3d_const(game, "LOG_SLOTS")
+	if not (firebox is Vector3) or not (rake_t is Vector3):
+		_log("live: выпечка — нет целей печи")
+		return
+	var frames := 0
+	var used_rake := false
+	while frames < 60 * 60 and not _live_3d_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if _live_3d_done(game):
+			break
+		var heat := float(game.get("_heat"))
+		var stoke := float(game.get("_stoke"))
+		if bool(game.get("_rake_held")):
+			if heat <= 0.48:
+				_live_3d_aim(game, firebox as Vector3)
+				_live_3d_click(MOUSE_BUTTON_RIGHT)
+			else:
+				_live_3d_aim(game, firebox as Vector3)
+				_live_button(1, true, get_viewport().get_mouse_position())
+				for _k in 6:
+					await get_tree().process_frame
+					frames += 1
+				_live_button(1, false, get_viewport().get_mouse_position())
+				used_rake = true
+		elif heat > 0.62 and stoke > 0.42:
+			_live_3d_aim(game, rake_t as Vector3)
+			await get_tree().process_frame
+			frames += 1
+			_live_3d_click()
+		elif stoke < 0.33 and int(game.get("_logs_left")) > 0 and int(game.get("_held_log")) < 0 \
+				and (game.get("_flying") as Array).is_empty():
+			var taken: Array = game.get("_log_taken")
+			var burned: Array = game.get("_log_burned")
+			var index := -1
+			for i in taken.size():
+				if not bool(taken[i]) and not bool(burned[i]) and i != int(game.get("_held_log")):
+					index = i
+					break
+			if index >= 0 and slots is Array and index < (slots as Array).size():
+				_live_3d_aim(game, (slots as Array)[index] as Vector3)
+				await get_tree().process_frame
+				frames += 1
+				_live_3d_click()
+				_live_3d_aim(game, firebox as Vector3)
+				await get_tree().process_frame
+				frames += 1
+				_live_3d_click()
+	var extra := _live_3d_extra(game)
+	_log("live: выпечка 3D — выпечка=%.0f, качество=%.2f, кочерга=%s" % [
+		float(extra.get("bake", -1.0)), float(extra.get("quality", -1.0)), str(used_rake)])
+
+
+## Дымок: бьёт Пробелом только на ровном гуле (|hum − 0.5| ≤ 0.05).
+func _live_smoky() -> void:
+	var game := _live_minigame3d("smoky_honey_minigame.gd")
+	if game == null:
+		_log("live: 3D-дымок не открыт")
+		return
+	var frames := 0
+	while frames < 60 * 45 and not _live_3d_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if _live_3d_done(game):
+			break
+		if absf(float(game.call("_hum")) - 0.5) <= 0.05:
+			_live_3d_tap(KEY_SPACE)
+	var extra := _live_3d_extra(game)
+	_log("live: дымок 3D — качество=%.2f, ступеней=%d" % [
+		float(extra.get("final_quality", -1.0)), int(extra.get("level", -1))])
+
+
+## Ящик «Дюжина»: высокие — в средний ряд, низкие — в крайние.
+func _live_packing() -> void:
+	var game := _live_minigame3d("packing_dozen_minigame.gd")
+	if game == null:
+		_log("live: 3D-упаковка не открыта")
+		return
+	var middle := [4, 5, 6, 7]
+	var edge := [0, 1, 2, 3, 8, 9, 10, 11]
+	var frames := 0
+	while frames < 60 * 45 and not _live_3d_done(game):
+		var queue: Array = game.get("_queue")
+		var placed: Array = game.get("_placed")
+		if placed.size() >= queue.size():
+			break
+		var tall := bool(queue[placed.size()])
+		var slot := -1
+		if tall and not middle.is_empty():
+			slot = int(middle.pop_front())
+		elif not tall and not edge.is_empty():
+			slot = int(edge.pop_front())
+		elif not middle.is_empty():
+			slot = int(middle.pop_front())
+		else:
+			slot = int(edge.pop_front())
+		_live_3d_aim(game, game.call("slot_target_local", slot) as Vector3)
+		await get_tree().process_frame
+		frames += 1
+		_live_3d_click()
+		await get_tree().process_frame
+		frames += 1
+	var extra := _live_3d_extra(game)
+	_log("live: упаковка 3D — уложено=%d, качество=%.2f" % [
+		int(extra.get("placed", -1)), float(extra.get("quality", -1.0))])
+
+
+## Завал: убирает доступные брёвна с верхнего ряда.
+func _live_rubble() -> void:
+	var game := _live_minigame3d("clearing_rubble_minigame.gd")
+	if game == null:
+		_log("live: 3D-завал не открыт")
+		return
+	var frames := 0
+	while frames < 60 * 45 and not _live_3d_done(game):
+		var index := -1
+		for i in 7:
+			if bool(game.call("_is_available", i)):
+				index = i
+				break
+		if index < 0:
+			break
+		_live_3d_aim(game, game.call("_slot", index) as Vector3)
+		await get_tree().process_frame
+		frames += 1
+		_live_3d_click()
+		await get_tree().process_frame
+		frames += 1
+	var extra := _live_3d_extra(game)
+	_log("live: завал 3D — убрано=%d, качество=%.2f" % [
+		int(extra.get("removed", -1)), float(extra.get("quality", -1.0))])
+
+
+## Торг: останавливает бегунок в зелёной зоне и забирает выручку.
+func _live_haggle() -> void:
+	var game := _live_minigame3d("haggle_minigame.gd")
+	if game == null:
+		_log("live: 3D-торг не открыт")
+		return
+	var frames := 0
+	while frames < 60 * 25 and not _live_3d_done(game):
+		await get_tree().process_frame
+		frames += 1
+		if _live_3d_done(game):
+			break
+		if bool(game.get("_price_named")):
+			_live_3d_tap(KEY_SPACE)
+			break
+		var zone: Dictionary = game.call("zone_at", float(game.get("_position")))
+		if String(zone.get("value", "")) == "good":
+			_live_3d_tap(KEY_SPACE)
+	await get_tree().process_frame
+	if not _live_3d_done(game) and bool(game.get("_price_named")):
+		_live_3d_tap(KEY_SPACE)
+	var result: Dictionary = game.get("_result") if is_instance_valid(game) else {}
+	_log("live: торг 3D — зона=%s, цена=%d" % [
+		String(result.get("zone", "?")), int(result.get("price", 0))])
 
 
 ## Выдать предметы для live-плейтеста (как из мира: руки → тачка → физ. проп у ног).
