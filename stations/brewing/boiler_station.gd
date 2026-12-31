@@ -13,8 +13,11 @@ extends StationInteractable
 ## закваска «сварится». Температура партии живёт в WorldState.batch_quality
 ## ["wort_temp"] и снижается САМА по игровому времени: 18 реальных минут = 24
 ## игровых часа (valley.DAY_LENGTH_SECONDS), то есть 45 реальных секунд на час.
-## [E] на котле размешивает сусло (или обдаёт холодной водой) — минус 8 °C за
-## взмах, чтобы игрок не ждал впустую. Сон (advance_day) остужает партию сразу.
+## [E] на котле — 3D-процесс «Охлаждение сусла» (ui/minigames/cooling_minigame.gd):
+## ЛКМ/Q/Пробел по котлу или ложке-мешалке сбивают ~4.5 °C, в коридоре 22–28 °C
+## надо удержать сусло секунду. Headless — обычное «размешать» (−8 °C).
+## Взрыв 3D-процесса (таймер вдали / качество <20% вдали) ломает котёл: ремонт
+## 1 доска + 1 лом (BREAKDOWN_COST), сырьё сгорает. Сон (advance_day) остужает партию сразу.
 ##
 ## Фаза 2.2: скрафченная «Мешалка сусла» (machine_id = auto_stirrer) крутит
 ## лопасти сама и обдувает сусло холодным воздухом: новой партии этап охлаждения
@@ -51,6 +54,11 @@ const AUTO_STIRRER := "auto_stirrer"
 ## Добавки сусла: сорт → предмет инвентаря (списывается 1 шт.).
 const ADDITIVE_ITEM := {"berry": "forest_berries", "herbal": "wild_herbs"}
 
+## Поломка котла из-за перегрева/взрыва 3D-процесса (не шторм): чинится
+## 1 доской и 1 ломом. Хранится в payload станка рядом с broken.
+const BREAKDOWN_COST := {"boards": 1, "scrap_metal": 1}
+const BREAKDOWN_REASON := "burnout"
+
 var _upgrade_visual: Node3D
 
 
@@ -66,6 +74,9 @@ func _ready() -> void:
 	# Ночь/сон остужают партию мгновенно: ждать 2 игровых часа у котла ночью глупо.
 	if not EventBus.day_changed.is_connected(_on_day_changed):
 		EventBus.day_changed.connect(_on_day_changed)
+	EventBus.game_loaded.connect(_refresh_broken_visual)
+	EventBus.station_changed.connect(_on_station_changed)
+	_refresh_broken_visual()
 
 
 func _exit_tree() -> void:
@@ -95,6 +106,8 @@ func alt_interact(_player: Node) -> void:
 
 
 func get_prompt(player: Node) -> String:
+	if _minigame is Minigame3DBase and _minigame.is_open():
+		return (_minigame as Minigame3DBase).prompt_text()
 	if is_broken():
 		return repair_prompt()
 	var temp := wort_temp()
@@ -109,6 +122,75 @@ func get_prompt(player: Node) -> String:
 	if not has_input(WATER):
 		return "[E] Нужно ведро воды"
 	return super.get_prompt(player)
+
+
+## Котёл сломан именно перегревом/взрывом 3D-процесса (ремонт: доска + лом).
+func is_burnout_broken() -> bool:
+	if not is_broken() or not Ids.is_valid_id(station_id):
+		return false
+	var payload: Variant = WorldState.get_station(station_id).get("payload", {})
+	return payload is Dictionary and String((payload as Dictionary).get("broken_reason", "")) == BREAKDOWN_REASON
+
+
+func repair_cost_text() -> String:
+	if is_burnout_broken():
+		return "1 доска, 1 лом"
+	return super.repair_cost_text()
+
+
+func repair_prompt() -> String:
+	if is_burnout_broken():
+		var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(), BREAKDOWN_COST)
+		if missing.is_empty():
+			return "[E] Починить котёл — 1 доска, 1 лом"
+		return "[E] Починить котёл (нужно: %s)" % missing
+	return super.repair_prompt()
+
+
+func repair_broken() -> bool:
+	if is_burnout_broken():
+		if not StoryQuestsScript.consume_items(_item_tree(), _item_origin(), BREAKDOWN_COST):
+			EventBus.notification.emit("Для починки котла не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), BREAKDOWN_COST))
+			return false
+		WorldState.apply_intent({
+			"action": "set_station",
+			"station_id": station_id,
+			"data": {"payload": {"broken": false, "broken_reason": ""}},
+		})
+		EventBus.notification.emit("Котёл починен.")
+		StoryQuestsScript.check_storm_done()
+		return true
+	return super.repair_broken()
+
+
+## Процесс сорван взрывом: горячая партия сгорает (сусло выкипело, вёдра сусла
+## у станка — в утиль), котёл ломается до ремонта 1 доской и 1 ломом.
+func _on_process_broken(_info: Dictionary) -> void:
+	var burned := count_input(WORT)
+	if burned > 0:
+		take_input(WORT, burned)
+	for key: String in ["wort_temp", "boil", "boil_quality", "additive"]:
+		WorldState.batch_quality.erase(key)
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
+	})
+	EventBus.notification.emit("Котёл сломался! Починить: 1 доска, 1 лом")
+
+
+func _on_station_changed(id: String) -> void:
+	if id == station_id:
+		_refresh_broken_visual()
+
+
+func _refresh_broken_visual() -> void:
+	Minigame3DBase.apply_broken_visual(self, is_broken())
+
+
+func world_pin_anchor() -> Vector3:
+	return to_global(Vector3(0.0, 1.95, 0.35))
 
 
 ## Пока сусло горячее, [E] — это охлаждение (мини-игра «Охлаждение»).
@@ -136,9 +218,10 @@ func _make_context(player: Node) -> Dictionary:
 	ctx["origin"] = global_position
 	if is_wort_hot():
 		ctx["title"] = "Охлаждение сусла"
-		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай, пока термометр не упадёт."
+		ctx["hint"] = "Поймай коридор 22–28 °C и удержи его секунду. Размешивай ложкой или у котла, пока термометр не упадёт."
 		# Термометр мини-игры стартует с реальной температуры партии, а не всегда с 90 °C.
 		ctx["temp"] = wort_temp()
+		ctx["time_limit"] = CoolingScript.TIME_LIMIT
 	else:
 		ctx["title"] = "Кипячение сусла"
 		ctx["hint"] = "Держи огонь и температуру 88–96 °C, мешай, чтобы пена не убежала."

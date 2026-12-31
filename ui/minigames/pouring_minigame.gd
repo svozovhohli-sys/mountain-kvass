@@ -1,232 +1,377 @@
 class_name PouringMinigame
-extends "res://ui/minigames/warm_minigame.gd"
-## «Розлив по бутылкам»: налив из ведра мышкой.
+extends Minigame3DBase
+## Розлив кваса по бутылкам у стола розлива (3D-версия, `Minigame3DBase`).
 ##
-## Игрок таскает ведро с квасом над тремя бутылками: ведро идёт за курсором по X,
-## зажатая ЛКМ плавно наклоняет его и льёт янтарную струю вниз. Попал в горлышко —
-## уровень в бутылке растёт (с лёгкой пеной); пролил мимо — лужа на столе;
-## перелил выше горлышка — пена и порча качества.
+## Игрок стоит у стола от первого лица, прицел в центре. На столе три бутылки,
+## над ними по рельсе ездит ведро-налив и 3D-рычаг «Готово» справа. ЛКМ (Q) —
+## держать и вести прицелом: ведро едет за прицелом и льёт в бутылку под ним;
+## мимо — лужа на столе, перелив > 1.0 — пена. Все три ≥ 0.72 — автоконец;
+## «Готово» (E, либо Q/ЛКМ по рычагу) — при любой ≥ 0.30.
 ##
-## Рама, панель, масштаб и Esc/«Отмена» — от `WarmMinigame` (тёплый стиль этапов),
-## поэтому для станции это обычный `MinigameBase`, как и прочие мини-игры.
-##
-## Контракт результата тот же, что был у «бегунка» розлива, — цены и тесты не
-## ломаются: `finished({"value": "ok"|"thin"|"foam", "label": String, "fill": float})`.
-## Игра заканчивается автозавершением (все три бутылки налиты до риски) или
-## кнопкой «Готово», доступной, как только в любой бутылке наберётся `READY_FILL`.
+## Правила 1:1 со старой 2D-версией: налив 0..1.22, FULL_FILL 0.72,
+## READY_FILL 0.30, THIN_FILL 0.58, OVERFILL 1.0, скорость 0.62/с.
+## Результат: {value:"ok"|"thin"|"foam", label, fill}; таймаут у стола —
+## тот же формат + quality=0. Таймер 45 с: истёк вдали (≥4 м) или качество
+## <20% вдали — взрыв и поломка стола до ремонта (1 доска + 1 лом).
 
-const CANVAS_SIZE := Vector2(480.0, 260.0)
 const BOTTLE_COUNT := 3
-## Центры бутылок по X, дно, плечи (низ горлышка) и верх горлышка.
-const BOTTLE_X := [96.0, 240.0, 384.0]
-const BOTTLE_BOTTOM := 236.0
-const BOTTLE_BODY_TOP := 156.0
-const BOTTLE_NECK_TOP := 136.0
-const BOTTLE_BODY_HALF := 29.0
-const BOTTLE_NECK_HALF := 10.0
-const BOTTLE_LIP_HALF := 14.0
-## Кромка стола: бутылки стоят на ней, лужи от пролитого — тоже.
-const TABLE_Y := 232.0
-
-## Риска «идеал» (доля высоты тулова) и зелёная зона вокруг неё.
-const IDEAL_FILL := 0.72
-const IDEAL_FROM := 0.66
-const IDEAL_TO := 0.82
-## Пена показывается уже при подходе к горлышку (доля налива).
-const FOAM_FROM := 0.88
-
-## Струя попадает в бутылку, если её X ближе этого к центру горлышка.
-const CATCH_HALF := 15.0
-## Скорость налива (доля тулова в секунду) и предел перелива в горлышко.
 const POUR_RATE := 0.62
 const MAX_FILL := 1.22
-## Налито «до риски» — бутылка готова; автозавершение, когда готовы все.
 const FULL_FILL := 0.72
-## Хоть что-то налито — можно жать «Готово».
 const READY_FILL := 0.30
-## Пороги итоговой оценки по среднему наливу.
 const THIN_FILL := 0.58
-## Больше единицы — квас ушёл в горлышко, это уже пена.
 const OVERFILL_FILL := 1.0
-
-## Точка слива ведра (правый край горловины) и пределы его хода по X.
-const BUCKET_Y := 66.0
-## Ведро висит левее точки слива на всю ширину, поэтому левый предел — с запасом.
-const BUCKET_MIN_X := 62.0
-const BUCKET_MAX_X := 440.0
-const BUCKET_MAX_TILT := 0.55
-## Наклон меньше этого — струи ещё нет (ведро только приподнялось).
+const FOAM_FROM := 0.88
 const POUR_TILT_FROM := 0.2
+const BUCKET_MAX_TILT := 0.5
+const TIME_LIMIT := 45.0
 
-const HINT := "Веди ведро мышкой над бутылками и зажми ЛКМ, чтобы налить квас до риски. Мимо — лужа, выше горлышка — пена."
+## Локальные координаты станка (стол смотрит в +Z модели, столешница y = 0.86).
+const TABLE_Y := 0.86
+const BOTTLE_X := [-0.36, 0.0, 0.36]
+const BOTTLE_Z := 0.29
+const BOTTLE_TARGET_Y := 1.05
+const BOTTLE_MOUTH_Y := 0.305
+const BOTTLE_TARGET_RADIUS := 0.14
+const BUCKET_Y := 1.40
+const BUCKET_Z := 0.30
+const LEVER_POS := Vector3(0.63, 0.86, 0.30)
+const LEVER_TARGET := Vector3(0.63, 1.05, 0.30)
+const LEVER_RADIUS := 0.14
+const PIN_LOCAL := Vector3(0.0, 1.85, 0.15)
 
-const COL_WALL := Color(0.36, 0.27, 0.18)
-const COL_TABLE := Color(0.50, 0.35, 0.21)
-const COL_TABLE_EDGE := Color(0.32, 0.21, 0.12)
-const COL_GLASS := Color(0.44, 0.52, 0.40)
-const COL_GLASS_LIGHT := Color(0.58, 0.66, 0.52)
-const COL_OUTLINE := Color(0.13, 0.10, 0.06)
-const COL_SHINE := Color(1.0, 1.0, 1.0, 0.22)
-const COL_LIQUID := Color(0.78, 0.45, 0.11)
-const COL_LIQUID_DARK := Color(0.60, 0.32, 0.07)
-const COL_SURFACE := Color(0.95, 0.72, 0.30)
-const COL_FOAM := Color(0.97, 0.95, 0.86)
-const COL_FOAM_ZONE := Color(0.97, 0.94, 0.84, 0.16)
-const COL_IDEAL_BAND := Color(0.42, 0.78, 0.34, 0.26)
-const COL_IDEAL_MARK := Color(0.62, 0.92, 0.44)
-const COL_STREAM := Color(0.86, 0.55, 0.16, 0.90)
-const COL_STREAM_LIGHT := Color(0.99, 0.84, 0.52, 0.85)
-const COL_PUDDLE := Color(0.66, 0.38, 0.10, 0.75)
-const COL_AIM := Color(1.0, 0.96, 0.86, 0.16)
-const COL_METAL := Color(0.62, 0.64, 0.63)
-const COL_METAL_DARK := Color(0.38, 0.40, 0.40)
+const COL_GOOD := Color(0.42, 0.72, 0.32)
+const COL_WARM := Color(0.86, 0.56, 0.20)
+const COL_HOT := Color(0.78, 0.22, 0.12)
 
-var _canvas: Control
-var _done_button: Button
-## Уровень в бутылках: 0 — пусто, 1 — по плечи, > 1 — пена в горлышке.
 var _fills: Array[float] = []
-## Лужи от пролитого мимо: {"x": float, "r": float}.
 var _puddles: Array[Dictionary] = []
-var _bucket_x := 240.0
+var _time := 0.0
 var _tilt := 0.0
 var _pouring := false
-var _done := false
-var _status_key := ""
+var _primary_down := false
+var _finished := false
+var _bucket_x := 0.0
+var _lever_pull := 0.0
+
+## Визуал: бутылки (стекло, жидкость, пена), ведро, струя, рычаг, лужи.
+var _bottle_nodes: Array[Node3D] = []
+var _liquid_nodes: Array[MeshInstance3D] = []
+var _foam_nodes: Array[Node3D] = []
+var _bucket_node: Node3D = null
+var _stream_node: MeshInstance3D = null
+var _lever_arm: Node3D = null
+var _puddle_mesh: CylinderMesh = null
+var _puddle_mat: StandardMaterial3D = null
+var _liquid_mat: StandardMaterial3D = null
+var _foam_mat: StandardMaterial3D = null
+var _stream_mat: StandardMaterial3D = null
 
 
-func _default_title() -> String:
-	return "Розлив по бутылкам"
-
-
-## Headless (тесты, сервер): станция берёт этот результат вместо игры.
 func auto_result() -> Dictionary:
 	return {"value": "ok", "label": "Ровно", "fill": 0.72}
 
 
-## Тёплая игра с мышью в headless не открывается: станция берёт `auto_result()`.
-func skip_in_headless() -> bool:
-	return true
-
-
 # ---------------------------------------------------------------------------
-# Построение и открытие
+# Сборка 3D-сцены у стола розлива
 # ---------------------------------------------------------------------------
 
-func _build_content(content: VBoxContainer) -> void:
-	_canvas = _make_canvas(CANVAS_SIZE)
-	_canvas.draw.connect(_on_canvas_draw)
-	_canvas.gui_input.connect(_on_canvas_input)
-	content.add_child(_canvas)
-
-	_done_button = _make_button("Готово", Vector2(180, 40))
-	_done_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_done_button.pressed.connect(_on_done_pressed)
-	content.add_child(_done_button)
-
-
-func _on_open() -> void:
-	if not context.has("hint"):
-		_hint_label.text = HINT
+func _build_scene() -> void:
 	_fills.clear()
 	for i in BOTTLE_COUNT:
 		_fills.append(0.0)
 	_puddles.clear()
-	_bucket_x = float(BOTTLE_X[BOTTLE_COUNT / 2])
+	_time = 0.0
 	_tilt = 0.0
 	_pouring = false
-	_done = false
-	_status_key = ""
-	_done_button.text = String(context.get("button", "Готово"))
-	_done_button.disabled = true
-	_update_status()
-	_canvas.queue_redraw()
+	_primary_down = false
+	_finished = false
+	_bucket_x = float(BOTTLE_X[1])
+	_lever_pull = 0.0
+	_bottle_nodes.clear()
+	_liquid_nodes.clear()
+	_foam_nodes.clear()
+	_bucket_node = null
+	_stream_node = null
+	_lever_arm = null
+	if _world_root == null:
+		return
+	_make_materials()
+	_build_rail()
+	_build_bottles()
+	_build_bucket()
+	_build_stream()
+	_build_lever()
+	_build_puddles()
+	for i in BOTTLE_COUNT:
+		_set_target("bottle_%d" % i, Vector3(float(BOTTLE_X[i]), BOTTLE_TARGET_Y, BOTTLE_Z),
+			BOTTLE_TARGET_RADIUS)
+	_set_target("done", LEVER_TARGET, LEVER_RADIUS)
+	_update_targets()
+
+
+func _teardown_scene() -> void:
+	_bottle_nodes.clear()
+	_liquid_nodes.clear()
+	_foam_nodes.clear()
+	_puddles.clear()
+	_bucket_node = null
+	_stream_node = null
+	_lever_arm = null
+	_puddle_mesh = null
+	_puddle_mat = null
+	_liquid_mat = null
+	_foam_mat = null
+	_stream_mat = null
+
+
+func _make_materials() -> void:
+	_liquid_mat = StandardMaterial3D.new()
+	_liquid_mat.albedo_color = Color(0.72, 0.38, 0.07, 0.94)
+	_liquid_mat.roughness = 0.22
+	_liquid_mat.metallic = 0.05
+	_foam_mat = StandardMaterial3D.new()
+	_foam_mat.albedo_color = Color(0.96, 0.93, 0.84)
+	_foam_mat.roughness = 0.92
+	_stream_mat = StandardMaterial3D.new()
+	_stream_mat.albedo_color = Color(0.86, 0.55, 0.16, 0.92)
+	_stream_mat.roughness = 0.2
+	_stream_mat.emission_enabled = true
+	_stream_mat.emission = Color(0.55, 0.30, 0.06)
+	_stream_mat.emission_energy_multiplier = 0.3
+	_puddle_mat = StandardMaterial3D.new()
+	_puddle_mat.albedo_color = Color(0.56, 0.30, 0.07, 0.82)
+	_puddle_mat.roughness = 0.20
+	_puddle_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+
+func _build_rail() -> void:
+	var b := KvassModels.Builder.new()
+	for side: float in [-0.56, 0.56]:
+		b.box("iron", Vector3(side, 1.22, BUCKET_Z), Vector3(0.035, 0.72, 0.035))
+		b.box("iron", Vector3(side, 0.875, BUCKET_Z), Vector3(0.12, 0.03, 0.10))
+	b.cyl("steel", Vector3(0.0, 1.58, BUCKET_Z), 0.015, 0.015, 1.16, 8, Vector3(0.0, 0.0, 90.0))
+	_world_root.add_child(KvassModels._finish(b, "PourRail"))
+
+
+func _make_bottle(index: int) -> Node3D:
+	var b := KvassModels.Builder.new()
+	# Стеклянная бутылка: тулово, плечи, горлышко, губа.
+	b.lathe("glass", Vector3.ZERO, [
+		Vector2(0.050, 0.0), Vector2(0.054, 0.010), Vector2(0.054, 0.175),
+		Vector2(0.045, 0.205), Vector2(0.021, 0.235), Vector2(0.019, 0.292),
+		Vector2(0.026, 0.300), Vector2(0.026, 0.310),
+	], 10, Vector3.ZERO, true, false)
+	# Зелёная/охристая риска «идеал» (0.72 высоты тулова).
+	b.lathe("ochre", Vector3(0.0, 0.012 + 0.165 * FULL_FILL, 0.0), [
+		Vector2(0.0545, -0.006), Vector2(0.058, -0.006), Vector2(0.058, 0.006),
+		Vector2(0.0545, 0.006),
+	], 10, Vector3.ZERO, false, false)
+	var root := KvassModels._finish(b, "PourBottle%d" % index)
+	var liquid := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.046
+	cyl.bottom_radius = 0.046
+	cyl.height = 0.165
+	cyl.radial_segments = 10
+	cyl.rings = 1
+	cyl.material = _liquid_mat
+	liquid.mesh = cyl
+	liquid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	liquid.visible = false
+	root.add_child(liquid)
+	_liquid_nodes.append(liquid)
+	var foam := Node3D.new()
+	foam.name = "Foam"
+	foam.position = Vector3(0.0, BOTTLE_MOUTH_Y, 0.0)
+	foam.visible = false
+	for i in 3:
+		var puff := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.026 + 0.006 * float(i % 2)
+		sphere.height = sphere.radius * 2.0
+		sphere.radial_segments = 7
+		sphere.rings = 4
+		sphere.material = _foam_mat
+		puff.mesh = sphere
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		puff.position = Vector3(-0.022 + 0.022 * float(i), 0.010 * float(i % 2), 0.012 * float(i - 1))
+		foam.add_child(puff)
+	root.add_child(foam)
+	_foam_nodes.append(foam)
+	return root
+
+
+func _build_bottles() -> void:
+	for i in BOTTLE_COUNT:
+		var node := _make_bottle(i)
+		_world_root.add_child(node)
+		node.position = Vector3(float(BOTTLE_X[i]), TABLE_Y, BOTTLE_Z)
+		_bottle_nodes.append(node)
+
+
+func _build_bucket() -> void:
+	var b := KvassModels.Builder.new()
+	# Ведро: сужающееся книзу тулово, обод и ручка-дуга к рельсе.
+	b.lathe("steel", Vector3(0.0, -0.10, 0.0), [
+		Vector2(0.082, 0.0), Vector2(0.090, 0.010), Vector2(0.116, 0.190),
+		Vector2(0.120, 0.200), Vector2(0.114, 0.206), Vector2(0.080, 0.014),
+	], 10, Vector3.ZERO, true, false)
+	b.lathe("brass", Vector3(0.0, -0.10, 0.0), [
+		Vector2(0.120, 0.188), Vector2(0.126, 0.198), Vector2(0.126, 0.212),
+		Vector2(0.116, 0.212),
+	], 10, Vector3.ZERO, false, false)
+	b.tube("iron", [
+		Vector3(-0.112, 0.10, 0.0), Vector3(-0.085, 0.175, 0.0), Vector3(-0.040, 0.215, 0.0),
+		Vector3(0.0, 0.228, 0.0), Vector3(0.040, 0.215, 0.0), Vector3(0.085, 0.175, 0.0),
+		Vector3(0.112, 0.10, 0.0),
+	], 0.008, 5)
+	# Квас внутри ведра (виден сверху).
+	b.cyl("wort", Vector3(0.0, 0.078, 0.0), 0.103, 0.103, 0.012, 10)
+	_bucket_node = KvassModels._finish(b, "PourBucket")
+	_world_root.add_child(_bucket_node)
+	_bucket_node.position = Vector3(_bucket_x, BUCKET_Y, BUCKET_Z)
+
+
+func _build_stream() -> void:
+	_stream_node = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.016
+	cyl.bottom_radius = 0.008
+	cyl.height = 1.0
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	cyl.material = _stream_mat
+	_stream_node.mesh = cyl
+	_stream_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(_stream_node)
+	_stream_node.visible = false
+
+
+func _build_lever() -> void:
+	var root := Node3D.new()
+	root.name = "PourDoneLever"
+	root.position = LEVER_POS
+	_world_root.add_child(root)
+	var b := KvassModels.Builder.new()
+	b.box("iron", Vector3(0.0, 0.02, 0.0), Vector3(0.14, 0.04, 0.14))
+	b.box("dark", Vector3(0.0, 0.045, 0.0), Vector3(0.10, 0.012, 0.10))
+	b.cyl("brass", Vector3(0.0, 0.075, 0.0), 0.030, 0.030, 0.06, 8)
+	root.add_child(KvassModels._finish(b, "LeverBase"))
+	_lever_arm = Node3D.new()
+	_lever_arm.name = "LeverArm"
+	_lever_arm.position = Vector3(0.0, 0.09, 0.0)
+	root.add_child(_lever_arm)
+	var a := KvassModels.Builder.new()
+	a.box("steel", Vector3(0.0, 0.14, 0.0), Vector3(0.028, 0.28, 0.028))
+	a.ball("red", Vector3(0.0, 0.29, 0.0), Vector3(0.045, 0.050, 0.045), 8, 4, false)
+	_lever_arm.add_child(KvassModels._finish(a, "LeverArmMesh"))
+
+
+func _build_puddles() -> void:
+	_puddle_mesh = CylinderMesh.new()
+	_puddle_mesh.top_radius = 1.0
+	_puddle_mesh.bottom_radius = 1.0
+	_puddle_mesh.height = 0.004
+	_puddle_mesh.radial_segments = 12
+	_puddle_mesh.rings = 1
+	_puddle_mesh.material = _puddle_mat
 
 
 # ---------------------------------------------------------------------------
-# Ввод и ход игры
+# Цели и ввод
 # ---------------------------------------------------------------------------
 
-## ЛКМ по холсту — наклон ведра. Отпускание ловим и в `_process()`
-## (на случай, если кнопку отпустили уже за пределами холста).
-func _on_canvas_input(event: InputEvent) -> void:
-	if _done or not is_open():
+func _update_targets() -> void:
+	for i in BOTTLE_COUNT:
+		_set_target("bottle_%d" % i, Vector3(float(BOTTLE_X[i]), BOTTLE_TARGET_Y, BOTTLE_Z),
+			BOTTLE_TARGET_RADIUS)
+	_set_target("done", LEVER_TARGET, LEVER_RADIUS)
+
+
+func _bottle_index(id: String) -> int:
+	if not id.begins_with("bottle_"):
+		return -1
+	var idx := int(id.substr(7))
+	return idx if idx >= 0 and idx < BOTTLE_COUNT else -1
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_open() and not _finished and event is InputEventKey:
+		var key := event as InputEventKey
+		var code := key.physical_keycode if key.physical_keycode != 0 else key.keycode
+		if code == KEY_E and key.pressed and not key.echo:
+			_try_done()
+			get_viewport().set_input_as_handled()
+			return
+	super._unhandled_input(event)
+
+
+func _on_primary_pressed() -> void:
+	if aimed_id == "done":
+		_try_done()
 		return
-	if not (event is InputEventMouseButton):
+	if not is_player_near():
 		return
-	var click := event as InputEventMouseButton
-	if click.button_index != MOUSE_BUTTON_LEFT:
-		return
-	_pouring = click.pressed
-	get_viewport().set_input_as_handled()
+	_primary_down = true
+	_pouring = true
 
 
-func _process(delta: float) -> void:
-	if not is_open() or _canvas == null:
-		return
-	if not _done:
-		_follow_mouse()
-		_step_pour(delta)
-		_update_status()
-	_canvas.queue_redraw()
+func _on_primary_released() -> void:
+	_primary_down = false
+	_pouring = false
 
 
-## Ведро следует за курсором только по X: так струя всегда под рукой игрока.
-func _follow_mouse() -> void:
-	_bucket_x = clampf(_canvas.get_local_mouse_position().x, BUCKET_MIN_X, BUCKET_MAX_X)
+func _try_done() -> bool:
+	if _finished or not is_player_near() or not _started():
+		return false
+	_lever_pull = 1.0
+	_complete()
+	return true
 
 
-## Наклон ведра и сам налив.
-func _step_pour(delta: float) -> void:
-	if _pouring and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		_pouring = false
-	var target := 1.0 if _pouring else 0.0
-	_tilt = move_toward(_tilt, target, delta * (6.0 if _pouring else 9.0))
-	if _pour_amount() <= 0.0:
-		return
+# ---------------------------------------------------------------------------
+# Логика процесса (правила 1:1 со старой 2D-версией)
+# ---------------------------------------------------------------------------
 
-	var index := _bottle_at(_bucket_x)
-	if index < 0:
-		# Мимо горлышка: квас уходит в лужу, бутылки не касается.
-		_spill(delta)
-		return
-
-	_fills[index] = minf(_fills[index] + POUR_RATE * delta, MAX_FILL)
-	# Перелив выше горлышка — пена через край и штраф по качеству.
-	if _fills[index] > OVERFILL_FILL:
-		_spill(delta)
-	if _all_full():
-		_complete("Все бутылки налиты до риски")
-
-
-## Доля струи по наклону ведра (0 — не льём, 1 — льём в полную силу).
 func _pour_amount() -> float:
 	return clampf((_tilt - POUR_TILT_FROM) / (1.0 - POUR_TILT_FROM), 0.0, 1.0)
 
 
-func _spill(delta: float) -> void:
-	for i in _puddles.size():
-		var puddle: Dictionary = _puddles[i]
-		if absf(float(puddle["x"]) - _bucket_x) < 26.0:
-			puddle["r"] = minf(float(puddle["r"]) + delta * 10.0, 15.0)
-			return
-	if _puddles.size() >= 8:
+func _tick(delta: float) -> void:
+	_time += delta
+	if not is_player_near():
+		# Игрок отошёл: руками не льём, процесс (таймер/качество) идёт сам.
+		_pouring = false
+		_primary_down = false
+	_tilt = move_toward(_tilt, 1.0 if _pouring else 0.0, delta * (6.0 if _pouring else 9.0))
+	var amount := _pour_amount()
+	if amount > 0.0:
+		var idx := _bottle_index(aimed_id)
+		if idx >= 0:
+			_fills[idx] = minf(_fills[idx] + POUR_RATE * delta, MAX_FILL)
+			if _fills[idx] > OVERFILL_FILL:
+				_spill(delta, Vector3(float(BOTTLE_X[idx]), TABLE_Y, BOTTLE_Z))
+			if _all_full():
+				_complete()
+				return
+		elif aimed_id != "done":
+			_spill(delta, _aim_table_hit())
+
+	_animate(delta)
+
+	if _finished:
 		return
-	_puddles.append({"x": _bucket_x, "r": 3.0})
+	if not is_player_near() and _quality() < MIN_SAFE_QUALITY:
+		explode("quality")
 
 
-## Бутылка под струёй: -1 — струя мимо.
-func _bottle_at(x: float) -> int:
-	for i in BOTTLE_COUNT:
-		if absf(x - float(BOTTLE_X[i])) <= CATCH_HALF:
-			return i
-	return -1
-
-
-func _all_full() -> bool:
+func _overfilled_count() -> int:
+	var count := 0
 	for fill in _fills:
-		if fill < FULL_FILL:
-			return false
-	return true
+		if fill > OVERFILL_FILL:
+			count += 1
+	return count
 
 
 func _full_count() -> int:
@@ -237,10 +382,10 @@ func _full_count() -> int:
 	return count
 
 
-func _overfilled_count() -> int:
+func _poured_count() -> int:
 	var count := 0
 	for fill in _fills:
-		if fill > OVERFILL_FILL:
+		if fill > 0.0:
 			count += 1
 	return count
 
@@ -252,36 +397,36 @@ func _started() -> bool:
 	return false
 
 
-## Есть ли хоть капля в бутылках: до первой капли подсказываем, что делать.
-func _poured_count() -> int:
-	var count := 0
+func _all_full() -> bool:
 	for fill in _fills:
-		if fill > 0.0:
-			count += 1
-	return count
+		if fill < FULL_FILL:
+			return false
+	return true
 
 
-## Средний налив в процентах (перелив в горлышке считается как 100%).
-func _average_percent() -> int:
+func _average_fill() -> float:
 	if _fills.is_empty():
-		return 0
+		return 0.0
 	var total := 0.0
 	for fill in _fills:
 		total += clampf(fill, 0.0, 1.0)
-	return int(round(total / float(_fills.size()) * 100.0))
+	return total / float(_fills.size())
 
 
-# ---------------------------------------------------------------------------
-# Итог
-# ---------------------------------------------------------------------------
+func _average_percent() -> int:
+	return int(round(_average_fill() * 100.0))
 
-## Совместимый со старым розливом результат: value/label + средний налив.
-## Ровно до риски — «ok»; сильно недолил — «thin»; перелил в пену — «foam».
+
+func _quality() -> float:
+	var q := _average_fill() / FULL_FILL
+	for fill in _fills:
+		if fill > OVERFILL_FILL:
+			q -= 0.30
+	return clampf(q, 0.0, 1.0)
+
+
 func _verdict() -> Dictionary:
-	var total := 0.0
-	for fill in _fills:
-		total += clampf(fill, 0.0, 1.0)
-	var average := total / float(maxi(_fills.size(), 1))
+	var average := _average_fill()
 	var value := "ok"
 	var label := "Ровно"
 	if _overfilled_count() > 0:
@@ -293,217 +438,224 @@ func _verdict() -> Dictionary:
 	return {"value": value, "label": label, "fill": snappedf(average, 0.01)}
 
 
-func _on_done_pressed() -> void:
-	if _done or not _started():
+func _complete() -> void:
+	if _finished:
 		return
-	_complete("Розлив закончен")
-
-
-func _complete(reason: String) -> void:
-	if _done:
-		return
-	_done = true
+	_finished = true
 	_pouring = false
-	_done_button.disabled = true
-	var result := _verdict()
-	var color := COL_GOOD if String(result["value"]) == "ok" else COL_BAD
-	_set_status("%s: %s (%d%%)" % [reason, String(result["label"]),
-		int(round(float(result["fill"]) * 100.0))], color)
-	_canvas.queue_redraw()
-	finish(result)
+	finish_game(_verdict())
 
 
-## Статус пересобирается только при смене состояния, чтобы Label не дёргался.
-##
-## Кнопку «Готово» синхронизируем ДО раннего выхода по ключу: её доступность
-## определяется `READY_FILL` (0.30), а не `FULL_FILL` (0.72). Иначе ровный недолив
-## (по 0.40 в каждой бутылке, итог «thin») навсегда оставлял бы кнопку запертой,
-## пока хоть одна бутылка не дойдёт до риски.
-func _update_status() -> void:
-	_done_button.disabled = not _started()
-	var key := _status_key_now()
-	if key == _status_key:
+func _timeout_result() -> Dictionary:
+	return {
+		"value": "thin",
+		"label": "Недолив",
+		"fill": snappedf(_average_fill(), 0.01),
+		"quality": 0.0,
+	}
+
+
+func _explosion_origin_local() -> Vector3:
+	return Vector3(0.0, 1.05, 0.20)
+
+
+# ---------------------------------------------------------------------------
+# Мир: ведро, струя, бутылки, пена, лужи, рычаг
+# ---------------------------------------------------------------------------
+
+## Луч прицела в локальных координатах станка: [origin, dir].
+func _ray_local() -> Array:
+	if not is_inside_tree():
+		return []
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return []
+	var origin := camera.global_position
+	var dir := -camera.global_transform.basis.z.normalized()
+	if station != null and is_instance_valid(station) and station.is_inside_tree():
+		var inv := station.global_transform.affine_inverse()
+		origin = inv * origin
+		dir = inv.basis * dir
+	return [origin, dir]
+
+
+## Точка прицела на столешнице (для ведра «мимо» и лужи).
+func _aim_table_hit() -> Vector3:
+	var ray := _ray_local()
+	if ray.is_empty():
+		return Vector3(_bucket_x, TABLE_Y, BOTTLE_Z)
+	var origin: Vector3 = ray[0]
+	var dir: Vector3 = ray[1]
+	if absf(dir.y) < 0.0001:
+		return Vector3(_bucket_x, TABLE_Y, BOTTLE_Z)
+	var t := (TABLE_Y - origin.y) / dir.y
+	if t < 0.3:
+		return Vector3(_bucket_x, TABLE_Y, BOTTLE_Z)
+	var hit := origin + dir * t
+	hit.x = clampf(hit.x, -0.66, 0.66)
+	hit.z = clampf(hit.z, -0.32, 0.40)
+	hit.y = TABLE_Y
+	return hit
+
+
+func _spill(delta: float, at: Vector3) -> void:
+	for entry in _puddles:
+		var pos: Vector3 = entry["pos"]
+		if Vector2(pos.x - at.x, pos.z - at.z).length() < 0.16:
+			entry["r"] = minf(float(entry["r"]) + delta * 0.30, 0.14)
+			_apply_puddle(entry)
+			return
+	if _puddles.size() >= 8 or _puddle_mesh == null:
 		return
-	_status_key = key
-	if _overfilled_count() > 0:
-		_set_status("Перелив: пена выше горлышка — итог будет «Пена»", COL_BAD)
-	elif _pouring and _pour_amount() > 0.0 and _bottle_at(_bucket_x) < 0:
-		_set_status("Мимо! Держи струю в горлышке бутылки", COL_BAD)
-	elif _poured_count() == 0:
-		_set_status("Налей до риски: веди ведро над бутылкой и держи ЛКМ")
-	else:
-		# Живой прогресс: ключ меняется вместе с процентом, поэтому строка
-		# обновляется и при частичном наливе, не дожидаясь ни одной полной бутылки.
-		_set_status("До риски %d из %d · налив %d%% · жми «Готово», когда решишь" % [
-			_full_count(), BOTTLE_COUNT, _average_percent(),
-		])
+	var node := MeshInstance3D.new()
+	node.mesh = _puddle_mesh
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.position = Vector3(at.x, TABLE_Y + 0.004, at.z)
+	_world_root.add_child(node)
+	var entry := {"node": node, "r": 0.045, "pos": at}
+	_puddles.append(entry)
+	_apply_puddle(entry)
 
 
-## Ключ состояния строки статуса. Процент налива входит в ключ, чтобы при
-## частичном розливе игрок видел растущий прогресс.
-func _status_key_now() -> String:
-	if _overfilled_count() > 0:
-		return "over%d" % _full_count()
-	if _pouring and _pour_amount() > 0.0 and _bottle_at(_bucket_x) < 0:
-		return "miss%d" % _full_count()
-	return "fill%d_%d" % [_full_count(), _average_percent()]
+func _apply_puddle(entry: Dictionary) -> void:
+	var node := entry["node"] as MeshInstance3D
+	if node == null or not is_instance_valid(node):
+		return
+	var r := float(entry["r"])
+	node.scale = Vector3(r, 1.0, r * 0.78)
 
 
-# ---------------------------------------------------------------------------
-# Рисование
-# ---------------------------------------------------------------------------
+func _animate(delta: float) -> void:
+	var idx := _bottle_index(aimed_id)
+	# Ведро едет по рельсе за прицелом.
+	var goal := _bucket_x
+	if idx >= 0:
+		goal = float(BOTTLE_X[idx])
+	elif aimed_id != "done":
+		goal = _aim_table_hit().x
+	goal = clampf(goal, -0.55, 0.55)
+	_bucket_x = lerpf(_bucket_x, goal, clampf(12.0 * delta, 0.0, 1.0))
+	if _bucket_node != null:
+		_bucket_node.position = Vector3(_bucket_x, BUCKET_Y, BUCKET_Z)
+		_bucket_node.rotation.z = -_tilt * BUCKET_MAX_TILT
 
-func _on_canvas_draw() -> void:
-	# Стена и кромка стола.
-	_canvas.draw_rect(Rect2(Vector2.ZERO, CANVAS_SIZE), COL_WALL)
-	_canvas.draw_rect(Rect2(0.0, TABLE_Y, CANVAS_SIZE.x, CANVAS_SIZE.y - TABLE_Y), COL_TABLE)
-	_canvas.draw_line(Vector2(0.0, TABLE_Y), Vector2(CANVAS_SIZE.x, TABLE_Y), COL_TABLE_EDGE, 2.0)
-	# Лужи под бутылками, чтобы те всегда были видны.
-	for puddle in _puddles:
-		_draw_puddle(puddle)
-	for i in BOTTLE_COUNT:
-		_draw_bottle(i)
-	if _pour_amount() > 0.0:
-		_draw_stream()
-	else:
-		_draw_aim()
-	_draw_bucket()
-
-
-## Линия-прицел от горловины ведра вниз, пока не льём: проще попасть в горлышко.
-func _draw_aim() -> void:
-	var y := BUCKET_Y + 6.0
-	while y < BOTTLE_NECK_TOP:
-		_canvas.draw_line(Vector2(_bucket_x, y), Vector2(_bucket_x, y + 4.0), COL_AIM, 2.0)
-		y += 10.0
-
-
-func _draw_stream() -> void:
+	# Струя из ведра в бутылку под прицелом или на стол мимо.
 	var amount := _pour_amount()
-	var top := Vector2(_bucket_x, BUCKET_Y + 2.0)
-	var bottom := Vector2(_bucket_x, _stream_target_y())
-	var width := 2.5 + 3.5 * amount
-	_canvas.draw_line(top, bottom, COL_STREAM, width)
-	_canvas.draw_line(top, bottom, COL_STREAM_LIGHT, maxf(width - 2.5, 1.0))
-	# Капли у поверхности, куда попадает струя.
-	_canvas.draw_circle(bottom, width * 0.9, COL_STREAM_LIGHT)
+	if _stream_node != null:
+		_stream_node.visible = amount > 0.0 and not _finished
+		if _stream_node.visible:
+			var from := Vector3(_bucket_x, BUCKET_Y - 0.10, BUCKET_Z - 0.04)
+			var to: Vector3
+			if idx >= 0:
+				to = Vector3(float(BOTTLE_X[idx]), TABLE_Y + BOTTLE_MOUTH_Y, BOTTLE_Z)
+			else:
+				to = _aim_table_hit()
+			var length := maxf(from.distance_to(to), 0.02)
+			_stream_node.position = (from + to) * 0.5
+			var thick := 0.6 + 0.6 * amount
+			_stream_node.scale = Vector3(thick, length, thick)
+
+	# Бутылки: жидкость, пена, лёгкое покачивание при наливе.
+	for i in BOTTLE_COUNT:
+		var fill := _fills[i]
+		if i < _liquid_nodes.size():
+			var liquid := _liquid_nodes[i]
+			var level := clampf(fill, 0.0, 1.0)
+			liquid.visible = level > 0.005
+			if liquid.visible:
+				liquid.scale = Vector3(1.0, maxf(level, 0.02), 1.0)
+				liquid.position = Vector3(0.0, 0.012 + 0.0825 * maxf(level, 0.02), 0.0)
+		if i < _foam_nodes.size():
+			var foam := _foam_nodes[i]
+			var foam_amt := clampf((fill - FOAM_FROM) / (MAX_FILL - FOAM_FROM), 0.0, 1.0)
+			foam.visible = fill > FOAM_FROM
+			if foam.visible:
+				var over := clampf((fill - OVERFILL_FILL) / (MAX_FILL - OVERFILL_FILL), 0.0, 1.0)
+				var s := 0.45 + 0.85 * foam_amt + 0.6 * over
+				foam.scale = Vector3(s, s * (1.0 + 0.4 * over), s)
+
+	# Рычаг «Готово» нажимается и возвращается.
+	_lever_pull = maxf(_lever_pull - delta * 3.0, 0.0)
+	if _lever_arm != null:
+		_lever_arm.rotation.x = -0.7 * _lever_pull
 
 
-## Куда бьёт струя: до поверхности в целевой бутылке, иначе до стола.
-func _stream_target_y() -> float:
-	var index := _bottle_at(_bucket_x)
-	if index < 0:
-		return TABLE_Y + 4.0
-	return clampf(_level_y(_fills[index]), BOTTLE_NECK_TOP + 1.0, BOTTLE_BOTTOM - 4.0)
+# ---------------------------------------------------------------------------
+# Подсказки, HUD, бирка, live-отладка
+# ---------------------------------------------------------------------------
+
+func prompt_text() -> String:
+	var idx := _bottle_index(aimed_id)
+	if idx >= 0:
+		var fill := _fills[idx]
+		if fill > OVERFILL_FILL:
+			return "Бутылка %d перелита — пена!" % (idx + 1)
+		if fill >= FULL_FILL:
+			return "Бутылка %d налита до риски" % (idx + 1)
+		return "[ЛКМ/Q] Лить в бутылку %d (%d%%)" % [idx + 1, int(round(clampf(fill, 0.0, 1.0) * 100.0))]
+	if aimed_id == "done":
+		if _started():
+			return "[ЛКМ/Q/E] Готово — закончить розлив"
+		return "Готово: сначала налей ≥30% хоть в одну бутылку"
+	return "Целься в бутылку и держи ЛКМ/Q · [E] Готово · Esc у стола — отмена"
 
 
-func _draw_puddle(puddle: Dictionary) -> void:
-	var radius := float(puddle.get("r", 3.0))
-	var x := float(puddle.get("x", 0.0))
-	_canvas.draw_circle(Vector2(x, TABLE_Y + 7.0), radius, COL_PUDDLE)
-	_canvas.draw_circle(Vector2(x - radius * 0.3, TABLE_Y + 5.0),
-		maxf(radius * 0.3, 1.0), Color(1.0, 0.86, 0.56, 0.35))
+func _status_text() -> String:
+	if _overfilled_count() > 0:
+		return "Перелив: пена выше горлышка — итог будет «Пена»"
+	if _pouring and _pour_amount() > 0.0 and _bottle_index(aimed_id) < 0 and aimed_id != "done":
+		return "Мимо! Держи струю в горлышке бутылки"
+	if _poured_count() == 0:
+		return "Налей до риски: целься в бутылку и держи ЛКМ/Q"
+	return "До риски %d из %d · налив %d%% · [E] или рычаг — «Готово»" % [
+		_full_count(), BOTTLE_COUNT, _average_percent(),
+	]
 
 
-func _draw_bottle(index: int) -> void:
-	var font := ThemeDB.fallback_font
-	var cx := float(BOTTLE_X[index])
-	var fill := _fills[index]
-	var body := Rect2(cx - BOTTLE_BODY_HALF, BOTTLE_BODY_TOP,
-		BOTTLE_BODY_HALF * 2.0, BOTTLE_BOTTOM - BOTTLE_BODY_TOP)
-	var neck := Rect2(cx - BOTTLE_NECK_HALF, BOTTLE_NECK_TOP,
-		BOTTLE_NECK_HALF * 2.0, BOTTLE_BODY_TOP - BOTTLE_NECK_TOP)
-	var lip := Rect2(cx - BOTTLE_LIP_HALF, BOTTLE_NECK_TOP - 5.0, BOTTLE_LIP_HALF * 2.0, 5.0)
-
-	# Стекло и светлая «зона пены» в горлышке.
-	_canvas.draw_rect(body, COL_GLASS)
-	_canvas.draw_rect(neck, COL_GLASS)
-	_canvas.draw_rect(Rect2(neck.position + Vector2(2.0, 0.0),
-		Vector2(neck.size.x - 3.0, neck.size.y - 1.0)), COL_FOAM_ZONE)
-	_canvas.draw_rect(lip, COL_GLASS_LIGHT)
-
-	_draw_liquid(cx, fill)
-
-	# Зелёная зона «идеал» и чёткая риска поверх жидкости — по ней и целятся.
-	var band_top := _level_y(IDEAL_TO)
-	var band_bottom := _level_y(IDEAL_FROM)
-	_canvas.draw_rect(Rect2(cx - BOTTLE_BODY_HALF + 2.0, band_top,
-		(BOTTLE_BODY_HALF - 2.0) * 2.0, maxf(band_bottom - band_top, 1.0)), COL_IDEAL_BAND)
-	var mark_y := _level_y(IDEAL_FILL)
-	_canvas.draw_line(Vector2(cx - BOTTLE_BODY_HALF - 5.0, mark_y),
-		Vector2(cx + BOTTLE_BODY_HALF + 5.0, mark_y), COL_IDEAL_MARK, 2.0)
-
-	# Контур и блик стекла.
-	_canvas.draw_rect(body, COL_OUTLINE, false, 2.0)
-	_canvas.draw_rect(neck, COL_OUTLINE, false, 2.0)
-	_canvas.draw_rect(lip, COL_OUTLINE, false, 2.0)
-	_canvas.draw_rect(Rect2(cx - BOTTLE_BODY_HALF + 5.0, BOTTLE_BODY_TOP + 7.0, 4.0, 44.0),
-		COL_SHINE)
-
-	# Процент налива прямо на бутылке — цифры не наезжают на подписи других.
-	if fill > 0.02:
-		var text := "%d%%" % int(round(minf(fill, 1.0) * 100.0))
-		_canvas.draw_string(font, Vector2(cx - 16.0, BOTTLE_BOTTOM - 9.0), text,
-			HORIZONTAL_ALIGNMENT_CENTER, 32.0, 12, Color(0.18, 0.09, 0.02))
+func _fill_hud(state: Dictionary) -> void:
+	var q := _quality()
+	state["title"] = "Розлив по бутылкам"
+	state["status"] = _status_text()
+	state["hint"] = "ЛКМ/Q — лить · мимо — лужа · [E] или рычаг — Готово · Esc у стола — отмена"
+	state["bars"] = [
+		{"label": "НАЛИВ", "text": "%d%%" % _average_percent(), "value": _average_fill(),
+			"color": COL_WARM, "lo": THIN_FILL, "hi": FULL_FILL},
+		{"label": "БУТЫЛКИ", "text": "%d из %d" % [_full_count(), BOTTLE_COUNT],
+			"value": float(_full_count()) / float(BOTTLE_COUNT), "color": COL_GOOD},
+		{"label": "КАЧЕСТВО", "text": "%d%%" % int(round(q * 100.0)), "value": q,
+			"color": COL_GOOD if q >= MIN_SAFE_QUALITY else COL_HOT},
+	]
 
 
-## Уровень жидкости: тулово от дна до плеч, выше — узкое горлышко (пена).
-func _draw_liquid(cx: float, fill: float) -> void:
-	if fill <= 0.0:
-		return
-	var level := _level_y(fill)
-	var body_level := maxf(level, BOTTLE_BODY_TOP)
-	if body_level < BOTTLE_BOTTOM:
-		_canvas.draw_rect(Rect2(cx - BOTTLE_BODY_HALF + 2.0, body_level,
-			(BOTTLE_BODY_HALF - 2.0) * 2.0, BOTTLE_BOTTOM - body_level), COL_LIQUID)
-	if level < BOTTLE_BODY_TOP:
-		var neck_level := maxf(level, BOTTLE_NECK_TOP)
-		if neck_level < BOTTLE_BODY_TOP:
-			_canvas.draw_rect(Rect2(cx - BOTTLE_NECK_HALF + 1.0, neck_level,
-				(BOTTLE_NECK_HALF - 1.0) * 2.0, BOTTLE_BODY_TOP - neck_level), COL_LIQUID)
-
-	# Поверхность жидкости: в тулове — по всей ширине, в горлышке — по узкой.
-	var surface_y := maxf(level, BOTTLE_NECK_TOP)
-	var half := (BOTTLE_NECK_HALF - 1.0) if level < BOTTLE_BODY_TOP else (BOTTLE_BODY_HALF - 2.0)
-	_canvas.draw_line(Vector2(cx - half, surface_y), Vector2(cx + half, surface_y),
-		COL_SURFACE, 2.0)
-
-	# Пена: появляется у горлышка и пузырится над поверхностью при переливе.
-	var foam := clampf((fill - FOAM_FROM) / (MAX_FILL - FOAM_FROM), 0.0, 1.0)
-	if foam <= 0.0:
-		return
-	for i in 3:
-		var offset := lerpf(-half + 3.0, half - 3.0, float(i) / 2.0)
-		_canvas.draw_circle(Vector2(cx + offset, surface_y - 2.0 * foam),
-			2.0 + 2.0 * foam, COL_FOAM)
+func pin_state() -> Dictionary:
+	var anchor := Vector3.ZERO
+	if station != null and is_instance_valid(station):
+		anchor = station.to_global(PIN_LOCAL)
+	var q := _quality()
+	var col := COL_WARM
+	if _overfilled_count() > 0:
+		col = COL_HOT
+	elif _full_count() >= BOTTLE_COUNT:
+		col = COL_GOOD
+	return {
+		"text": "Розлив по бутылкам · %d с" % int(ceil(time_left)),
+		"text2": "Готово %d из %d · налив %d%% · качество %d%%" % [
+			_full_count(), BOTTLE_COUNT, _average_percent(), int(round(q * 100.0))],
+		"anchor": anchor,
+		"color": col,
+		"visible": true,
+	}
 
 
-## Y уровня налива в базовых координатах холста.
-func _level_y(fill: float) -> float:
-	var body_height := BOTTLE_BOTTOM - BOTTLE_BODY_TOP
-	if fill <= 0.0:
-		return BOTTLE_BOTTOM
-	if fill <= 1.0:
-		return BOTTLE_BOTTOM - fill * body_height
-	var neck_share := clampf((fill - 1.0) / (MAX_FILL - 1.0), 0.0, 1.0)
-	return BOTTLE_BODY_TOP - neck_share * (BOTTLE_BODY_TOP - BOTTLE_NECK_TOP)
-
-
-func _draw_bucket() -> void:
-	var pivot := Vector2(_bucket_x, BUCKET_Y)
-	_canvas.draw_set_transform(pivot, _tilt * BUCKET_MAX_TILT, Vector2.ONE)
-	# Ручка над горловиной.
-	_canvas.draw_arc(Vector2(-29.0, -2.0), 27.0, PI, TAU, 24, COL_METAL_DARK, 3.0)
-	# Корпус: горловина сверху (локальный y = 0), дно снизу.
-	var body := PackedVector2Array([
-		Vector2(-58.0, 0.0), Vector2(0.0, 0.0), Vector2(-8.0, 48.0), Vector2(-50.0, 48.0),
-	])
-	_canvas.draw_colored_polygon(body, COL_METAL)
-	# Квас внутри ведра виден у горловины.
-	_canvas.draw_rect(Rect2(-55.0, 3.0, 52.0, 11.0), COL_LIQUID_DARK)
-	var outline := PackedVector2Array(body)
-	outline.append(body[0])
-	_canvas.draw_polyline(outline, COL_METAL_DARK, 2.0)
-	_canvas.draw_line(Vector2(-61.0, 0.0), Vector2(2.0, 0.0), COL_METAL_DARK, 3.0)
-	_canvas.draw_line(Vector2(-54.0, 5.0), Vector2(-50.0, 44.0), COL_SHINE, 2.0)
-	_canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+func _debug_extra() -> Dictionary:
+	return {
+		"fills": _fills.duplicate(),
+		"average": snappedf(_average_fill(), 0.001),
+		"quality": snappedf(_quality(), 0.001),
+		"full": _full_count(),
+		"overfilled": _overfilled_count(),
+		"puddles": _puddles.size(),
+		"pouring": _pouring,
+		"tilt": snappedf(_tilt, 0.001),
+		"bucket_x": snappedf(_bucket_x, 0.001),
+	}

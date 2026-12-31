@@ -20,6 +20,7 @@ extends StationInteractable
 ## автоматизация экономит время и нервы, но не даёт качества выше идеальной руки.
 
 const HutorScript := preload("res://core/hutor.gd")
+const PouringScript := preload("res://ui/minigames/pouring_minigame.gd")
 const KVASS := "fermented_kvass"
 const OKROSHKA_KVASS := "fermented_kvass_okroshka"
 const BOTTLE := "empty_bottle"
@@ -49,6 +50,11 @@ const AUTO_BOTTLER := "auto_bottler"
 ## Автомат льёт ровно: недолива и пены нет, но и бонуса к качеству тоже.
 const AUTO_QUALITY := "ok"
 
+## Поломка стола розлива из-за взрыва 3D-процесса (не шторм): чинится
+## 1 доской и 1 ломом. Хранится в payload станка рядом с broken.
+const BREAKDOWN_COST := {"boards": 1, "scrap_metal": 1}
+const BREAKDOWN_REASON := "burnout"
+
 var _upgrade_visual: Node3D
 
 
@@ -57,9 +63,16 @@ func _ready() -> void:
 	# Стол розлива с тазом, воронкой и стойкой бутылок (основание на y = 0).
 	add_child(KvassModels.build_bottling_bench())
 	_setup_upgrade_visual()
+	EventBus.game_loaded.connect(_refresh_broken_visual)
+	EventBus.station_changed.connect(_on_station_changed)
+	_refresh_broken_visual()
 
 
 func get_prompt(_player: Node) -> String:
+	if _minigame is Minigame3DBase and _minigame.is_open():
+		return (_minigame as Minigame3DBase).prompt_text()
+	if is_broken():
+		return repair_prompt()
 	if not has_batch():
 		return "[E] Нужен готовый квас в бочке"
 	if not has_input(BOTTLE):
@@ -67,6 +80,72 @@ func get_prompt(_player: Node) -> String:
 	if has_auto_bottler():
 		return "[E] Автомат розлива: налить и закупорить"
 	return "[E] Разлить в бутылки"
+
+
+## Стол розлива сломан именно взрывом процесса (ремонт: доска + лом).
+func is_burnout_broken() -> bool:
+	if not is_broken() or not Ids.is_valid_id(station_id):
+		return false
+	var payload: Variant = WorldState.get_station(station_id).get("payload", {})
+	return payload is Dictionary and String((payload as Dictionary).get("broken_reason", "")) == BREAKDOWN_REASON
+
+
+func repair_cost_text() -> String:
+	if is_burnout_broken():
+		return "1 доска, 1 лом"
+	return super.repair_cost_text()
+
+
+func repair_prompt() -> String:
+	if is_burnout_broken():
+		var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(), BREAKDOWN_COST)
+		if missing.is_empty():
+			return "[E] Починить стол розлива — 1 доска, 1 лом"
+		return "[E] Починить стол розлива (нужно: %s)" % missing
+	return super.repair_prompt()
+
+
+func repair_broken() -> bool:
+	if is_burnout_broken():
+		if not StoryQuestsScript.consume_items(_item_tree(), _item_origin(), BREAKDOWN_COST):
+			EventBus.notification.emit("Для починки стола розлива не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), BREAKDOWN_COST))
+			return false
+		WorldState.apply_intent({
+			"action": "set_station",
+			"station_id": station_id,
+			"data": {"payload": {"broken": false, "broken_reason": ""}},
+		})
+		EventBus.notification.emit("Стол розлива починен.")
+		StoryQuestsScript.check_storm_done()
+		return true
+	return super.repair_broken()
+
+
+## Процесс сорван взрывом: сырьё сгорает, стол ломается до ремонта доской и ломом.
+func _on_process_broken(_info: Dictionary) -> void:
+	var batch := batch_item()
+	take_input(batch, 1)
+	take_input(BOTTLE, 1)
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
+	})
+	EventBus.notification.emit("Стол розлива сломался! Починить: 1 доска, 1 лом")
+
+
+func _on_station_changed(id: String) -> void:
+	if id == station_id:
+		_refresh_broken_visual()
+
+
+func _refresh_broken_visual() -> void:
+	Minigame3DBase.apply_broken_visual(self, is_broken())
+
+
+func world_pin_anchor() -> Vector3:
+	return to_global(Vector3(0.0, 1.85, 0.15))
 
 
 ## Автомат работает без мини-игры: [E] сразу наливает и закупоривает бутылку.
@@ -97,13 +176,15 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_input(BOTTLE):
 		EventBus.notification.emit("Нужны пустые бутылки")
 		return null
-	return PouringMinigame.new()
+	return PouringScript.new()
 
 
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
-	ctx["title"] = "Розлив и закупорка"
-	ctx["hint"] = "Веди ведро мышкой над бутылками и зажми ЛКМ, чтобы налить квас до риски. Мимо горлышка — лужа, выше риски — пена."
+	ctx["title"] = "Розлив по бутылкам"
+	ctx["station_name"] = station_name
+	ctx["hint"] = "Целься в бутылку и держи ЛКМ/Q: мимо — лужа, выше горлышка — пена. [E] или рычаг — «Готово»."
+	ctx["time_limit"] = PouringScript.TIME_LIMIT
 	return ctx
 
 
