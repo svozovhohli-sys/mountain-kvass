@@ -237,7 +237,7 @@ func _build_upgrade_visual() -> Node3D:
 	b.box("iron", at + Vector3(0.0, 0.036, 0.0), Vector3(0.200, 0.010, 0.160))
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
-			b.cyl("brass", at + Vector3(sx * 0.108, 0.031, sz * 0.086), 0.010, 0.010, 0.010, 8)
+			b.cyl("brass", at + Vector3(sx * 0.108, 0.031, sz * 0.086), 0.010, 0.010, 0.010, 6)
 	# Латунная колонка насоса с поясами и фланцами.
 	b.lathe("brass", at + Vector3(0.0, 0.038, 0.0), [
 		Vector2(0.070, 0.000), Vector2(0.075, 0.008), Vector2(0.075, 0.026),
@@ -245,33 +245,33 @@ func _build_upgrade_visual() -> Node3D:
 		Vector2(0.070, 0.158), Vector2(0.060, 0.166), Vector2(0.060, 0.250),
 		Vector2(0.075, 0.260), Vector2(0.075, 0.282), Vector2(0.060, 0.292),
 		Vector2(0.060, 0.312), Vector2(0.048, 0.326), Vector2(0.040, 0.330)],
-		20, Vector3.ZERO, true, true)
+		12, Vector3.ZERO, true, true)
 	# Чугунный бандаж на верхнем фланце и заклёпки на нижнем.
 	b.lathe("iron", at + Vector3(0.0, 0.298, 0.0), [Vector2(0.076, 0.0), Vector2(0.080, 0.003),
-		Vector2(0.080, 0.012), Vector2(0.076, 0.015)], 20, Vector3.ZERO, false, false)
+		Vector2(0.080, 0.012), Vector2(0.076, 0.015)], 12, Vector3.ZERO, false, false)
 	for i in 8:
 		var a := TAU * float(i) / 8.0
 		b.ball("brass", at + Vector3(sin(a) * 0.0745, 0.053, cos(a) * 0.0745),
-			Vector3(0.008, 0.008, 0.008), 8, 4, false)
+			Vector3(0.008, 0.008, 0.008), 4, 2, false)
 	# Смотровое стекло уровня с латунными угольниками и столбиком сусла.
 	var glass_dir := Vector3(-0.78, 0.0, 0.63).normalized()
 	var glass_at := at + glass_dir * 0.079
-	b.lathe("glass", glass_at + Vector3(0.0, 0.150, 0.0), [Vector2(0.010, 0.0), Vector2(0.010, 0.165)], 12)
-	b.lathe("wort", glass_at + Vector3(0.0, 0.162, 0.0), [Vector2(0.0055, 0.0), Vector2(0.0055, 0.124)], 10)
+	b.lathe("glass", glass_at + Vector3(0.0, 0.150, 0.0), [Vector2(0.010, 0.0), Vector2(0.010, 0.165)], 6)
+	b.lathe("wort", glass_at + Vector3(0.0, 0.162, 0.0), [Vector2(0.0055, 0.0), Vector2(0.0055, 0.124)], 6)
 	for gy: float in [0.142, 0.305]:
 		b.lathe("brass", glass_at + Vector3(0.0, gy, 0.0), [Vector2(0.015, 0.0),
 			Vector2(0.018, 0.004), Vector2(0.018, 0.018), Vector2(0.013, 0.023)],
-			12, Vector3.ZERO, true, true)
+			8, Vector3.ZERO, true, true)
 	for fy: float in [0.153, 0.316]:
 		b.tube("brass", [at + glass_dir * 0.045 + Vector3(0.0, fy, 0.0),
-			at + glass_dir * 0.079 + Vector3(0.0, fy, 0.0)], 0.013, 10)
+			at + glass_dir * 0.079 + Vector3(0.0, fy, 0.0)], 0.013, 8)
 	# Манометр на передней стенке: корпус с бортиком, циферблат, стрелка, стекло.
 	var gauge_y := 0.245
 	var gauge := at + Vector3(0.0, gauge_y, 0.080)
 	b.lathe("brass", gauge, [Vector2(0.052, -0.020), Vector2(0.062, -0.020),
 		Vector2(0.062, 0.008), Vector2(0.059, 0.015), Vector2(0.051, 0.017),
-		Vector2(0.050, 0.012), Vector2(0.050, 0.004)], 20, Vector3(90.0, 0.0, 0.0), false, false)
-	b.cyl("paper", gauge + Vector3(0.0, 0.0, 0.006), 0.048, 0.048, 0.004, 20, Vector3(90.0, 0.0, 0.0))
+		Vector2(0.050, 0.012), Vector2(0.050, 0.004)], 10, Vector3(90.0, 0.0, 0.0), false, false)
+	b.cyl("paper", gauge + Vector3(0.0, 0.0, 0.006), 0.048, 0.048, 0.004, 10, Vector3(90.0, 0.0, 0.0))
 	for i in 7:
 		var ta := deg_to_rad(-90.0 + 30.0 * float(i))
 		b.box("iron", gauge + Vector3(sin(ta) * 0.038, cos(ta) * 0.038, 0.0085),
@@ -279,63 +279,63 @@ func _build_upgrade_visual() -> Node3D:
 	var na := deg_to_rad(55.0)
 	b.box("red", gauge + Vector3(sin(na) * 0.014, cos(na) * 0.014, 0.0105),
 		Vector3(0.005, 0.048, 0.003), Vector3(0.0, 0.0, -rad_to_deg(na)))
-	b.cyl("brass", gauge + Vector3(0.0, 0.0, 0.012), 0.007, 0.007, 0.008, 10, Vector3(90.0, 0.0, 0.0))
-	b.cyl("glass", gauge + Vector3(0.0, 0.0, 0.0155), 0.0495, 0.0495, 0.003, 20, Vector3(90.0, 0.0, 0.0))
+	b.cyl("brass", gauge + Vector3(0.0, 0.0, 0.012), 0.007, 0.007, 0.008, 8, Vector3(90.0, 0.0, 0.0))
+	b.cyl("glass", gauge + Vector3(0.0, 0.0, 0.0155), 0.0495, 0.0495, 0.003, 8, Vector3(90.0, 0.0, 0.0))
 	# Сальник, плунжер, траверса и шатун к рычагу.
 	b.lathe("brass", at + Vector3(0.0, 0.366, 0.0), [Vector2(0.048, 0.0), Vector2(0.048, 0.012),
 		Vector2(0.034, 0.020), Vector2(0.032, 0.034), Vector2(0.026, 0.040)],
-		16, Vector3.ZERO, false, false)
-	b.cyl("steel", at + Vector3(0.0, 0.432, 0.0), 0.013, 0.013, 0.070, 12)
+		10, Vector3.ZERO, false, false)
+	b.cyl("steel", at + Vector3(0.0, 0.432, 0.0), 0.013, 0.013, 0.070, 6)
 	b.box("iron", at + Vector3(0.0, 0.468, 0.0), Vector3(0.100, 0.026, 0.034))
 	# Стойка рычага на боку колонки, палец, рычаг с красной рукоятью.
 	b.box("iron", at + Vector3(0.068, 0.330, 0.0), Vector3(0.055, 0.060, 0.050))
-	b.cyl("brass", at + Vector3(0.086, 0.335, 0.0), 0.019, 0.019, 0.072, 14, Vector3(90.0, 0.0, 0.0))
+	b.cyl("brass", at + Vector3(0.086, 0.335, 0.0), 0.019, 0.019, 0.072, 8, Vector3(90.0, 0.0, 0.0))
 	b.box("steel", at + Vector3(0.128, 0.445, 0.0), Vector3(0.026, 0.240, 0.018), Vector3(0.0, 0.0, -20.9))
 	b.lathe("red", at + Vector3(0.1575, 0.5223, 0.0), [Vector2(0.012, 0.0), Vector2(0.019, 0.010),
 		Vector2(0.022, 0.042), Vector2(0.019, 0.072), Vector2(0.011, 0.084)],
-		14, Vector3(0.0, 0.0, -20.9), true, true)
+		8, Vector3(0.0, 0.0, -20.9), true, true)
 	b.beam("steel", at + Vector3(0.046, 0.468, 0.0), at + Vector3(0.1368, 0.468, 0.0), 0.015)
-	b.ball("brass", at + Vector3(0.046, 0.468, 0.0), Vector3(0.014, 0.014, 0.014), 10, 4, false)
-	b.ball("brass", at + Vector3(0.1368, 0.468, 0.0), Vector3(0.014, 0.014, 0.014), 10, 4, false)
+	b.ball("brass", at + Vector3(0.046, 0.468, 0.0), Vector3(0.014, 0.014, 0.014), 8, 3, false)
+	b.ball("brass", at + Vector3(0.1368, 0.468, 0.0), Vector3(0.014, 0.014, 0.014), 8, 3, false)
 	# Напорная труба от головки насоса вверх и назад к гребёнке над бутылками.
 	b.tube("brass", [at + Vector3(0.0, 0.325, -0.040), at + Vector3(0.0, 0.330, -0.078),
 		at + Vector3(0.0, 0.352, -0.112), at + Vector3(0.0, 0.395, -0.130),
 		at + Vector3(0.0, 0.460, -0.136), at + Vector3(0.0, 0.512, -0.150),
 		at + Vector3(0.0, 0.535, -0.192), at + Vector3(0.0, 0.540, -0.245),
-		at + Vector3(0.0, 0.540, -0.300)], 0.019, 12)
-	b.tube("brass", [at + Vector3(0.075, 0.540, -0.300), at + Vector3(-0.395, 0.540, -0.300)], 0.022, 14)
-	b.ball("brass", at + Vector3(0.0, 0.540, -0.300), Vector3(0.031, 0.031, 0.031), 14, 6, false)
+		at + Vector3(0.0, 0.540, -0.300)], 0.019, 8)
+	b.tube("brass", [at + Vector3(0.075, 0.540, -0.300), at + Vector3(-0.395, 0.540, -0.300)], 0.022, 10)
+	b.ball("brass", at + Vector3(0.0, 0.540, -0.300), Vector3(0.031, 0.031, 0.031), 8, 3, false)
 	b.lathe("brass", at + Vector3(0.075, 0.540, -0.300), [Vector2(0.024, 0.0), Vector2(0.029, 0.004),
 		Vector2(0.029, 0.016), Vector2(0.022, 0.026), Vector2(0.012, 0.030)],
-		14, Vector3(0.0, 0.0, -90.0), true, true)
+		8, Vector3(0.0, 0.0, -90.0), true, true)
 	b.lathe("brass", at + Vector3(-0.395, 0.540, -0.300), [Vector2(0.024, 0.0), Vector2(0.029, 0.004),
 		Vector2(0.029, 0.014), Vector2(0.020, 0.024), Vector2(0.010, 0.030)],
-		14, Vector3(0.0, 0.0, 90.0), true, true)
+		8, Vector3(0.0, 0.0, 90.0), true, true)
 	# Четыре крана с красными колёсами над бутылками (x = 0.20, 0.335, 0.47, 0.605).
 	for i in 4:
 		var tx := -0.380 + 0.135 * float(i)
 		b.lathe("brass", at + Vector3(tx, 0.505, -0.300), [Vector2(0.032, 0.0),
 			Vector2(0.035, 0.010), Vector2(0.029, 0.022), Vector2(0.029, 0.048),
-			Vector2(0.035, 0.060), Vector2(0.032, 0.070)], 14, Vector3.ZERO, true, true)
+			Vector2(0.035, 0.060), Vector2(0.032, 0.070)], 8, Vector3.ZERO, true, true)
 		b.lathe("steel", at + Vector3(tx, 0.395, -0.300), [Vector2(0.011, 0.0), Vector2(0.016, 0.003),
 			Vector2(0.016, 0.010), Vector2(0.011, 0.016), Vector2(0.010, 0.092),
-			Vector2(0.014, 0.104), Vector2(0.014, 0.112)], 12, Vector3.ZERO, true, false)
-		b.cyl("brass", at + Vector3(tx, 0.540, -0.262), 0.009, 0.009, 0.030, 10, Vector3(90.0, 0.0, 0.0))
+			Vector2(0.014, 0.104), Vector2(0.014, 0.112)], 8, Vector3.ZERO, true, false)
+		b.cyl("brass", at + Vector3(tx, 0.540, -0.262), 0.009, 0.009, 0.030, 8, Vector3(90.0, 0.0, 0.0))
 		b.lathe("red", at + Vector3(tx, 0.540, -0.245), [Vector2(0.021, -0.006),
 			Vector2(0.027, -0.003), Vector2(0.029, 0.0), Vector2(0.027, 0.003),
-			Vector2(0.021, 0.006)], 14, Vector3(90.0, 0.0, 0.0), false, false)
+			Vector2(0.021, 0.006)], 8, Vector3(90.0, 0.0, 0.0), false, false)
 		b.box("red", at + Vector3(tx, 0.540, -0.245), Vector3(0.052, 0.007, 0.007))
 		b.box("red", at + Vector3(tx, 0.540, -0.245), Vector3(0.052, 0.007, 0.007), Vector3(0.0, 0.0, 90.0))
-		b.ball("brass", at + Vector3(tx, 0.540, -0.245), Vector3(0.011, 0.011, 0.011), 10, 4, false)
+		b.ball("brass", at + Vector3(tx, 0.540, -0.245), Vector3(0.011, 0.011, 0.011), 4, 2, false)
 	# Сливной штуцер таза и медный шланг по столешнице к входу насоса.
 	b.tube("brass", [Vector3(-0.275, 0.935, 0.040), Vector3(-0.250, 0.922, 0.044),
-		Vector3(-0.234, 0.900, 0.050)], 0.016, 12)
+		Vector3(-0.234, 0.900, 0.050)], 0.016, 8)
 	b.tube("copper", [Vector3(-0.240, 0.900, 0.050), Vector3(-0.226, 0.882, 0.070),
 		Vector3(-0.205, 0.874, 0.105), Vector3(-0.170, 0.874, 0.160),
 		Vector3(-0.110, 0.874, 0.205), Vector3(-0.020, 0.874, 0.228),
 		Vector3(0.090, 0.874, 0.238), Vector3(0.230, 0.874, 0.238),
 		Vector3(0.340, 0.874, 0.238), Vector3(0.400, 0.874, 0.205),
-		Vector3(0.438, 0.874, 0.175), Vector3(0.462, 0.874, 0.160)], 0.014, 12)
+		Vector3(0.438, 0.874, 0.175), Vector3(0.462, 0.874, 0.160)], 0.014, 8)
 	b.lathe("brass", Vector3(0.436, 0.882, 0.160), [Vector2(0.018, 0.0), Vector2(0.023, 0.004),
-		Vector2(0.023, 0.026), Vector2(0.018, 0.030)], 12, Vector3(0.0, 0.0, -90.0), true, true)
+		Vector2(0.023, 0.026), Vector2(0.018, 0.030)], 8, Vector3(0.0, 0.0, -90.0), true, true)
 	return KvassModels._finish(b, "UpgradeVisual")

@@ -945,29 +945,32 @@ static func build_shop_kiosk() -> Node3D:
 static func build_chimney(height: float = 1.4) -> Node3D:
 	var b := Builder.new()
 	var total := maxf(height, 0.8)
-	var neck := total - 0.42
+	# Все отметки по высоте — доли эталона 1.4 м: короткая труба (0.8) не
+	# сжимает пояса и карниз в комок, а вид 1.4 остаётся прежним.
+	var s := total / 1.4
+	var neck := 0.98 * s
 	# Цоколь, ствол и выступающие угловые лопатки кладки.
-	b.box("brick", Vector3(0.0, 0.06, 0.0), Vector3(0.56, 0.12, 0.56))
-	var shaft_mid := (0.12 + neck) * 0.5
-	var shaft_h := neck - 0.12
+	b.box("brick", Vector3(0.0, 0.06 * s, 0.0), Vector3(0.56, 0.12 * s, 0.56))
+	var shaft_mid := (0.12 * s + neck) * 0.5
+	var shaft_h := neck - 0.12 * s
 	b.box("brick", Vector3(0.0, shaft_mid, 0.0), Vector3(0.40, shaft_h, 0.40))
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
 			b.box("brick_light", Vector3(x * 0.185, shaft_mid, z * 0.185), Vector3(0.09, shaft_h, 0.09))
 	# Пояса кладки по стволу (вместо кирпичей-наклеек).
 	for k: float in [0.34, 0.68]:
-		b.box("brick_light", Vector3(0.0, lerpf(0.12, neck, k), 0.0), Vector3(0.46, 0.055, 0.46))
+		b.box("brick_light", Vector3(0.0, lerpf(0.12 * s, neck, k), 0.0), Vector3(0.46, 0.055 * s, 0.46))
 	# Ступенчатый карниз с закопчённым устьем.
-	b.box("brick_light", Vector3(0.0, neck + 0.035, 0.0), Vector3(0.50, 0.07, 0.50))
-	b.box("brick_light", Vector3(0.0, neck + 0.09, 0.0), Vector3(0.58, 0.06, 0.58))
-	b.box("brick", Vector3(0.0, neck + 0.135, 0.0), Vector3(0.63, 0.035, 0.63))
-	b.box("soot", Vector3(0.0, neck + 0.155, 0.0), Vector3(0.26, 0.012, 0.26))
+	b.box("brick_light", Vector3(0.0, neck + 0.035 * s, 0.0), Vector3(0.50, 0.07 * s, 0.50))
+	b.box("brick_light", Vector3(0.0, neck + 0.09 * s, 0.0), Vector3(0.58, 0.06 * s, 0.58))
+	b.box("brick", Vector3(0.0, neck + 0.135 * s, 0.0), Vector3(0.63, 0.035 * s, 0.63))
+	b.box("soot", Vector3(0.0, neck + 0.155 * s, 0.0), Vector3(0.26, 0.012 * s, 0.26))
 	# Дымник: закопчённая труба с железным ободом и приземистый колпак на ней.
-	b.cyl("soot", Vector3(0.0, neck + 0.23, 0.0), 0.14, 0.125, 0.16, 8)
-	b.cyl("iron", Vector3(0.0, neck + 0.315, 0.0), 0.155, 0.155, 0.025, 8)
-	b.lathe("iron", Vector3(0.0, neck + 0.325, 0.0), [Vector2(0.30, 0.0), Vector2(0.30, 0.022),
-		Vector2(0.23, 0.040), Vector2(0.09, 0.080), Vector2(0.0, 0.095)], 8, Vector3(0.0, 22.5, 0.0),
-		true, false)
+	b.cyl("soot", Vector3(0.0, neck + 0.23 * s, 0.0), 0.14, 0.125, 0.16 * s, 8)
+	b.cyl("iron", Vector3(0.0, neck + 0.315 * s, 0.0), 0.155, 0.155, 0.025 * s, 8)
+	b.lathe("iron", Vector3(0.0, neck + 0.325 * s, 0.0), [Vector2(0.30, 0.0), Vector2(0.30, 0.022 * s),
+		Vector2(0.23, 0.040 * s), Vector2(0.09, 0.080 * s), Vector2(0.0, 0.095 * s)], 8,
+		Vector3(0.0, 22.5, 0.0), true, false)
 	return _finish(b, "Chimney")
 
 
@@ -975,14 +978,15 @@ static func build_chimney(height: float = 1.4) -> Node3D:
 # 13. Деревянный мостик через ручей
 # ---------------------------------------------------------------------------
 
-## Проход вдоль Z: настил с лёгкой аркой (верх 0.22 по краям, 0.26 в середине),
-## сваи-опоры на дне ручья, торцевые устои и перила с верхней и средней перекладинами.
+## Проход вдоль Z: плоский настил (верх на y = 0.22, вровень с коллизией),
+## под ним лёгкая арка продольных брусьев, сваи-опоры на дне ручья, торцевые
+## устои и перила с верхней и средней перекладинами.
 static func build_wooden_bridge(length: float = 5.0, width: float = 2.4) -> Node3D:
 	var b := Builder.new()
 	var half := length * 0.5
 	var arch := func(z: float) -> float:
 		return 0.04 * (1.0 - pow(z / half, 2.0))
-	# Два продольных бруса, выгнутых по дуге тремя сегментами.
+	# Два продольных бруса, выгнутых по дуге тремя сегментами (под настилом).
 	var beam_x := width * 0.5 - 0.30
 	for side: float in [-1.0, 1.0]:
 		for k in 3:
@@ -990,14 +994,14 @@ static func build_wooden_bridge(length: float = 5.0, width: float = 2.4) -> Node
 			var z1 := -half + length * float(k + 1) / 3.0
 			b.beam("dark", Vector3(side * beam_x, 0.095 + arch.call(z0), z0),
 				Vector3(side * beam_x, 0.095 + arch.call(z1), z1), 0.16)
-	# Поперечные доски настила в одной тёплой гамме: тон задаёт наклон по дуге, не цвет.
+	# Поперечные доски настила: верх плоский на y = 0.22, без подъёма к середине.
 	var count := clampi(roundi(length / 0.36), 8, 16)
 	var pitch := length / float(count)
 	for i in count:
 		var z := -half + pitch * (float(i) + 0.5)
-		b.box("oak", Vector3(0.025 * sin(float(i) * 2.3), 0.19 + arch.call(z), z),
+		b.box("oak", Vector3(0.025 * sin(float(i) * 2.3), 0.19, z),
 			Vector3(width - 0.05 - 0.04 * absf(sin(float(i) * 1.7)), 0.06, pitch - 0.025),
-			Vector3(rad_to_deg(atan(0.08 * z / (half * half))), 0.8 * sin(float(i) * 3.1), 0.0))
+			Vector3(0.0, 0.8 * sin(float(i) * 3.1), 0.0))
 	# Сваи на два ряда, насадки и поперечные связи (мост стоит на дне ручья).
 	for bz: float in [-half * 0.38, half * 0.38]:
 		for side: float in [-1.0, 1.0]:
@@ -1363,31 +1367,52 @@ static func _blade_c(b: ColorBuilder, p0: Vector3, out: Vector3, side: Vector3, 
 	b.leaf(a2, b2, tip, n, c2, c2, c2)
 
 
-## Густой пучок из 10 тонких изогнутых травинок разной высоты из одного центра,
-## ~0.33 м, 100 треугольников; тёмный комель -> светлее к острому кончику.
+## Короткая травинка для пучка: 1 или 2 сегмента-излома, двусторонняя.
+## kink = false — ромб-листок (4 тр.), true — с изломом и острым кончиком (6 тр.).
+static func _grass_blade(b: ColorBuilder, p0: Vector3, out: Vector3, side: Vector3,
+		h: float, lean: float, w: float, kink: bool, c0: Color, c1: Color, c2: Color) -> void:
+	var n := (Vector3.UP + out * 0.55).normalized()
+	var tip := p0 + out * lean + Vector3.UP * (h - lean * 0.18)
+	if not kink:
+		var mid := p0 + out * (lean * 0.45) + Vector3.UP * (h * 0.58)
+		var wm := w * 0.70
+		b.leaf(p0 - side * w, mid + side * wm, tip, n, c0, c1, c2)
+		b.leaf(p0 + side * w, tip, mid - side * wm, n, c0, c2, c1)
+		return
+	var p1 := p0 + out * (lean * 0.42) + Vector3.UP * (h * 0.58)
+	var w1 := w * 0.62
+	b.leaf(p0 - side * w, p0 + side * w, p1 + side * w1, n, c0, c0, c1)
+	b.leaf(p0 - side * w, p1 + side * w1, p1 - side * w1, n, c0, c1, c1)
+	b.leaf(p1 - side * w1, p1 + side * w1, tip, n, c1, c1, c2)
+
+
+## Густой пучок из десяти коротких травинок: 6 с изломом по 6 тр. и 4 ромбом
+## по 4 тр. — 52 треугольника. Высокие в центре, раскидистые по краю; комли
+## разнесены на 3–4 см, чтобы в TOP читался плотный кустик, а не звезда.
+## ~0.32 м; тёмный комель -> светлее к кончику.
 static func make_grass_tuft_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
 	var root_color := Color(0.075, 0.135, 0.045)
 	var mid_color := Color(0.115, 0.20, 0.065)
 	var tip_color := Color(0.185, 0.285, 0.10)
-	# [азимут, высота, вынос, полуширина] — высокие и низкие вразнобой.
-	var blades: Array[Vector4] = [
-		Vector4(0.10, 0.30, 0.030, 0.014), Vector4(0.90, 0.24, 0.10, 0.015),
-		Vector4(1.75, 0.33, 0.045, 0.013), Vector4(2.55, 0.21, 0.13, 0.016),
-		Vector4(3.35, 0.29, 0.08, 0.014), Vector4(4.15, 0.25, 0.11, 0.015),
-		Vector4(4.95, 0.31, 0.035, 0.013), Vector4(5.70, 0.19, 0.14, 0.016),
-		Vector4(1.30, 0.15, 0.055, 0.014), Vector4(3.90, 0.17, 0.05, 0.013)]
+	# [азимут, высота, вынос, полуширина, излом 0/1, вынос комля].
+	var blades: Array = [
+		[0.15, 0.30, 0.022, 0.019, 1, 0.004], [0.95, 0.26, 0.052, 0.018, 1, 0.018],
+		[1.80, 0.19, 0.060, 0.021, 0, 0.026], [2.55, 0.32, 0.026, 0.018, 1, 0.008],
+		[3.30, 0.23, 0.044, 0.020, 0, 0.020], [4.10, 0.28, 0.054, 0.018, 1, 0.022],
+		[4.90, 0.18, 0.062, 0.021, 0, 0.028], [5.65, 0.31, 0.028, 0.018, 1, 0.006],
+		[1.35, 0.16, 0.016, 0.019, 0, 0.003], [3.85, 0.33, 0.034, 0.018, 1, 0.012]]
 	for i in blades.size():
-		var spec := blades[i]
-		var a := spec.x
+		var spec: Array = blades[i]
+		var a: float = spec[0]
 		var out := Vector3(sin(a), 0.0, cos(a))
 		# Лента развёрнута по-разному: в TOP пучок-фонтан, а не крест-вертушка.
 		var side_a := a + 0.9 + 0.55 * sin(float(i) * 2.3)
 		var side := Vector3(sin(side_a), 0.0, cos(side_a))
 		var tone := 0.93 + 0.10 * sin(float(i) * 1.9 + 0.5)
-		var base := out * 0.004
-		_blade_c(b, base, out, side, spec.y, spec.z, spec.z * 0.32, spec.w,
-			_shade(root_color, tone), _shade(mid_color, tone), _shade(tip_color, tone))
+		_grass_blade(b, out * float(spec[5]), out, side, spec[1], spec[2], spec[3],
+			int(spec[4]) == 1, _shade(root_color, tone), _shade(mid_color, tone),
+			_shade(tip_color, tone))
 	return _finish_colored(b)
 
 
@@ -1901,9 +1926,9 @@ static func make_pine_tree_mesh() -> ArrayMesh:
 
 
 ## Берёза: белёсый ствол с чёрными поясами-чечевичками и тёмным комлем,
-## развилка на три ветви и воздушная крона из одиннадцати небольших
+## развилка на три ветви и воздушная крона из девяти небольших
 ## оливково-золотистых кластеров с просветами и свисающими веточками.
-## ~6.5 м, ~540 треугольников.
+## ~6.5 м, ~445 треугольников.
 static func make_birch_tree_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
 	var bark_light := Color(0.57, 0.55, 0.49)
@@ -1938,11 +1963,10 @@ static func make_birch_tree_mesh() -> ArrayMesh:
 		var col := _shade(bark_dark, 0.9 + 0.22 * _hash01(bi, 7))
 		_loft_c(b, Transform3D.IDENTITY,
 			[Vector3(lo.x, by - bh, lo.y), Vector3(hi.x, by + bh, hi.y)],
-			[lo.z + 0.011, hi.z + 0.011], 7, [col, col])
+			[lo.z + 0.011, hi.z + 0.011], 6, [col, col])
 	# Чечевички: косые тёмные штрихи-линзы, облегающие кору.
 	var dashes: Array[Vector3] = [Vector3(0.62, 0.55, 0.42), Vector3(1.12, 2.90, 0.34),
-		Vector3(1.68, 4.50, 0.40), Vector3(2.25, 1.50, 0.44), Vector3(2.72, 3.60, 0.36),
-		Vector3(3.02, 5.40, 0.30), Vector3(1.22, 0.20, 0.36), Vector3(2.55, 4.90, 0.40)]
+		Vector3(1.68, 4.50, 0.40), Vector3(2.25, 1.50, 0.44), Vector3(2.72, 3.60, 0.36)]
 	for di in dashes.size():
 		var dash := dashes[di]
 		var y := dash.x
@@ -1970,9 +1994,9 @@ static func make_birch_tree_mesh() -> ArrayMesh:
 		[Vector3(0.16, 2.84, 0.04), Vector3(-0.30, 4.00, -0.08), Vector3(-0.86, 4.96, -0.16)],
 		[Vector3(0.15, 3.00, 0.03), Vector3(0.28, 4.22, -0.24), Vector3(0.22, 5.05, -0.54)]]
 	for br in branches:
-		_loft_c(b, Transform3D.IDENTITY, [br[0], br[1], br[2]], [0.070, 0.042, 0.0], 5,
+		_loft_c(b, Transform3D.IDENTITY, [br[0], br[1], br[2]], [0.070, 0.042, 0.0], 4,
 			[branch_cols[0], branch_cols[1], branch_cols[2]], 0.06)
-	# Крона: одиннадцать небольших кластеров с просветами — от тёмной оливы
+	# Крона: девять небольших кластеров с просветами — от тёмной оливы
 	# в тени до тёплой золотистой листвы на макушке; не белые.
 	var crown_low := Color(0.085, 0.115, 0.04)
 	var crown_mid := Color(0.24, 0.285, 0.085)
@@ -1987,9 +2011,7 @@ static func make_birch_tree_mesh() -> ArrayMesh:
 		[Vector3(1.28, 4.88, -0.06), Vector3(0.44, 0.34, 0.40), 5, 2, 0.60],
 		[Vector3(-1.26, 4.96, 0.08), Vector3(0.44, 0.35, 0.40), 5, 2, 0.70],
 		[Vector3(0.62, 5.02, -0.60), Vector3(0.46, 0.36, 0.42), 5, 2, 0.50],
-		[Vector3(-0.58, 5.04, 0.56), Vector3(0.46, 0.36, 0.42), 5, 2, 0.78],
-		[Vector3(0.24, 5.52, -0.42), Vector3(0.42, 0.34, 0.38), 5, 2, 0.66],
-		[Vector3(-0.34, 5.60, 0.40), Vector3(0.44, 0.34, 0.40), 5, 2, 0.88]]
+		[Vector3(-0.58, 5.04, 0.56), Vector3(0.46, 0.36, 0.42), 5, 2, 0.78]]
 	for i in lobes.size():
 		var spec: Array = lobes[i]
 		var tone: float = spec[4]

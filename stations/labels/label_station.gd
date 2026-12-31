@@ -32,9 +32,17 @@ const BOTTLE_IDS: Array[String] = [
 ## (они на x = -0.32..0.32, z = 0) и краску/кружку (z < -0.2).
 const UPGRADE_POS := Vector3(-0.52, 0.85, 0.16)
 
+const _VC_MATTE := 0
+const _VC_METAL := 1
+const _VC_GLASS := 2
+
 var _label_materials: Array[StandardMaterial3D] = []
 var _bottles_root: Node3D
 var _upgrade_visual: Node3D
+## Накопитель статичных мешей: вид материала → [вершины, нормали, цвета, индексы].
+var _bake_parts: Dictionary = {}
+## Общие vertex-color материалы (цвет детали берётся из albedo исходника).
+static var _vc_materials: Dictionary = {}
 
 
 func _ready() -> void:
@@ -161,10 +169,14 @@ func _build_upgrade_visual() -> void:
 	# Штемпельная головка: стальная колодка и красная подушка штампа.
 	b.box("iron", Vector3(0.0, 0.074, -0.020), Vector3(0.104, 0.016, 0.072))
 	b.box("red", Vector3(0.0, 0.060, -0.020), Vector3(0.086, 0.010, 0.056))
-	_upgrade_visual = KvassModels._finish(b, "UpgradeVisual")
+	# Собранные KvassModels меши (по ноде на материал) сливаем в 2 поверхности.
+	var source := KvassModels._finish(b, "UpgradeVisual")
+	_bake_parts = {}
+	_bake_add_tree(source, Transform3D.IDENTITY)
+	source.free()
+	_upgrade_visual = _bake_commit(self, "UpgradeVisual")
 	_upgrade_visual.position = UPGRADE_POS
 	_upgrade_visual.visible = _has_stamp()
-	add_child(_upgrade_visual)
 
 
 func _on_machine_crafted(_machine_id: String) -> void:
@@ -214,7 +226,12 @@ func _apply_minigame_result(result: Dictionary) -> void:
 
 ## Стол этикеток из KvassModels: столешница на y = 0.845, коврик — 0.85.
 func _build_table() -> void:
-	add_child(KvassModels.build_label_table())
+	# 14 материалов стола сливаются в 3 поверхности: матовое, металл, стекло.
+	var table := KvassModels.build_label_table()
+	_bake_parts = {}
+	_bake_add_tree(table, Transform3D.IDENTITY)
+	table.free()
+	_bake_commit(self, "LabelTable")
 
 
 func _build_bottles() -> void:
@@ -222,6 +239,7 @@ func _build_bottles() -> void:
 	_bottles_root.name = "BottlePreview"
 	add_child(_bottles_root)
 
+	_bake_parts = {}
 	for index in range(BOTTLE_COUNT):
 		# Готовая low-poly бутылка кваса: основание на y = 0, этикетка — дочерний
 		# LabelMesh с cull_mode = CULL_DISABLED (виден с обеих сторон).
@@ -232,6 +250,12 @@ func _build_bottles() -> void:
 		_bottles_root.add_child(root)
 
 		var label_mesh := root.get_node_or_null("LabelMesh") as MeshInstance3D
+		for child in root.get_children():
+			if child != label_mesh:
+				# Стекло, пробка, скоба и подложка этикетки — в общий меш тел бутылок.
+				_bake_add_mesh(child as MeshInstance3D, Transform3D(Basis.IDENTITY, root.position))
+				root.remove_child(child)
+				child.free()
 		if label_mesh == null:
 			continue
 		# Имя Label — контракт для тестов и сохранённых сцен.
@@ -246,6 +270,104 @@ func _build_bottles() -> void:
 
 		label_mesh.material_override = label_material
 		label_mesh.visible = false
+	_bake_commit(_bottles_root, "Bodies")
+
+
+static func _vc_material(kind: int) -> StandardMaterial3D:
+	if not _vc_materials.has(kind):
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color.WHITE
+		material.vertex_color_use_as_albedo = true
+		material.vertex_color_is_srgb = true
+		material.roughness = 0.85
+		if kind == _VC_METAL:
+			material.metallic = 0.78
+			material.roughness = 0.40
+		elif kind == _VC_GLASS:
+			material.metallic = 0.1
+			material.roughness = 0.13
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_vc_materials[kind] = material
+	return _vc_materials[kind]
+
+
+## Влить меш узла в накопитель; вид поверхности — по albedo исходного материала.
+func _bake_add_mesh(source: MeshInstance3D, xform: Transform3D) -> void:
+	if source == null or source.mesh == null:
+		return
+	for s in source.mesh.get_surface_count():
+		var material := source.mesh.surface_get_material(s) as StandardMaterial3D
+		if material == null:
+			continue
+		var kind := _VC_MATTE
+		if material.albedo_color.a < 0.99:
+			kind = _VC_GLASS
+		elif material.metallic > 0.3:
+			kind = _VC_METAL
+		var part: Array = _bake_parts.get(kind, [])
+		if part.is_empty():
+			part = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
+		var arrays: Array = source.mesh.surface_get_arrays(s)
+		var src_v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var src_n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var src_i = arrays[Mesh.ARRAY_INDEX]
+		var verts: PackedVector3Array = part[0]
+		var norms: PackedVector3Array = part[1]
+		var colors: PackedColorArray = part[2]
+		var indices: PackedInt32Array = part[3]
+		var base := verts.size()
+		for i in src_v.size():
+			verts.append(xform * src_v[i])
+			norms.append((xform.basis * src_n[i]).normalized())
+			colors.append(material.albedo_color)
+		if src_i != null and (src_i as PackedInt32Array).size() > 0:
+			for k in src_i:
+				indices.append(base + int(k))
+		else:
+			for i in src_v.size():
+				indices.append(base + i)
+		part[0] = verts
+		part[1] = norms
+		part[2] = colors
+		part[3] = indices
+		_bake_parts[kind] = part
+
+
+## Обойти дерево KvassModels и влить все его меши в накопитель.
+func _bake_add_tree(node: Node3D, parent_xform: Transform3D) -> void:
+	var xform := parent_xform * node.transform
+	_bake_add_mesh(node as MeshInstance3D, xform)
+	for child in node.get_children():
+		var child3d := child as Node3D
+		if child3d != null:
+			_bake_add_tree(child3d, xform)
+
+
+## Выложить накопленное под новым узлом: по MeshInstance на вид материала.
+func _bake_commit(parent: Node, node_name: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = node_name
+	var labels := {_VC_MATTE: "Matte", _VC_METAL: "Metal", _VC_GLASS: "Glass"}
+	for kind: int in _bake_parts:
+		var part: Array = _bake_parts[kind]
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_NORMAL] = part[1]
+		arrays[Mesh.ARRAY_COLOR] = part[2]
+		arrays[Mesh.ARRAY_INDEX] = part[3]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(0, _vc_material(kind))
+		var instance := MeshInstance3D.new()
+		instance.name = labels[kind]
+		instance.mesh = mesh
+		if kind == _VC_GLASS:
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(instance)
+	_bake_parts = {}
+	parent.add_child(root)
+	return root
 
 
 func _has_stamp() -> bool:

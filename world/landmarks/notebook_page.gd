@@ -157,17 +157,16 @@ func _stone_wobble(angle: float, level: float) -> float:
 		+ 0.15 * sin(2.0 * angle - 1.1 + 0.5 * level)
 
 
-## Валун: 36 сегментов × 14 колец профиля; бока гуляют шумом (выступы, впадины,
-## наклон плеч), а верхняя площадка 0.315 × 0.252 остаётся ровной под обложку.
+## Валун: 26 сегментов × 10 колец профиля; бока гуляют шумом (выступы, впадины,
+## наклон плеч), а верхняя площадка остаётся ровной под обложку.
 func _boulder_mesh() -> ArrayMesh:
-	var segs := 36
+	var segs := 26
 	# Профиль (радиус, высота) в долях полуосей; верх — ровная площадка r=0.70.
 	var profile := [
-		Vector2(0.0, 0.0), Vector2(0.55, 0.0), Vector2(0.76, 0.05),
-		Vector2(0.90, 0.14), Vector2(0.97, 0.26), Vector2(0.995, 0.40),
-		Vector2(1.0, 0.53), Vector2(0.985, 0.66), Vector2(0.95, 0.77),
-		Vector2(0.89, 0.86), Vector2(0.83, 0.92), Vector2(0.77, 0.96),
-		Vector2(0.72, 0.99), Vector2(0.70, 1.0), Vector2(0.0, 1.0),
+		Vector2(0.0, 0.0), Vector2(0.55, 0.0), Vector2(0.88, 0.11),
+		Vector2(0.99, 0.36), Vector2(1.0, 0.53), Vector2(0.98, 0.68),
+		Vector2(0.92, 0.82), Vector2(0.83, 0.92), Vector2(0.74, 0.98),
+		Vector2(0.70, 1.0), Vector2(0.0, 1.0),
 	]
 	var hx := STONE_SIZE.x * 0.5
 	var hz := STONE_SIZE.z * 0.5
@@ -204,8 +203,8 @@ func _blobs_mesh(blobs: Array) -> ArrayMesh:
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
-	ball.radial_segments = 12
-	ball.rings = 6
+	ball.radial_segments = 9
+	ball.rings = 4
 	var tool := SurfaceTool.new()
 	for blob in blobs:
 		var pos: Vector3 = blob[0]
@@ -259,7 +258,7 @@ func _build_page() -> void:
 	# Кожаная обложка под листом.
 	var cover := MeshInstance3D.new()
 	cover.name = "Cover"
-	cover.mesh = _rounded_slab(COVER_HALF.x, COVER_HALF.y, COVER_Y0, COVER_Y1, 0.032, 6, 2)
+	cover.mesh = _rounded_slab(COVER_HALF.x, COVER_HALF.y, COVER_Y0, COVER_Y1, 0.032, 4, 1)
 	cover.material_override = _mat(COVER_COLOR, 0.75)
 	_page_pivot.add_child(cover)
 
@@ -270,7 +269,7 @@ func _build_page() -> void:
 	roll.top_radius = SPINE_RADIUS
 	roll.bottom_radius = SPINE_RADIUS
 	roll.height = COVER_HALF.y * 2.0 - 0.006
-	roll.radial_segments = 20
+	roll.radial_segments = 12
 	roll.rings = 1
 	spine.mesh = roll
 	spine.material_override = _mat(LEATHER_COLOR, 0.6)
@@ -286,7 +285,7 @@ func _build_page() -> void:
 		band.top_radius = SPINE_RADIUS + 0.0015
 		band.bottom_radius = SPINE_RADIUS + 0.0015
 		band.height = 0.012
-		band.radial_segments = 20
+		band.radial_segments = 12
 		band.rings = 1
 		band_tool.append_from(band, 0,
 			Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 0.0, bz)))
@@ -299,22 +298,49 @@ func _build_page() -> void:
 	var sheet := MeshInstance3D.new()
 	sheet.name = "Sheet"
 	sheet.mesh = _rounded_slab(SHEET_HALF.x, SHEET_HALF.y, 0.003, 0.003 + SHEET_THICK,
-		0.03, 6, 2, true)
+		0.03, 4, 1, true)
 	sheet.material_override = _page_material
 	sheet.position = Vector3(SHEET_OFFSET_X, 0.0, 0.0)
 	_page_pivot.add_child(sheet)
 
-	# Пять строк «чернил»: скруглённые штрихи-плашки, лежат на листе.
-	var ink := _ink_material()
+	# Пять строк «чернил»: скруглённые штрихи-плашки, лежат на листе. Все строки
+	# одного цвета — один меш и одна поверхность.
+	var ink_parts: Array = []
 	for index in INK_LINES.size():
 		var length: float = INK_LINES[index][0]
-		var line := MeshInstance3D.new()
-		line.name = "Ink%02d" % index
-		line.mesh = _rounded_slab(length * 0.5, INK_RADIUS, 0.0, INK_THICK,
-			INK_RADIUS, 3, 1, false, true)
-		line.material_override = ink
-		line.position = Vector3(INK_LEFT_X + length * 0.5, 0.0085, float(INK_LINES[index][1]))
-		_page_pivot.add_child(line)
+		ink_parts.append([
+			_rounded_slab(length * 0.5, INK_RADIUS, 0.0, INK_THICK, INK_RADIUS, 1, 1, false, true),
+			Vector3(INK_LEFT_X + length * 0.5, 0.0085, float(INK_LINES[index][1])),
+		])
+	var ink := MeshInstance3D.new()
+	ink.name = "Ink"
+	ink.mesh = _merge_translated(ink_parts)
+	ink.material_override = _ink_material()
+	_page_pivot.add_child(ink)
+
+
+## Склеить меши с одинаковыми атрибутами (вершины/нормали/индексы), сдвинув каждый.
+func _merge_translated(parts: Array) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for part in parts:
+		var src: Array = (part[0] as Mesh).surface_get_arrays(0)
+		var offset: Vector3 = part[1]
+		var base := verts.size()
+		for v in (src[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			verts.append(v + offset)
+		norms.append_array(src[Mesh.ARRAY_NORMAL])
+		for k in (src[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			indices.append(base + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## Загнутый уголок листа: приподнимает и подтягивает угол (+X, +Z).
@@ -348,7 +374,7 @@ func _rounded_slab(hw: float, hd: float, y0: float, y1: float, corner: float,
 			pts.append(start.lerp(end, float(j) / float(side)))
 	var n := pts.size()
 	var scales := [1.0, 0.5, 0.0] if simple \
-		else [1.0, 0.945, 0.885, 0.815, 0.73, 0.62, 0.48, 0.32, 0.0]
+		else [1.0, 0.90, 0.72, 0.45, 0.0]
 	var rings := scales.size()
 	var stride := rings * n
 	var verts := PackedVector3Array()

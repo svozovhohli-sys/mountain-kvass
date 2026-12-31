@@ -55,13 +55,13 @@ const WORT_FILL := Color(0.76, 0.53, 0.21)
 const KVASS_FILL := Color(0.46, 0.21, 0.04)
 const KVASS_OKROSHKA_FILL := Color(0.62, 0.36, 0.08)
 
-const SACK_SEEDS := Color(0.45, 0.39, 0.29)
-const SACK_SEEDS_TIE := Color(0.32, 0.26, 0.17)
+const SACK_SEEDS := Color(0.41, 0.36, 0.28)
+const SACK_SEEDS_TIE := Color(0.30, 0.25, 0.16)
 const SACK_GRAIN := Color(0.47, 0.40, 0.29)
 const SACK_GRAIN_TIE := Color(0.34, 0.27, 0.18)
-const SACK_RUSKS := Color(0.43, 0.33, 0.24)
-const SACK_RUSKS_TIE := Color(0.30, 0.23, 0.15)
-const SACK_FLOUR := Color(0.56, 0.52, 0.43)
+const SACK_RUSKS := Color(0.42, 0.31, 0.22)
+const SACK_RUSKS_TIE := Color(0.29, 0.22, 0.15)
+const SACK_FLOUR := Color(0.50, 0.46, 0.37)
 const SACK_FLOUR_TIE := Color(0.36, 0.32, 0.26)
 const SACK_FERTILIZER := Color(0.36, 0.29, 0.22)
 const SACK_FERTILIZER_TIE := Color(0.27, 0.32, 0.21)
@@ -1294,14 +1294,14 @@ static func _sack(root: Node3D, p_item_id: String) -> void:
 			bag = SACK_FERTILIZER
 			tie = SACK_FERTILIZER_TIE
 		"crushed_grain":
-			bag = Color(0.52, 0.46, 0.34)
-			tie = Color(0.36, 0.30, 0.20)
+			bag = Color(0.56, 0.47, 0.31)
+			tie = Color(0.37, 0.30, 0.19)
 		"dried_malt":
-			bag = Color(0.49, 0.40, 0.29)
-			tie = Color(0.32, 0.25, 0.17)
+			bag = Color(0.50, 0.37, 0.22)
+			tie = Color(0.32, 0.24, 0.15)
 		"smoked_malt":
-			bag = Color(0.38, 0.32, 0.25)
-			tie = Color(0.26, 0.21, 0.17)
+			bag = Color(0.31, 0.26, 0.22)
+			tie = Color(0.23, 0.19, 0.16)
 	# Тело: плоское дно -> пузо -> плечи -> перехват под бечёвку. Продольные
 	# складки мешковины — волнистость лата (глубже на пузе, сходят к дну и горлу).
 	var body_tool := SurfaceTool.new()
@@ -1809,10 +1809,10 @@ static func _ginger_finger(tool: SurfaceTool, points: Array, radius: float) -> A
 		var b: Vector3 = points[i + 1]
 		var dir := (b - a).normalized()
 		_add_ellipsoid(tool, (a + b) * 0.5,
-			Vector3(a.distance_to(b) * 0.5 + radius * 0.30, radius, radius), 9, 4,
+			Vector3(a.distance_to(b) * 0.5 + radius * 0.30, radius, radius), 8, 3,
 			Basis(Quaternion(Vector3.RIGHT, dir)))
 		if i > 0:
-			_add_ellipsoid(tool, a, Vector3(radius * 0.88, radius, radius), 8, 3,
+			_add_ellipsoid(tool, a, Vector3(radius * 0.88, radius, radius), 6, 2,
 				Basis(Quaternion(Vector3.RIGHT, dir)))
 	var tip: Vector3 = points[points.size() - 1]
 	var prev: Vector3 = points[points.size() - 2]
@@ -1823,14 +1823,14 @@ static func _ginger_finger(tool: SurfaceTool, points: Array, radius: float) -> A
 ## Кольцевая бороздка-перехват поперёк отростка: тёмный узкий поясок, чуть
 ## выступающий над кожицей (читается как узел корня).
 static func _ginger_groove(tool: SurfaceTool, center: Vector3, dir: Vector3, radius: float) -> void:
-	_add_ellipsoid(tool, center, Vector3(radius * 0.22, radius * 1.045, radius * 1.045), 8, 2,
+	_add_ellipsoid(tool, center, Vector3(radius * 0.22, radius * 1.045, radius * 1.045), 7, 2,
 		Basis(Quaternion(Vector3.RIGHT, dir)))
 
 
-## Корень имбиря: вытянутое корневище-«ладонь» с изломом и шесть отростков разной
-## длины и наклона, три из них — с двухсегментным изгибом-коленом; поперёк —
-## бороздки-перехваты (тёмные узлы), на кончиках тёплые срезы и росток, сверху
-## бугорки-почки. Низ на y = -0.06, верх ~ +0.006 (коллайдер 0.22 x 0.12 x 0.16).
+## Корень имбиря: вытянутое корневище-«ладонь» с изломом и отростки, разнесённые
+## по X/Y/Z: один вверх-назад с ростком, один вбок-вперёд, боковые и нижние;
+## поперёк — бороздки-перехваты (тёмные узлы), на кончиках тёплые срезы, сверху
+## бугорки-почки. Низ на y ≈ -0.058, верх ~ +0.056 (коллайдер 0.22 x 0.12 x 0.16).
 static func _ginger_root(root: Node3D) -> void:
 	var skin := SurfaceTool.new()
 	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1841,19 +1841,25 @@ static func _ginger_root(root: Node3D) -> void:
 	var cut := SurfaceTool.new()
 	cut.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Корневище-«ладонь»: два отрезка с изломом, вытянуто вдоль X и чуть дугой.
-	var core := [Vector3(-0.050, -0.036, -0.018), Vector3(-0.008, -0.031, -0.006),
-		Vector3(0.042, -0.033, 0.018)]
-	_ginger_finger(skin, core, 0.026)
-	_ginger_groove(dark, (core[0] as Vector3).lerp(core[1], 0.45), (core[1] - core[0]).normalized(), 0.026)
-	_ginger_groove(dark, (core[1] as Vector3).lerp(core[2], 0.55), (core[2] - core[1]).normalized(), 0.026)
+	var core := [Vector3(-0.048, -0.030, -0.020), Vector3(-0.006, -0.024, -0.008),
+		Vector3(0.040, -0.028, 0.010)]
+	_ginger_finger(skin, core, 0.025)
+	_ginger_groove(dark, (core[0] as Vector3).lerp(core[1], 0.45), (core[1] - core[0]).normalized(), 0.025)
+	_ginger_groove(dark, (core[1] as Vector3).lerp(core[2], 0.55), (core[2] - core[1]).normalized(), 0.025)
 	# Отростки: [точки ломаной, радиус, метка: 0 — гладкий, 1 — срез, 2 — росток].
 	var fingers := [
-		[[Vector3(-0.034, -0.035, -0.010), Vector3(-0.068, -0.040, -0.024), Vector3(-0.086, -0.037, -0.006)], 0.019, 0],
-		[[Vector3(-0.020, -0.034, 0.000), Vector3(-0.038, -0.028, 0.034), Vector3(-0.024, -0.026, 0.060)], 0.018, 1],
-		[[Vector3(0.024, -0.032, 0.008), Vector3(0.056, -0.024, 0.022), Vector3(0.076, -0.012, 0.046)], 0.019, 2],
-		[[Vector3(0.028, -0.034, 0.000), Vector3(0.086, -0.042, -0.012)], 0.018, 1],
-		[[Vector3(0.002, -0.036, 0.012), Vector3(0.026, -0.044, 0.056)], 0.017, 0],
-		[[Vector3(-0.008, -0.032, -0.004), Vector3(-0.016, -0.006, -0.024)], 0.015, 0],
+		# левый задний палец с тёплым срезом
+		[[Vector3(-0.034, -0.028, -0.012), Vector3(-0.070, -0.040, -0.030), Vector3(-0.088, -0.034, -0.014)], 0.018, 1],
+		# палец вбок-вперёд и вверх, срез на конце
+		[[Vector3(-0.018, -0.026, 0.000), Vector3(-0.044, -0.012, 0.038), Vector3(-0.030, -0.004, 0.062)], 0.017, 1],
+		# палец вверх-назад с розовым ростком
+		[[Vector3(0.020, -0.024, 0.002), Vector3(0.038, 0.004, -0.024), Vector3(0.054, 0.033, -0.044)], 0.018, 2],
+		# правый прямой палец со срезом
+		[[Vector3(0.028, -0.028, 0.000), Vector3(0.088, -0.036, -0.012)], 0.017, 1],
+		# нижний передний палец вбок-вперёд
+		[[Vector3(0.006, -0.028, 0.012), Vector3(0.030, -0.038, 0.036), Vector3(0.048, -0.042, 0.056)], 0.015, 0],
+		# короткий нижний задний отросток
+		[[Vector3(-0.008, -0.034, -0.010), Vector3(-0.020, -0.042, -0.046)], 0.014, 0],
 	]
 	for i in fingers.size():
 		var f: Array = fingers[i]
@@ -1862,24 +1868,24 @@ static func _ginger_root(root: Node3D) -> void:
 		var res := _ginger_finger(skin, pts, r)
 		var tip: Vector3 = res[0]
 		var tip_dir: Vector3 = res[1]
-		# Бороздки-перехваты: на изогнутых — на каждом отрезке, на прямых — у основания.
-		for seg in pts.size() - 1:
-			if seg == 0 and i > 3:
-				continue
-			var a: Vector3 = pts[seg]
-			var b: Vector3 = pts[seg + 1]
-			_ginger_groove(dark, a.lerp(b, 0.42), (b - a).normalized(), r)
+		# Бороздки-перехваты: на изогнутых — на конце излома, на прямых — у основания.
+		if pts.size() > 2:
+			_ginger_groove(dark, (pts[1] as Vector3).lerp(pts[2], 0.42),
+				((pts[2] as Vector3) - (pts[1] as Vector3)).normalized(), r)
+		elif i <= 4:
+			_ginger_groove(dark, (pts[0] as Vector3).lerp(pts[1], 0.42),
+				((pts[1] as Vector3) - (pts[0] as Vector3)).normalized(), r)
 		var tip_axis := Basis(Quaternion(Vector3.RIGHT, tip_dir))
 		match int(f[2]):
 			1:
 				# Срез: плоская тёплая «пятачка» на конце, вровень с округлостью отростка.
-				_add_ellipsoid(cut, tip - tip_dir * (r * 0.30), Vector3(r * 0.32, r * 0.50, r * 0.50), 8, 3, tip_axis)
+				_add_ellipsoid(cut, tip - tip_dir * (r * 0.30), Vector3(r * 0.32, r * 0.50, r * 0.50), 6, 2, tip_axis)
 			2:
-				_add_ellipsoid(pink, tip + tip_dir * (r * 0.02), Vector3(r * 0.36, r * 0.44, r * 0.44), 8, 3, tip_axis)
+				_add_ellipsoid(pink, tip + tip_dir * (r * 0.02), Vector3(r * 0.36, r * 0.44, r * 0.44), 6, 2, tip_axis)
 	# Бугорки-почки на корневище.
-	for bud: Array in [[Vector3(-0.014, -0.010, 0.002), 0.009], [Vector3(0.020, -0.012, -0.002), 0.008],
-			[Vector3(-0.044, -0.012, -0.016), 0.007]]:
-		_add_ellipsoid(skin, bud[0], Vector3(float(bud[1]) * 0.85, float(bud[1]) * 1.25, float(bud[1])), 8, 3)
+	for bud: Array in [[Vector3(-0.014, -0.004, 0.006), 0.0085], [Vector3(0.016, -0.006, -0.002), 0.008],
+			[Vector3(-0.042, -0.008, -0.016), 0.007]]:
+		_add_ellipsoid(skin, bud[0], Vector3(float(bud[1]) * 0.85, float(bud[1]) * 1.25, float(bud[1])), 6, 2)
 	_finish_part(root, skin, GINGER_SKIN, 0.86).name = "GingerRoot"
 	_finish_part(root, dark, GINGER_SKIN.darkened(0.58), 0.92).name = "GingerCreases"
 	_finish_part(root, pink, GINGER_TIP, 0.84).name = "GingerTip"

@@ -48,55 +48,57 @@ const DOZEN := 12
 var selected_sort: String = "classic"
 var _packing_sort: String = ""
 var _rubble_visual: Node3D = null
+## Центр короба-коллайдера по X/Z (базовый _build_box_collider знает только offset_y).
+var _collider_center := Vector3.ZERO
 
 
 func _ready() -> void:
 	_setup_collider()
 	super._ready()
+	if _collider_center != Vector3.ZERO:
+		var col := get_node_or_null("Collision") as CollisionShape3D
+		if col != null:
+			col.position = _collider_center
 	_build_visual()
 	if kind == "rubble":
 		refresh_cleared()
 
 
-## Коллайдер под силуэт станка (до super._ready, где он создаётся).
+func _set_box(size: Vector3, center: Vector3) -> void:
+	collider_size = size
+	collider_offset_y = center.y
+	_collider_center = center
+
+
+## Коллайдер под силуэт станка (до super._ready, где он создаётся). Размер и
+## центр — по AABB модели (dev_tools/model_shots) + 4–6 см запаса; верх — по
+## высоте станка, низ на земле.
 func _setup_collider() -> void:
 	match kind:
 		"dryer":
-			collider_size = Vector3(1.5, 2.2, 1.0)
-			collider_offset_y = 1.1
+			_set_box(Vector3(1.42, 2.30, 1.04), Vector3(0.06, 1.15, -0.05))
 		"smokehouse":
-			collider_size = Vector3(1.4, 2.2, 1.3)
-			collider_offset_y = 1.1
+			_set_box(Vector3(1.52, 2.62, 1.52), Vector3(-0.03, 1.31, 0.02))
 		"honey_extractor":
-			collider_size = Vector3(1.5, 1.7, 1.0)
-			collider_offset_y = 0.85
+			_set_box(Vector3(1.80, 1.50, 1.08), Vector3(-0.10, 0.75, 0.12))
 		"cheese_dairy":
-			collider_size = Vector3(1.6, 1.4, 1.2)
-			collider_offset_y = 0.7
+			_set_box(Vector3(1.66, 1.86, 1.32), Vector3(0.0, 0.93, 0.05))
 		"keg_station":
-			collider_size = Vector3(1.8, 1.4, 0.9)
-			collider_offset_y = 0.7
+			_set_box(Vector3(2.46, 1.42, 0.96), Vector3(-0.27, 0.71, 0.0))
 		"crate_packer":
-			collider_size = Vector3(1.8, 1.2, 0.9)
-			collider_offset_y = 0.6
+			_set_box(Vector3(1.80, 1.70, 0.90), Vector3(0.0, 0.85, 0.02))
 		"press":
-			collider_size = Vector3(1.2, 1.9, 1.0)
-			collider_offset_y = 0.95
+			_set_box(Vector3(1.20, 1.90, 1.00), Vector3(0.0, 0.95, 0.10))
 		"icehouse":
-			collider_size = Vector3(1.6, 1.1, 1.1)
-			collider_offset_y = 0.55
+			_set_box(Vector3(2.00, 1.56, 1.20), Vector3(0.02, 0.78, 0.02))
 		"crusher":
-			collider_size = Vector3(1.3, 1.6, 1.0)
-			collider_offset_y = 0.8
+			_set_box(Vector3(1.35, 1.58, 1.12), Vector3(0.03, 0.79, 0.07))
 		"mash_tun":
-			collider_size = Vector3(1.4, 1.6, 1.4)
-			collider_offset_y = 0.8
+			_set_box(Vector3(1.48, 2.28, 1.48), Vector3(0.0, 1.14, 0.0))
 		"cellar":
-			collider_size = Vector3(1.6, 0.7, 1.2)
-			collider_offset_y = 0.35
+			_set_box(Vector3(1.66, 1.88, 1.52), Vector3(0.0, 0.94, 0.08))
 		"rubble":
-			collider_size = Vector3(1.8, 1.2, 1.4)
-			collider_offset_y = 0.6
+			_set_box(Vector3(1.52, 1.02, 1.34), Vector3(-0.01, 0.51, 0.04))
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +471,9 @@ func _sort_title(sort: String) -> String:
 # ---------------------------------------------------------------------------
 
 func _build_visual() -> void:
+	# Карточка зовёт _build_visual до add_child, а _ready — ещё раз: модель уже есть.
+	if get_node_or_null("Model") != null:
+		return
 	var b := KvassModels.Builder.new()
 	match kind:
 		"dryer":

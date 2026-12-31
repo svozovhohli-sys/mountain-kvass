@@ -26,6 +26,8 @@ const EXTRA_MATS := {
 	"soil": [Color(0.30, 0.22, 0.15), 1.0],
 	"crate": [Color(0.56, 0.42, 0.25), 0.9],
 	"banner": [Color(0.48, 0.15, 0.12), 0.85],
+	# Тёплый песочно-бежевый; 0.78/0.66/0.46 на солнце выбивался в чистый белый.
+	"sand": [Color(0.56, 0.42, 0.33), 1.0],
 }
 
 ## Ограды в разрывах домов: [x0, x1, z, ворота?].
@@ -85,12 +87,12 @@ const REVIVAL_COLLIDERS: Array = [
 	["c", 298.0, 67.3, 0.40, 0.40, 0.0, 2.0],
 	["c", 265.5, 45.8, 2.2, 2.2, 0.0, 2.6],
 	["c", 269.0, 41.9, 1.65, 1.65, 0.0, 2.6],
-	["b", 276.0, 48.6, 2.7, 1.1, 0.0, 2.1],
+	["b", 276.0, 48.6, 2.7, 1.2, 0.0, 2.1],
 	["b", 269.3, 48.9, 2.0, 2.0, 0.0, 0.35],
-	["b", 260.2, 45.2, 0.7, 2.7, 0.0, 1.5],
-	["b", 188.2, 46.2, 3.3, 2.1, 0.0, 0.6],
-	["b", 207.6, 48.3, 2.3, 2.3, 0.0, 2.1],
-	["b", 207.4, 51.1, 2.3, 2.3, 0.0, 2.1],
+	["b", 260.2, 45.2, 1.5, 2.85, 0.0, 2.3],
+	["b", 188.2, 46.2, 4.1, 2.7, 0.0, 0.9],
+	["b", 207.6, 48.3, 2.75, 2.85, 0.0, 2.4],
+	["b", 207.4, 51.1, 2.75, 2.85, 0.0, 2.4],
 	["c", 207.6, 39.6, 0.5, 0.5, 0.0, 1.0],
 	["b", 166.0, 81.0, 1.9, 0.66, 0.0, 1.0],
 	["b", 322.5, 52.4, 1.9, 0.66, 0.0, 1.0],
@@ -117,6 +119,9 @@ static func make_extra_material(key: String) -> StandardMaterial3D:
 		Kit.apply_pattern(m, "plaster", 2.2)
 	elif key == "soil":
 		Kit.apply_pattern(m, "plaster", 1.4)
+	elif key == "sand":
+		# Мелкое зерно вместо крупного «wood»-зигзага timber_honey.
+		Kit.apply_pattern(m, "plaster", 1.8)
 	return m
 
 
@@ -780,7 +785,7 @@ static func _park_swing(geo: Dictionary, x: float, z: float) -> void:
 
 static func _sandbox(geo: Dictionary, x: float, z: float) -> void:
 	# Уютная песочница: каменный бордюр, дощатые борта с угловыми столбиками и двумя
-	# скамейками-уголками, тёплый песок (timber_honey, не белый), ведёрко с обручем
+	# скамейками-уголками, тёплый песок (sand с мелким зерном, не белый), ведёрко с обручем
 	# и дужкой, лопатка и песочный кулич с красным флажком.
 	Kit.box(geo, "stone_dark", Vector3(x, 0.035, z), Vector3(2.06, 0.07, 2.06))
 	for s: float in [-1.0, 1.0]:
@@ -792,8 +797,8 @@ static func _sandbox(geo: Dictionary, x: float, z: float) -> void:
 	for c: Vector2 in [Vector2(-1.0, 1.0), Vector2(1.0, -1.0)]:
 		Kit.box(geo, "bench_wood", Vector3(x + c.x * 0.76, 0.42, z + c.y * 0.955), Vector3(0.52, 0.06, 0.22))
 		Kit.box(geo, "bench_wood", Vector3(x + c.x * 0.955, 0.42, z + c.y * 0.70), Vector3(0.22, 0.06, 0.28))
-	# Песок: тёплый timber_honey (не выбивается в белый), верх чуть ниже бортов.
-	Kit.box(geo, "timber_honey", Vector3(x, 0.29, z), Vector3(1.86, 0.12, 1.86))
+	# Песок: тёплый sand (plaster-зерно, без зигзага timber_honey), верх чуть ниже бортов.
+	Kit.box(geo, "sand", Vector3(x, 0.29, z), Vector3(1.86, 0.12, 1.86))
 	# Ведёрко: красный корпус, латунный обруч и дужка-арка из трёх брусков.
 	var bx := x + 0.46
 	var bz := z - 0.42
@@ -810,7 +815,7 @@ static func _sandbox(geo: Dictionary, x: float, z: float) -> void:
 		Vector3(0.0, 0.75, 0.0))
 	# Песочная пасочка (два яруса) с красным флажком.
 	Kit.box(geo, "crate", Vector3(x - 0.30, 0.42, z - 0.42), Vector3(0.20, 0.14, 0.20))
-	Kit.box(geo, "timber_honey", Vector3(x - 0.30, 0.507, z - 0.42), Vector3(0.13, 0.035, 0.13))
+	Kit.box(geo, "sand", Vector3(x - 0.30, 0.507, z - 0.42), Vector3(0.13, 0.035, 0.13))
 	Kit.box(geo, "wood", Vector3(x - 0.30, 0.615, z - 0.42), Vector3(0.022, 0.22, 0.022))
 	Kit.put(geo, "cloth_red", Vector3(x - 0.23, 0.675, z - 0.42), Vector3(0.14, 0.10, 0.022),
 		Vector3(0.0, 0.0, -PI * 0.5), "prism")
@@ -1168,27 +1173,33 @@ static func _woodpile(geo: Dictionary, cx: float, cz: float, along_x: bool) -> v
 		var p: Vector3 = pw.call(u, y, v)
 		Kit.cyl(geo, bark, p, r, ln, lrot, "cyl8")
 		Kit.cyl(geo, "wood_light", p, r * 0.86, ln + 0.04, lrot, "cyl8")
-	# Колотое полено: тёмный короб-кора и светлая вкладка, выступающая торцами.
-	var slog := func(u: float, y: float, v: float, hw: float, hh: float, ln: float, inner: String) -> void:
-		Kit.box(geo, "wood_dark", pw.call(u, y, v), ps.call(hw * 2.0, hh * 2.0, ln - 0.08))
-		Kit.box(geo, inner, pw.call(u, y, v), ps.call(hw * 2.0 - 0.045, hh * 2.0 - 0.045, ln))
+	# Колотое полено — клин-призма (скошенный срез): тёмная кора по граням, светлый
+	# торец-срез вкладкой-призмой, выступающей с обоих концов. roll крутит клин вокруг
+	# продольной оси: 0 — остриём вверх, PI — вниз, ±PI/2 — набок.
+	var srot := func(roll: float) -> Vector3:
+		return Vector3(0.0, 0.0, roll) if along_x else Vector3(0.0, PI * 0.5, roll)
+	var slog := func(u: float, y: float, v: float, hw: float, hh: float, ln: float, inner: String, roll: float = 0.0) -> void:
+		var p: Vector3 = pw.call(u, y, v)
+		var rot: Vector3 = srot.call(roll)
+		Kit.put(geo, "wood_dark", p, Vector3(hw * 2.0, hh * 2.0, ln - 0.06), rot, "prism")
+		Kit.put(geo, inner, p, Vector3(hw * 2.0 - 0.05, hh * 2.0 - 0.05, ln), rot, "prism")
 	# Настил-поддон из двух тёмных досок.
 	for sv: float in [-0.16, 0.16]:
 		Kit.box(geo, "wood_dark", pw.call(0.0, 0.125, sv), ps.call(1.34, 0.05, 0.14))
-	# Ряд 0 (низ): 2 круглых + 2 колотых.
+	# Ряд 0 (низ): 2 круглых + 2 колотых (клин остриём вверх и вниз).
 	rlog.call(-0.45, 0.30, 0.0, 0.15, 0.56, "wood_dark")
-	slog.call(-0.15, 0.30, 0.0, 0.15, 0.145, 0.58, "crate")
+	slog.call(-0.15, 0.30, 0.0, 0.15, 0.145, 0.58, "crate", 0.0)
 	rlog.call(0.15, 0.30, 0.0, 0.15, 0.56, "wood")
-	slog.call(0.45, 0.30, 0.0, 0.15, 0.145, 0.56, "wood_light")
+	slog.call(0.45, 0.30, 0.0, 0.15, 0.145, 0.56, "wood_light", PI)
 	# Ряд 1: колотое — круглое — колотое, со сдвигом и разной глубиной посадки.
-	slog.call(-0.30, 0.555, 0.02, 0.15, 0.145, 0.56, "wood_light")
+	slog.call(-0.30, 0.555, 0.02, 0.15, 0.145, 0.56, "wood_light", -PI * 0.5)
 	rlog.call(0.0, 0.555, -0.01, 0.15, 0.58, "wood_dark")
-	slog.call(0.30, 0.555, 0.01, 0.145, 0.14, 0.54, "crate")
+	slog.call(0.30, 0.555, 0.01, 0.145, 0.14, 0.54, "crate", PI)
 	# Ряд 2 (верхушка неровная, со сдвигом): одно колотое полено поверх центра.
-	slog.call(0.02, 0.82, 0.01, 0.16, 0.13, 0.52, "wood_light")
-	# Полено торчком у левого края и щепа на земле.
-	Kit.box(geo, "wood_dark", pw.call(-0.60, 0.21, 0.37), ps.call(0.24, 0.42, 0.22))
-	Kit.box(geo, "wood_light", pw.call(-0.60, 0.215, 0.37), ps.call(0.195, 0.42, 0.175))
+	slog.call(0.02, 0.82, 0.01, 0.16, 0.13, 0.52, "wood_light", PI * 0.5)
+	# Полено торчком у левого края (круглое, светлый торец с тёмной корой) и щепа на земле.
+	Kit.cyl(geo, "wood_dark", pw.call(-0.60, 0.21, 0.37), 0.12, 0.42, Vector3.ZERO, "cyl8")
+	Kit.cyl(geo, "wood_light", pw.call(-0.60, 0.22, 0.37), 0.10, 0.45, Vector3.ZERO, "cyl8")
 	Kit.box(geo, "timber_honey", pw.call(-0.10, 0.022, 0.42), ps.call(0.17, 0.03, 0.07),
 		Vector3(0.0, 0.5, 0.0))
 	# Стойки-упоры по концам с небольшим наклоном наружу.
@@ -1225,12 +1236,18 @@ static func _tub(geo: Dictionary, x: float, z: float) -> void:
 		Kit.box(geo, rim_mat[k],
 			Vector3(x + sin(ra) * 0.335, 0.405, z + cos(ra) * 0.335),
 			Vector3(0.31, 0.05, 0.08), Vector3(0.0, ra, 0.0))
-	# Вода: глубокая тёмно-синяя гладь утоплена ниже венца, по краю остаётся тень.
+	# Вода: глубокая тёмно-бирюзовая гладь glass утоплена ниже венца, по краю остаётся тень.
 	Kit.cyl(geo, "glass", Vector3(x, 0.371, z), 0.272, 0.016, Vector3(0.0, PI / 8.0, 0.0), "cyl8")
-	# Отражение неба и рябь: широкая синяя дорожка, на ней светлый блик, рядом тёмная волна.
-	Kit.box(geo, "cloth_blue", Vector3(x - 0.03, 0.3805, z - 0.01), Vector3(0.26, 0.006, 0.08), Vector3(0.0, 0.45, 0.0))
-	Kit.box(geo, "cloth_cream", Vector3(x - 0.05, 0.382, z - 0.03), Vector3(0.11, 0.006, 0.026), Vector3(0.0, 0.45, 0.0))
-	Kit.box(geo, "shutter_blue", Vector3(x + 0.12, 0.3805, z - 0.12), Vector3(0.11, 0.006, 0.028), Vector3(0.0, -0.25, 0.0))
+	# Рябь: два концентрических кольца (светлый тонкий диск + накрывающий его диск цвета
+	# воды, виден только ободок) и светлый блик-дуга на воде между кольцами.
+	var wrot := Vector3(0.0, PI / 8.0, 0.0)
+	for ring: Array in [[0.212, 0.184, 0.3816, "cloth_cream"], [0.138, 0.114, 0.3878, "shutter_blue"]]:
+		Kit.cyl(geo, String(ring[3]), Vector3(x, float(ring[2]), z), float(ring[0]), 0.005, wrot, "cyl8")
+		Kit.cyl(geo, "glass", Vector3(x, float(ring[2]) + 0.0015, z), float(ring[1]), 0.005, wrot, "cyl8")
+	for i in 2:
+		var aa := 3.78 + 0.27 * float(i)
+		Kit.box(geo, "cloth_cream", Vector3(x + sin(aa) * 0.159, 0.3876, z + cos(aa) * 0.159),
+			Vector3(0.085, 0.004, 0.016), Vector3(0.0, aa, 0.0))
 	# Ковш-черпак: тёмная чаша в воде, ручка лежит на венце и уходит наружу-вверх.
 	var la := 0.95
 	var bp := Vector3(x, 0.37, z) + Vector3(sin(la), 0.0, cos(la)) * 0.19

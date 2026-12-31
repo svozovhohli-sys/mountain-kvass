@@ -541,24 +541,24 @@ static func _merge_by_material(parent: Node3D) -> void:
 ## бечёвкой с узлом и хвостиками, присборенный раскрытый верх с горкой содержимого
 ## (цвет и зернистость — по item_id), заплата со штопкой и тёмный штамп-этикетка.
 static func _sack(root: Node3D, item_id: String) -> void:
-	var bag := Color(0.44, 0.38, 0.28)
-	var fill := Color(0.54, 0.44, 0.26)
+	var bag := Color(0.41, 0.36, 0.28)
+	var fill := Color(0.55, 0.46, 0.27)
 	match item_id:
 		"rye_flour":
-			bag = Color(0.43, 0.39, 0.31)
-			fill = Color(0.47, 0.43, 0.34)
+			bag = Color(0.49, 0.45, 0.37)
+			fill = Color(0.51, 0.48, 0.40)
 		"fertilizer":
 			bag = Color(0.36, 0.31, 0.24)
 			fill = Color(0.30, 0.25, 0.18)
 		"crushed_grain":
-			bag = Color(0.46, 0.40, 0.30)
+			bag = Color(0.56, 0.47, 0.31)
 			fill = Color(0.52, 0.43, 0.26)
 		"dried_malt":
-			bag = Color(0.43, 0.35, 0.25)
+			bag = Color(0.50, 0.37, 0.22)
 			fill = Color(0.46, 0.33, 0.18)
 		"smoked_malt":
-			bag = Color(0.35, 0.30, 0.23)
-			fill = Color(0.30, 0.22, 0.15)
+			bag = Color(0.31, 0.26, 0.22)
+			fill = Color(0.27, 0.20, 0.14)
 	var twine := Color(0.29, 0.23, 0.15)
 	var ink := Color(0.24, 0.19, 0.14)
 	# Сплющиваем по глубине: мешок шире, чем толще. Фаза складок 36°: гребни на

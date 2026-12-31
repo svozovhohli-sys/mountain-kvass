@@ -77,92 +77,152 @@ func _build_visual() -> void:
 			n: Vector3, c0: Color, c1: Color, c2: Color, c3: Color) -> void:
 		tri.call(tool, p0, p1, p2, n, c0, c1, c2)
 		tri.call(tool, p0, p2, p3, n, c0, c2, c3)
-	var c_stem := Color(0.15, 0.18, 0.09)
-	var c_stem_t := Color(0.22, 0.26, 0.12)
-	var c_leaf := Color(0.08, 0.18, 0.08)
-	var c_leaf_t := Color(0.20, 0.30, 0.13)
+	var tri3 := func(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3,
+			na: Vector3, nb: Vector3, nc: Vector3,
+			ca: Color, cb: Color, cc: Color) -> void:
+		tool.set_normal(na)
+		tool.set_color(ca)
+		tool.add_vertex(a)
+		tool.set_normal(nb)
+		tool.set_color(cb)
+		tool.add_vertex(b)
+		tool.set_normal(nc)
+		tool.set_color(cc)
+		tool.add_vertex(c)
+	var c_stem := Color(0.20, 0.155, 0.09)
+	var c_stem_t := Color(0.30, 0.24, 0.14)
+	var c_leaf := Color(0.10, 0.20, 0.08)
+	var c_leaf_t := Color(0.27, 0.38, 0.15)
+	var c_deep := Color(0.085, 0.18, 0.075)
+	var c_fresh := Color(0.23, 0.34, 0.125)
 	var mesh := ArrayMesh.new()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Кустик чабреца: девять тонких стеблей-веточек, расходящихся подушкой.
-	var leans := [0.20, 0.44, 0.30, 0.48, 0.24, 0.42, 0.34, 0.46, 0.28]
-	var lens := [0.25, 0.30, 0.33, 0.27, 0.31, 0.28, 0.32, 0.26, 0.30]
-	var tops: Array = []
-	for i in 9:
-		var az := float(i) * 2.399 + 0.35
-		var lean: float = leans[i]
-		var slen: float = lens[i]
-		var out := Vector3(sin(az), 0.0, cos(az))
-		var root := out * 0.025 + Vector3(0.0, 0.02, 0.0)
-		var axis := (out * sin(lean) + Vector3.UP * cos(lean)).normalized()
-		var u := Vector3(-out.z, 0.0, out.x)
-		var v := axis.cross(u).normalized()
-		var top := root + axis * slen
-		tops.append([top, az, axis])
-		# Стебель — тонкая сужающаяся четырёхгранная трубочка.
-		for k in 4:
-			var a0 := PI * 0.5 * float(k) + 0.4
-			var a1 := a0 + PI * 0.5
-			var d0 := u * cos(a0) + v * sin(a0)
-			var d1 := u * cos(a1) + v * sin(a1)
-			quad.call(st, root + d0 * 0.005, root + d1 * 0.005, top + d1 * 0.0025,
-				top + d0 * 0.0025, (d0 + d1).normalized(), c_stem, c_stem, c_stem_t, c_stem_t)
-		# Листья: пять пар мелких узких листочков вдоль стебля.
-		for j in 5:
-			var f := 0.16 + 0.185 * float(j)
-			var p := root + axis * (slen * f)
-			for sgn: float in [-1.0, 1.0]:
-				var laz := az + sgn * 1.2 + 0.7 * float(j) + 0.25 * float(i % 2)
-				var lout := Vector3(sin(laz), 0.0, cos(laz))
-				var ldir := (lout * 0.85 + Vector3.UP * (0.34 + 0.07 * float(j))).normalized()
-				var lside := Vector3(-lout.z, 0.0, lout.x)
-				var llen := 0.030 + 0.008 * float((i + j) % 2)
-				var lb := p + lout * 0.004
-				var lt := lb + ldir * llen
-				var lm := lb + ldir * (llen * 0.55)
-				var ln := ldir.cross(lside).normalized()
-				if ln.y < 0.0:
-					ln = -ln
-				var c_mid := c_leaf.lerp(c_leaf_t, 0.5)
-				quad.call(st, lb, lm + lside * 0.006, lt, lm - lside * 0.006, ln,
-					c_leaf, c_mid, c_leaf_t, c_mid)
-		# Прикорневой лист у основания куста.
-		var baz := az + 0.9
-		var bout := Vector3(sin(baz), 0.0, cos(baz))
-		var bdir := (bout * 0.9 + Vector3.UP * 0.30).normalized()
-		var bside := Vector3(-bout.z, 0.0, bout.x)
-		var bb := Vector3(root.x, 0.03, root.z) + bout * 0.01
-		var bt := bb + bdir * 0.045
-		var bm := bb + bdir * 0.024
-		var bn := bdir.cross(bside).normalized()
-		if bn.y < 0.0:
-			bn = -bn
-		quad.call(st, bb, bm + bside * 0.008, bt, bm - bside * 0.008, bn,
-			c_leaf, c_leaf.lerp(c_leaf_t, 0.5), c_leaf_t, c_leaf.lerp(c_leaf_t, 0.5))
+	# Чабрец — низкая подушка-коврик: четыре приплюснутых холмика листвы слиты в
+	# один кустик; по поверхности — мелкие овальные листочки, на макушках —
+	# мутовки бутонов, у земли стелются деревянистые стебельки. 445 тр.
+	var cushions: Array = [
+		[Vector3(0.0, 0.0, 0.0), Vector3(0.145, 0.315, 0.140), 8],
+		[Vector3(0.070, 0.0, 0.036), Vector3(0.105, 0.245, 0.098), 5],
+		[Vector3(-0.066, 0.0, -0.044), Vector3(0.108, 0.255, 0.100), 5],
+		[Vector3(0.008, 0.0, -0.082), Vector3(0.088, 0.190, 0.084), 5]]
+	# Гладкий купол-полуэллипсоид: два ряда по углу подъёма и вершина; низ открыт.
+	# Ядро чуть меньше лиственной поверхности, чтобы силуэт давали листья.
+	var core := 0.84
+	for c in cushions:
+		var cc: Vector3 = c[0]
+		var cr: Vector3 = c[1]
+		var seg: int = c[2]
+		var rows: Array = []
+		var row_n: Array = []
+		for k in 2:
+			var phi := 0.12 + 0.60 * float(k)
+			var row: Array = []
+			var rn: Array = []
+			var rc := c_deep.lerp(c_fresh, 0.25 + 0.55 * float(k))
+			for s in seg:
+				var a := TAU * float(s) / float(seg) + 0.22 * float(k)
+				var wob := 1.0 + 0.07 * sin(a * 3.0 + cc.x * 20.0 + float(k))
+				var dx := sin(a) * cos(phi) * wob
+				var dz := cos(a) * cos(phi) * wob
+				var shade := 0.88 + 0.22 * fposmod(sin(a * 5.0 + float(k) * 2.3 + cc.x * 31.0)
+					* 43758.5453, 1.0)
+				row.append([cc + Vector3(dx * cr.x, sin(phi) * cr.y, dz * cr.z) * core,
+					Color(rc.r * shade, rc.g * shade, rc.b * shade)])
+				rn.append(Vector3(dx / cr.x, sin(phi) / cr.y, dz / cr.z).normalized())
+			rows.append(row)
+			row_n.append(rn)
+		var apex := cc + Vector3(0.0, cr.y * core, 0.0)
+		for k in 1:
+			for s in seg:
+				var t := (s + 1) % seg
+				var p0: Array = rows[k][s]
+				var p1: Array = rows[k][t]
+				var p2: Array = rows[k + 1][t]
+				var p3: Array = rows[k + 1][s]
+				tri3.call(st, p0[0], p1[0], p2[0], row_n[k][s], row_n[k][t], row_n[k + 1][t],
+					p0[1], p1[1], p2[1])
+				tri3.call(st, p0[0], p2[0], p3[0], row_n[k][s], row_n[k + 1][t], row_n[k + 1][s],
+					p0[1], p2[1], p3[1])
+		var c_top := c_deep.lerp(c_fresh, 0.95)
+		for s in seg:
+			var t := (s + 1) % seg
+			var p0: Array = rows[1][s]
+			var p1: Array = rows[1][t]
+			tri3.call(st, p0[0], p1[0], apex, row_n[1][s], row_n[1][t], Vector3.UP,
+				p0[1], p1[1], c_top)
+	# Точка на поверхности подушки: a — азимут, t — доля высоты 0..1.
+	var on_cushion := func(ci: int, a: float, t: float) -> Array:
+		var c: Array = cushions[ci]
+		var cc: Vector3 = c[0]
+		var cr: Vector3 = c[1] * core
+		var rr := sqrt(maxf(0.0, 1.0 - t * t))
+		var radial := Vector3(sin(a), 0.0, cos(a))
+		var p := cc + Vector3(radial.x * cr.x * rr, cr.y * t, radial.z * cr.z * rr)
+		var n := Vector3(radial.x * rr / cr.x, t / cr.y, radial.z * rr / cr.z).normalized()
+		return [p, radial, n]
+	# Листва: мелкие овальные листочки (3–5 мм) черепицей по всей подушке,
+	# приподняты наружу-вверх; точки — по хэшу, чтобы не было видимых рядов.
+	var leaf_counts: Array = [80, 20, 20, 20]
+	for ci in cushions.size():
+		for j in leaf_counts[ci]:
+			var h1 := fposmod(sin(float(j) * 12.9898 + float(ci) * 7.233) * 43758.5453, 1.0)
+			var h2 := fposmod(sin(float(j) * 4.1414 + float(ci) * 3.71 + 1.3) * 15731.743, 1.0)
+			var sp: Array = on_cushion.call(ci, h1 * TAU, 0.08 + 0.86 * h2)
+			var p: Vector3 = sp[0]
+			var radial: Vector3 = sp[1]
+			var surf_n: Vector3 = sp[2]
+			var ldir := (surf_n * 0.55 + radial * 0.50 + Vector3.UP * 0.40).normalized()
+			var lside := ldir.cross(surf_n).normalized()
+			var llen := 0.022 + 0.006 * float((j + ci) % 2)
+			var lw := 0.0080 + 0.0020 * float((j * 2 + ci) % 2)
+			var lb := p - ldir * 0.007
+			var lmid := lb + ldir * (llen * 0.48)
+			var lt := lb + ldir * llen
+			var cm := c_leaf.lerp(c_leaf_t, 0.45)
+			quad.call(st, lb, lmid + lside * lw, lt, lmid - lside * lw,
+				(surf_n * 0.80 + ldir * 0.35).normalized(), c_leaf, cm, c_leaf_t, cm)
+	# Деревянистые стебельки у земли: тонкие, стелются из-под подушки наружу.
+	for i in 6:
+		var a := TAU * float(i) / 6.0 + 0.2 * sin(float(i) * 1.7)
+		var out := Vector3(sin(a), 0.0, cos(a))
+		var side := Vector3(-out.z, 0.0, out.x)
+		var p_a := out * 0.020 + Vector3(0.0, 0.012, 0.0)
+		var p_b := out * (0.152 + 0.016 * sin(float(i) * 2.3)) + Vector3(0.0, 0.020, 0.0)
+		for k in 3:
+			var a0 := TAU * float(k) / 3.0 + 0.5
+			var a1 := TAU * float(k + 1) / 3.0 + 0.5
+			var d0 := side * cos(a0) + Vector3.UP * sin(a0)
+			var d1 := side * cos(a1) + Vector3.UP * sin(a1)
+			quad.call(st, p_a + d0 * 0.0065, p_a + d1 * 0.0065, p_b + d1 * 0.0035,
+				p_b + d0 * 0.0035, (d0 + d1).normalized(), c_stem, c_stem, c_stem_t, c_stem_t)
 	st.commit(mesh)
-	# Соцветия: мелкие розово-сиреневые цветочки-кисточки на верхушках стеблей.
+	# Соцветия: компактные мутовки из трёх мелких розово-сиреневых бутончиков,
+	# сидящих прямо в листве на макушках подушек, а не на голых стеблях.
 	st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for raw in tops:
-		var top: Vector3 = raw[0]
-		var taz: float = raw[1]
-		var tax: Vector3 = raw[2]
-		for tier in 3:
-			var tier_c := top - tax * (0.012 + 0.020 * float(2 - tier))
-			for m in 2:
-				var faz := taz + float(tier) * 1.1 + float(m) * PI + 0.4
-				var fout := Vector3(sin(faz), 0.0, cos(faz))
-				var fdir := (fout * 0.80 + tax * 0.60).normalized()
-				var fside := Vector3(-fout.z, 0.0, fout.x)
-				var fc := tier_c + fout * 0.009
-				var fw := 0.012 + 0.005 * float((tier + m) % 2)
-				var fn := fdir.cross(fside).normalized()
-				if fn.y < 0.0:
-					fn = -fn
-				var fc0 := bc.darkened(0.40)
-				var fc1 := bc.darkened(0.12)
-				quad.call(st, fc - fdir * fw, fc + fside * fw, fc + fdir * fw, fc - fside * fw,
-					fn, fc0, fc0.lerp(fc1, 0.5), fc1, fc0.lerp(fc1, 0.5))
+	for i in 10:
+		var ci := i % cushions.size()
+		var a := float(i) * 2.399 + 0.9
+		var t := 0.60 + 0.32 * fposmod(float(i) * 0.618, 1.0)
+		var sp: Array = on_cushion.call(ci, a, t)
+		var p: Vector3 = sp[0]
+		var surf_n: Vector3 = sp[2]
+		var bup := (surf_n + Vector3.UP * 0.8).normalized()
+		var bside := bup.cross(Vector3.FORWARD)
+		if bside.length_squared() < 1e-6:
+			bside = Vector3.RIGHT
+		bside = bside.normalized()
+		var c0 := bc.darkened(0.32)
+		for k in 3:
+			var faz := TAU * float(k) / 3.0 + 0.6 * float(i)
+			var rad := bside * cos(faz) + bup.cross(bside) * sin(faz)
+			var bdir := (bup * 0.72 + rad * 0.70).normalized()
+			var bmid := p + bup * 0.009 + rad * 0.007
+			var bperp := bdir.cross(rad).normalized()
+			var hw := 0.0062 + 0.0016 * float((i + k) % 2)
+			quad.call(st, bmid - bdir * hw, bmid + bperp * (hw * 0.85), bmid + bdir * hw,
+				bmid - bperp * (hw * 0.85), rad, c0, c0.lerp(bc, 0.5), bc, c0.lerp(bc, 0.5))
 	st.commit(mesh)
 	mesh.surface_set_material(0, leaf)
 	mesh.surface_set_material(1, blossom)

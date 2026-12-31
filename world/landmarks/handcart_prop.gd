@@ -59,8 +59,10 @@ const WHEEL_RADIUS := 0.265
 const WHEEL_X := 0.46
 const WHEEL_Y := WHEEL_RADIUS
 const WHEEL_Z := -0.08
-## Спицы: 8 на колесо, радиальные, в плоскости YZ (ось колеса — X).
+## Спицы: 8 на колесо (один меш-«паук» и два экземпляра MultiMesh), радиальные, в плоскости YZ.
 const SPOKES_PER_WHEEL := 8
+## Слияние статичных деталей корпуса: материал → [вершины, нормали, индексы].
+var _merge: Dictionary = {}
 ## Профиль колеса: деревянный обод, железная шина и спицы с утолщением у ступицы.
 const RIM_INNER_RADIUS := 0.192
 const RIM_OUTER_RADIUS := 0.256
@@ -484,10 +486,12 @@ func _build_cart() -> void:
 	visual.name = "Visual"
 	add_child(visual)
 
+	_merge = {}
 	_build_tray(visual)
 	_build_handles(visual)
 	_build_support_leg(visual)
 	_build_wheels(visual)
+	_commit_mesh(visual, "Body")
 
 
 func _build_tray(root: Node3D) -> void:
@@ -604,59 +608,40 @@ func _build_wheels(root: Node3D) -> void:
 	var rim_mesh := TorusMesh.new()
 	rim_mesh.inner_radius = RIM_INNER_RADIUS
 	rim_mesh.outer_radius = RIM_OUTER_RADIUS
-	rim_mesh.rings = GraphicsSettings.seg(28)
-	rim_mesh.ring_segments = GraphicsSettings.seg(10)
+	rim_mesh.rings = GraphicsSettings.seg(24)
+	rim_mesh.ring_segments = GraphicsSettings.seg(8)
 	var tyre_mesh := TorusMesh.new()
 	tyre_mesh.inner_radius = TYRE_INNER_RADIUS
 	tyre_mesh.outer_radius = TYRE_OUTER_RADIUS
-	tyre_mesh.rings = GraphicsSettings.seg(28)
-	tyre_mesh.ring_segments = GraphicsSettings.seg(8)
+	tyre_mesh.rings = GraphicsSettings.seg(24)
+	tyre_mesh.ring_segments = GraphicsSettings.seg(6)
+	var side_basis := Basis.from_euler(Vector3(0.0, 0.0, PI * 0.5))
 	for side: float in [-1.0, 1.0]:
 		var center := Vector3(side * WHEEL_X, WHEEL_Y, WHEEL_Z)
-		# Деревянный обод с гладким тором.
-		var rim := MeshInstance3D.new()
-		rim.name = "WheelL" if side < 0.0 else "WheelR"
-		rim.mesh = rim_mesh
-		rim.material_override = _wood_edge
-		rim.position = center
-		rim.rotation.z = PI * 0.5
-		root.add_child(rim)
-		# Железная шина по наружному радиусу.
-		var tyre := MeshInstance3D.new()
-		tyre.name = "TyreL" if side < 0.0 else "TyreR"
-		tyre.mesh = tyre_mesh
-		tyre.material_override = _metal
-		tyre.position = center
-		tyre.rotation.z = PI * 0.5
-		root.add_child(tyre)
+		# Деревянный обод и железная шина уходят в общий меш по материалам.
+		_append_mesh(_wood_edge, rim_mesh, Transform3D(side_basis, center))
+		_append_mesh(_metal, tyre_mesh, Transform3D(side_basis, center))
 		# Ступица с металлическими колпаками.
 		_add_cylinder(root, center, HUB_RADIUS, HUB_RADIUS + 0.004, 0.095,
-			_wood_dark, Vector3(0.0, 0.0, 90.0), "Hub")
+			_wood_dark, Vector3(0.0, 0.0, 90.0))
 		_add_cylinder(root, Vector3(side * (WHEEL_X + 0.054), WHEEL_Y, WHEEL_Z),
-			0.034, 0.036, 0.026, _metal, Vector3(0.0, 0.0, 90.0), "HubCap")
+			0.034, 0.036, 0.026, _metal, Vector3(0.0, 0.0, 90.0))
 		_add_cylinder(root, Vector3(side * (WHEEL_X - 0.054), WHEEL_Y, WHEEL_Z),
 			0.032, 0.032, 0.022, _metal, Vector3(0.0, 0.0, 90.0))
 
-	# Спицы — один MultiMesh на оба колеса; при качении их трансформы пересчитываются.
-	var spoke_mesh := CylinderMesh.new()
-	spoke_mesh.top_radius = 0.011
-	spoke_mesh.bottom_radius = 0.018
-	spoke_mesh.height = SPOKE_LENGTH
-	spoke_mesh.radial_segments = GraphicsSettings.seg(10)
-	spoke_mesh.rings = 1
+	# Спицы — один меш-«паук» на колесо, два экземпляра MultiMesh; при качении
+	# трансформы экземпляров пересчитываются (поворот вокруг оси колеса).
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = spoke_mesh
-	multimesh.instance_count = 2 * SPOKES_PER_WHEEL
+	multimesh.mesh = _spokes_mesh()
+	multimesh.instance_count = 2
 	var index := 0
 	for side: float in [-1.0, 1.0]:
 		var center := Vector3(side * WHEEL_X, WHEEL_Y, WHEEL_Z)
-		for step in SPOKES_PER_WHEEL:
-			var angle := TAU * float(step) / float(SPOKES_PER_WHEEL) + PI / float(SPOKES_PER_WHEEL)
-			_spoke_centers.append(center)
-			_spoke_angles.append(angle)
-			multimesh.set_instance_transform(index, _spoke_transform(center, angle))
-			index += 1
+		_spoke_centers.append(center)
+		_spoke_angles.append(0.0)
+		multimesh.set_instance_transform(index, _spoke_transform(center, 0.0))
+		index += 1
 	var spokes := MultiMeshInstance3D.new()
 	spokes.name = "Spokes"
 	spokes.multimesh = multimesh
@@ -669,23 +654,52 @@ func _build_wheels(root: Node3D) -> void:
 	axle_mesh.top_radius = 0.028
 	axle_mesh.bottom_radius = 0.028
 	axle_mesh.height = WHEEL_X * 2.0 + 0.08
-	axle_mesh.radial_segments = GraphicsSettings.seg(16)
+	axle_mesh.radial_segments = GraphicsSettings.seg(12)
 	axle_mesh.rings = 1
-	var axle := MeshInstance3D.new()
-	axle.name = "Axle"
-	axle.mesh = axle_mesh
-	axle.material_override = _metal
-	axle.position = Vector3(0.0, WHEEL_Y, WHEEL_Z)
-	axle.rotation.z = PI * 0.5
-	root.add_child(axle)
+	_append_mesh(_metal, axle_mesh, Transform3D(side_basis, Vector3(0.0, WHEEL_Y, WHEEL_Z)))
+
+
+## Меш спиц одного колеса вокруг локального центра (плоскость YZ, ось — X):
+## все 8 спиц в одном ArrayMesh, чтобы MultiMesh крутил колесо одним трансформом.
+func _spokes_mesh() -> ArrayMesh:
+	var spoke := CylinderMesh.new()
+	spoke.top_radius = 0.011
+	spoke.bottom_radius = 0.018
+	spoke.height = SPOKE_LENGTH
+	spoke.radial_segments = GraphicsSettings.seg(6)
+	spoke.rings = 1
+	var arrays: Array = spoke.surface_get_arrays(0)
+	var src_v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var src_n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var src_i: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for step in SPOKES_PER_WHEEL:
+		var angle := TAU * float(step) / float(SPOKES_PER_WHEEL) + PI / float(SPOKES_PER_WHEEL)
+		var basis := Basis(Vector3.RIGHT, angle)
+		var offset := basis * Vector3(0.0, SPOKE_MID_RADIUS, 0.0)
+		var base := verts.size()
+		for i in src_v.size():
+			verts.append(basis * src_v[i] + offset)
+			norms.append((basis * src_n[i]).normalized())
+		for k in src_i:
+			indices.append(base + k)
+	var out: Array = []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = verts
+	out[Mesh.ARRAY_NORMAL] = norms
+	out[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+	return mesh
 
 
 func _spoke_transform(center: Vector3, angle: float) -> Transform3D:
-	var basis := Basis(Vector3.RIGHT, angle)
-	return Transform3D(basis, center + basis * Vector3(0.0, SPOKE_MID_RADIUS, 0.0))
+	return Transform3D(Basis(Vector3.RIGHT, angle), center)
 
 
-## Спицы крутятся вместе с колесом: угол = базовый + пройденный путь / радиус.
+## Спицы крутятся вместе с колесом: угол = пройденный путь / радиус.
 func _update_spokes() -> void:
 	if _spokes == null:
 		return
@@ -694,52 +708,91 @@ func _update_spokes() -> void:
 			_spoke_transform(_spoke_centers[index], _spoke_angles[index] + _wheel_spin))
 
 
-func _add_box(root: Node3D, size: Vector3, position: Vector3,
-		material: StandardMaterial3D, rotation_degrees_value := Vector3.ZERO) -> MeshInstance3D:
+## Накопить примитив в общий меш материала (вершины/нормали/индексы).
+func _append_mesh(material: StandardMaterial3D, mesh: Mesh, xform: Transform3D) -> void:
+	var part: Array = _merge.get(material, [])
+	if part.is_empty():
+		part = [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
+	var verts: PackedVector3Array = part[0]
+	var norms: PackedVector3Array = part[1]
+	var indices: PackedInt32Array = part[2]
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var src_v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var src_n: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var src_i = arrays[Mesh.ARRAY_INDEX]
+	var base := verts.size()
+	for i in src_v.size():
+		verts.append(xform * src_v[i])
+		norms.append((xform.basis * src_n[i]).normalized())
+	if src_i != null and (src_i as PackedInt32Array).size() > 0:
+		for k in src_i:
+			indices.append(base + int(k))
+	else:
+		for i in src_v.size():
+			indices.append(base + i)
+	part[0] = verts
+	part[1] = norms
+	part[2] = indices
+	_merge[material] = part
+
+
+## Собрать все накопленные детали в один MeshInstance3D: одна поверхность на материал.
+func _commit_mesh(root: Node3D, node_name: String) -> void:
+	var mesh := ArrayMesh.new()
+	for material: StandardMaterial3D in _merge:
+		var part: Array = _merge[material]
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = part[0]
+		arrays[Mesh.ARRAY_NORMAL] = part[1]
+		arrays[Mesh.ARRAY_INDEX] = part[2]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
+	_merge.clear()
+	var instance := MeshInstance3D.new()
+	instance.name = node_name
+	instance.mesh = mesh
+	root.add_child(instance)
+
+
+func _add_box(_root: Node3D, size: Vector3, position: Vector3,
+		material: StandardMaterial3D, rotation_degrees_value := Vector3.ZERO) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.material_override = material
-	instance.position = position
-	instance.rotation_degrees = rotation_degrees_value
-	root.add_child(instance)
-	return instance
+	_append_mesh(material, mesh,
+		Transform3D(Basis.from_euler(rotation_degrees_value * (PI / 180.0)), position))
 
 
-func _add_cylinder(root: Node3D, position: Vector3, top_radius: float, bottom_radius: float,
+func _add_cylinder(_root: Node3D, position: Vector3, top_radius: float, bottom_radius: float,
 		height: float, material: StandardMaterial3D, rotation_degrees_value := Vector3.ZERO,
-		node_name := "") -> MeshInstance3D:
+		_node_name := "") -> void:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = top_radius
 	mesh.bottom_radius = bottom_radius
 	mesh.height = height
-	mesh.radial_segments = GraphicsSettings.seg(14)
+	mesh.radial_segments = GraphicsSettings.seg(12)
 	mesh.rings = 1
-	var instance := MeshInstance3D.new()
-	if not node_name.is_empty():
-		instance.name = node_name
-	instance.mesh = mesh
-	instance.material_override = material
-	instance.position = position
-	instance.rotation_degrees = rotation_degrees_value
-	root.add_child(instance)
-	return instance
+	_append_mesh(material, mesh,
+		Transform3D(Basis.from_euler(rotation_degrees_value * (PI / 180.0)), position))
 
 
-func _add_sphere(root: Node3D, position: Vector3, radius: float,
-		material: StandardMaterial3D) -> MeshInstance3D:
+func _add_sphere(_root: Node3D, position: Vector3, radius: float,
+		material: StandardMaterial3D) -> void:
+	# Мелким шарикам (штифты, заклёпки) хватает пары колец, крупным — побольше.
+	var radial := 10
+	var rings := 5
+	if radius <= 0.01:
+		radial = 5
+		rings = 2
+	elif radius <= 0.02:
+		radial = 6
+		rings = 3
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
 	mesh.height = radius * 2.0
-	mesh.radial_segments = GraphicsSettings.seg(12)
-	mesh.rings = GraphicsSettings.seg(6)
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.material_override = material
-	instance.position = position
-	root.add_child(instance)
-	return instance
+	mesh.radial_segments = GraphicsSettings.seg(radial)
+	mesh.rings = rings
+	_append_mesh(material, mesh, Transform3D(Basis.IDENTITY, position))
 
 
 func _build_collision() -> void:

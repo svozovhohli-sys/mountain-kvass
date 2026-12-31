@@ -168,7 +168,7 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 	Kit.arch_fan(geo, "iron", rx, 2.74, 54.0, 1.0, 0.36, 0.32, 6)
 	Kit.arch_voussoirs(geo, trim, rx, 2.74, 53.97, 1.0, 0.37, 0.33, 0.14, 0.14, 5, true)
 	Kit.box(geo, trim, Vector3(rx, 1.32, 54.0), Vector3(0.90, 0.12, 0.16))
-	return {"name": "Pogankiny", "pos": Vector3(129.0, 5.3, 47.6), "size": Vector3(15.4, 10.6, 11.6)}
+	return {"name": "Pogankiny", "pos": Vector3(129.1, 4.91, 48.19), "size": Vector3(15.88, 9.82, 12.66)}
 
 
 ## B. Двор Постникова: белокаменные палаты с ярко-терракотовыми черепичными
@@ -298,7 +298,7 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, trim, Vector3(252.05, 2.26, 40.67), Vector3(1.22, 0.12, 0.10))
 	Kit.box(geo, trim, Vector3(251.58, 1.25, 40.67), Vector3(0.12, 1.9, 0.10))
 	Kit.box(geo, trim, Vector3(252.52, 1.25, 40.67), Vector3(0.12, 1.9, 0.10))
-	return {"name": "Postnikov", "pos": Vector3(250.0, 5.6, 43.85), "size": Vector3(14.4, 11.2, 8.1)}
+	return {"name": "Postnikov", "pos": Vector3(249.92, 5.435, 44.11), "size": Vector3(15.32, 10.87, 7.26)}
 
 
 ## C. Церковь Василия на Горке (1337): тёплый белый четверик с рельефными
@@ -433,7 +433,7 @@ static func _vasily_church(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, "gold", Vector3(178.35, 7.26, 43.75), Vector3(0.04, 0.62, 0.04))
 	Kit.box(geo, "gold", Vector3(178.35, 7.36, 43.75), Vector3(0.24, 0.04, 0.04))
 	Kit.window_front(geo, 178.35, 2.5, 43.0, -1.0, 0.30, 1.0, trim)
-	return {"name": "VasilyChurch", "pos": Vector3(175.95, 6.8, 46.75), "size": Vector3(9.9, 13.6, 7.7)}
+	return {"name": "VasilyChurch", "pos": Vector3(175.955, 6.64, 46.70), "size": Vector3(9.65, 13.28, 7.84)}
 
 
 ## D. ПсковГУ, главный корпус (ул. Ленина, 2): светло-серый четырёхэтажный
@@ -552,7 +552,7 @@ static func _pskovgu(geo: Dictionary) -> Dictionary:
 		P.side_windows(geo, xw, [26.6, 29.1, 31.6], 2.35, side, 1.0, 1.55, white)
 		for fl in [[5.95, 1.9], [9.35, 1.85], [12.6, 1.55]]:
 			P.side_windows(geo, xw, [26.6, 29.1, 31.6], float(fl[0]), side, 1.05, float(fl[1]), white)
-	return {"name": "PskovGU", "pos": Vector3(217.0, 9.8, 30.15), "size": Vector3(30.4, 19.6, 13.5)}
+	return {"name": "PskovGU", "pos": Vector3(217.0, 9.78, 30.245), "size": Vector3(30.88, 19.56, 13.15)}
 
 
 ## E. Дом Советов (ул. Некрасова, 23): длинное трёхэтажное здание в тёплой
@@ -693,7 +693,7 @@ static func _sovetov(geo: Dictionary) -> Dictionary:
 		P.side_windows(geo, xw, [73.4, 75.0, 76.6], 2.15, side, 0.85, 1.50, white)
 		P.side_windows(geo, xw, [73.4, 75.0, 76.6], 5.82, side, 0.90, 1.82, white)
 		P.side_windows(geo, xw, [73.4, 75.0, 76.6], 9.20, side, 0.88, 1.45, white)
-	return {"name": "DomSovetov", "pos": Vector3(247.0, 6.8, 74.3), "size": Vector3(30.4, 13.6, 8.2)}
+	return {"name": "DomSovetov", "pos": Vector3(247.0, 7.28, 74.20), "size": Vector3(31.04, 14.56, 9.44)}
 
 
 ## F. Памятник княгине Ольге (Детский парк): серый гранитный постамент с бронзовой
@@ -782,4 +782,4 @@ static func _olga(geo: Dictionary) -> Dictionary:
 	# Носки обуви из-под подола.
 	for side: float in [-1.0, 1.0]:
 		Kit.box(geo, fig, Vector3(x + side * 0.14, 2.58, z + 0.36), Vector3(0.11, 0.08, 0.16))
-	return {"name": "OlgaMonument", "pos": Vector3(x, 2.7, z), "size": Vector3(2.3, 5.4, 2.3)}
+	return {"name": "OlgaMonument", "pos": Vector3(x, 2.635, z), "size": Vector3(2.36, 5.27, 2.36)}
