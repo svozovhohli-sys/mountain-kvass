@@ -169,10 +169,13 @@ func is_open() -> bool:
 
 
 func _enter_cinema() -> void:
+	# Снимаем режим мыши ДО set_input_locked(true): тот сам ставит VISIBLE,
+	# и раньше в _prev_mouse_mode попадал видимый курсор — после катсцены
+	# мышь оставалась на экране.
+	_prev_mouse_mode = Input.mouse_mode
 	if _player.has_method("set_input_locked"):
 		_was_locked = bool(_player.get("input_locked"))
 		_player.set_input_locked(true)
-	_prev_mouse_mode = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var hud := get_tree().get_first_node_in_group("hud") as CanvasLayer
 	if hud != null:
