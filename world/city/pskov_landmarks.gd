@@ -52,7 +52,7 @@ static func build(geo: Dictionary) -> Array:
 ## наличниками, решётками и тёмными ставнями, крыльцом с аркадой и щипцом.
 static func _pogankiny(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
-	_extra(geo, wall, Color(0.56, 0.545, 0.51), 0.9)
+	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
 	Kit.apply_pattern(geo["mats"][wall], "plaster", 2.0)
 	var trim := "stone_dark"
 	var roof := "roof_graph"
@@ -176,7 +176,7 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 ## арочными воротами с архивольтом, замком и щипцом под черепицей.
 static func _postnikov(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
-	_extra(geo, wall, Color(0.56, 0.545, 0.51), 0.9)
+	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
 	Kit.apply_pattern(geo["mats"][wall], "plaster", 2.0)
 	var trim := "white_trim"
 	var stone := "stone"
@@ -306,7 +306,7 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 ## три апсиды, крыльцо с зелёной кровлей, галерея и белая звонница с главкой.
 static func _vasily_church(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
-	_extra(geo, wall, Color(0.56, 0.545, 0.51), 0.9)
+	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
 	Kit.apply_pattern(geo["mats"][wall], "plaster", 2.0)
 	var dark := "dome_dark"
 	_extra(geo, dark, Color(0.12, 0.12, 0.13), 0.5, 0.35)
