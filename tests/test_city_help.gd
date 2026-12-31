@@ -419,18 +419,6 @@ func _test_shop_prices() -> void:
 	city_ui.queue_free()
 	await process_frame
 
-	# Долина (valley) — без бонуса города даже при 8 поручениях.
-	var valley_ui: Control = load(ShopUiPath).new()
-	valley_ui.name = "CityHelpValleyUi"
-	valley_ui.set("mode", "valley")
-	valley_ui.set("shop_point", shop_point)
-	root.add_child(valley_ui)
-	await process_frame
-	_check_eq(_sell_one(valley_ui, truck, "bottle_kvass_classic"), classic_base,
-		"valley, 8 поручений: бонус города не действует")
-	valley_ui.queue_free()
-	await process_frame
-
 	# Своя лавка (own_shop, «вровень») — без бонуса города.
 	var own_ui: Control = load(ShopUiPath).new()
 	own_ui.name = "CityHelpOwnUi"

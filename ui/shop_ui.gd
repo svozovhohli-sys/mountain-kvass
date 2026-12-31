@@ -12,11 +12,12 @@ extends MinigameBase
 ## итоговая выручка приходит из его finished(result), а списание бутылки и
 ## деньги остаются здесь, в одном месте.
 ##
-## Разделы открываются по сюжету (решение в `_rebuild`) и есть только в лавке
-## долины (`mode == "valley"`, в мире — `Stations/ValleyShop`):
-##   - «Заказы» — после первой продажи Степану (`first_sale_done`);
+## Разделы открываются по сюжету (решение в `_rebuild`) и есть в «Лавке города»
+## (`mode == "city_sales"`, в мире — `City/CitySalesShop`):
+##   - «Заказы долины» — после первой продажи Степану (`first_sale_done`);
 ##   - «Скупка лесных даров» — после знакомства с Ниной (`Story.FLAG_NINA_MET`);
 ##   - «Настои» и «Оборудование лавки» — после `Story.FLAG_ACT2_DONE`;
+##   - «Экспортные заказы» — после расчистки лесопилки (`sawmill_cleared`);
 ##   - карточки сортов кваса: классика — всегда, окрошечный — после
 ##     `Story.FLAG_ACT2_DONE`, остальные — после `Story.FLAG_ACT3_DONE` и
 ##     первой полученной бутылки такого вида (флаг `seen_<item_id>` в
@@ -37,7 +38,7 @@ extends MinigameBase
 ## Пикап у лавки: отдельной кнопки «Продать груз из кузова» больше нет. Товар
 ## у прилавка считается по одному правилу — ItemAccess: руки игрока, кузов
 ## ближайшей тачки и кузов ближайшего пикапа (радиус ItemAccess.REACH от
-## SHOP_POINT). Списание идёт тем же путём (руки → тачка → кузов), поэтому
+## shop_point). Списание идёт тем же путём (руки → тачка → кузов), поэтому
 ## предметы не теряются и не удваиваются, а карточки показывают «у вас» ровно
 ## то, что реально можно взять. Опт +10% за ≥6 бутылок остаётся у рейса [R]
 ## у прилавка (PickupTruck.deliver_to_shop) — там же, где он был, и отдельной
@@ -50,11 +51,14 @@ const ExportOrdersScript := preload("res://core/export_orders.gd")
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 const CityHelpScript := preload("res://core/city_help.gd")
 const HutorScript := preload("res://core/hutor.gd")
-## Группа пикапа (PickupTruck.TRUCK_GROUP) и точка лавки (valley_builder.SHOP_CENTER).
+## Группа пикапа (PickupTruck.TRUCK_GROUP).
 ## Строкой, а не preload: pickup_truck.gd сам грузит shop_ui.gd, цикл недопустим.
 const TRUCK_GROUP := "pickup_truck"
-const SHOP_POINT := Vector3(55.0, 0.0, 54.5)
 const TRUCK_SHOP_REACH := 8.0
+## Точка продавца в «Лавке города» (локально от узла павильона CitySalesShop):
+## внутри, за прилавком, взгляд через окно продавца на улицу (-Z). Камеру
+## продавцу даёт 3D-торг (ui/haggle_minigame.gd), поза игрока возвращается после.
+const SELLER_LOCAL := Vector3(-1.10, 0.02, -0.35)
 
 ## Постоянные покупатели. speed — темп ползунка торга (чем больше, тем он быстрее
 ## и тем труднее попасть в зелёную зону).
@@ -184,19 +188,19 @@ var _export_title: Label = null
 var _recipes_flow: HFlowContainer = null
 ## Своя лавка (mode = "own_shop"): выбор наценки.
 var _own_price_flow: HFlowContainer = null
-## Настройки окна: задаются до добавления в дерево (город/долина).
-var shop_point: Vector3 = SHOP_POINT
-var title := "Лавка у дороги"
-## "valley" — лавка долины (продажа кваса и обычные заказы); "city_sales" —
-## только продажа кваса (экспортные заказы добавит волна лесопилки);
-## "city_supply" — закупка расходников за наличные.
-var mode := "valley"
-## Режимы: "valley" — лавка долины; "city_sales" — лавка города; "city_supply"
-## — магазин товаров; "own_shop" — своя лавка у дороги (Акт V): продажа кваса
-## в один клик по цене с выбранной наценкой (StoryQuests.ROADSIDE_MODES).
+## Точка прилавка задаётся миром (городские лавки и своя лавка) до открытия.
+var shop_point: Vector3 = Vector3.ZERO
+var title := "Лавка города"
+## Режимы: "city_sales" — лавка города (продажа кваса, заказы долины, лесные
+## дары, настои, оборудование лавки, экспорт); "city_supply" — магазин товаров;
+## "own_shop" — своя лавка у дороги (Акт V): продажа кваса в один клик по цене
+## с выбранной наценкой (StoryQuests.ROADSIDE_MODES).
+var mode := "city_sales"
 var _haggle: MinigameBase = null
 ## Индекс текущего покупателя в CLIENTS; меняется после каждой сделки торга.
 var _client_index := 0
+## Исходная поза игрока до входа в 3D-торг (вернуть после сделки/отмены).
+var _seller_return: Dictionary = {}
 ## Заголовок вкладки «Заказы»: в нём показываем число доступных заказов.
 var _orders_title: Label = null
 ## Модальное подтверждение дорогих/необратимых действий (своя панель поверх лавки).
@@ -822,10 +826,11 @@ func start_haggle(item_id: String, base_price: int, speed := HaggleScript.DEFAUL
 	game.finished.connect(_on_haggle_finished.bind(item_id))
 	game.cancelled.connect(_on_haggle_cancelled)
 	game.tree_exited.connect(_on_haggle_tree_exited)
-	# 3D-торг идёт у прилавка от первого лица: 2D-окно лавки прячем до конца
-	# торга, а игрока отпускаем (3D-процессы никого не запирают).
+	# 3D-торг идёт от лица продавца: 2D-окно лавки прячем до конца торга,
+	# игрока переносим внутрь павильона за прилавок и смотрим наружу.
 	visible = false
 	_lock_player(false)
+	_enter_seller_view()
 	game.open({
 		"base_price": base_price,
 		"speed": speed,
@@ -841,6 +846,52 @@ func start_haggle(item_id: String, base_price: int, speed := HaggleScript.DEFAUL
 ## Текущий покупатель (для карточек продажи и темпа торга).
 func _current_client() -> Dictionary:
 	return CLIENTS[_client_index % CLIENTS.size()]
+
+
+## Игрок на время 3D-торга — продавец внутри «Лавки города»: за прилавком,
+## лицом к окну продавца и покупателю на улице. Исходную позу запоминаем.
+func _enter_seller_view() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var player := ItemAccess.get_player(tree) as Node3D
+	var station := context.get("station") as Node3D
+	if player == null or station == null or not is_instance_valid(station):
+		return
+	var head := player.get_node_or_null("Head") as Node3D
+	_seller_return = {
+		"player": player,
+		"pos": player.global_position,
+		"rot": player.rotation,
+		"head": head,
+		"pitch": head.rotation.x if head != null else 0.0,
+	}
+	if player is CharacterBody3D:
+		(player as CharacterBody3D).velocity = Vector3.ZERO
+	player.global_position = station.global_position + station.global_transform.basis * SELLER_LOCAL
+	player.rotation = Vector3(0.0, deg_to_rad(HaggleScript.SELLER_YAW_DEG), 0.0)
+	if head != null:
+		head.rotation = Vector3(deg_to_rad(HaggleScript.SELLER_PITCH_DEG), 0.0, 0.0)
+
+
+## Вернуть игрока туда, где он стоял до торга (позиция, разворот, наклон головы).
+func _leave_seller_view() -> void:
+	if _seller_return.is_empty():
+		return
+	var player := _seller_return.get("player") as Node3D
+	if player != null and is_instance_valid(player):
+		if player is CharacterBody3D:
+			(player as CharacterBody3D).velocity = Vector3.ZERO
+		player.global_position = _seller_return.get("pos", player.global_position)
+		player.rotation = _seller_return.get("rot", player.rotation)
+		var head := _seller_return.get("head") as Node3D
+		if head != null and is_instance_valid(head):
+			head.rotation.x = float(_seller_return.get("pitch", 0.0))
+	_seller_return = {}
+
+
+func _exit_tree() -> void:
+	_leave_seller_view()
 
 
 func _haggle_speed() -> float:
@@ -919,6 +970,7 @@ func _on_haggle_cancelled() -> void:
 
 func _on_haggle_tree_exited() -> void:
 	_haggle = null
+	_leave_seller_view()
 	# Торг исчез без finished/cancelled, пока лавка открыта — возвращаем окно и лок.
 	if is_open():
 		visible = true
@@ -930,12 +982,13 @@ func _drop_haggle() -> void:
 		if is_instance_valid(_haggle):
 			_haggle.queue_free()
 		_haggle = null
-	# Окно лавки вернулось, а торг размыкал лок игрока — лок вернём, как раньше.
+	# Торг закончен: игрок возвращается на место перед лавкой, окно и лок — как были.
+	_leave_seller_view()
 	visible = true
 	_lock_player(true)
 
 
-## Продажа в лавку (город, долина, своя лавка) — НЕ первая партия Степану:
+## Продажа в лавку (город, своя лавка) — НЕ первая партия Степану:
 ## first_sale_done ставит только Степан за 6 бутылок классики, иначе он платил
 ## бы награду и звал за тетрадью после одной бутылки, сбытой на стороне.
 func _mark_shop_sale() -> void:
@@ -1025,7 +1078,7 @@ func _build_ui() -> void:
 			_own_price_flow = _make_flow()
 			content.add_child(_own_price_flow)
 
-	# Лавка города: экспортные заказы (крупные партии ×3), видны после лесопилки.
+	# Лавка города: долинные секции и экспортные заказы (видны по сюжету).
 	if mode == "city_sales":
 		_export_box = _make_section_box(content)
 		_export_title = _add_section(
@@ -1036,9 +1089,6 @@ func _build_ui() -> void:
 		_export_flow = _make_flow()
 		_export_box.add_child(_export_flow)
 
-	if mode == "valley":
-		# Обычные заказы — только в лавке долины: в городе их нет (экспортные
-		# заказы сдаются в лавке города, их добавит волна лесопилки).
 		_orders_box = _make_section_box(content)
 		_orders_title = _add_section(
 			_orders_box,
@@ -1074,20 +1124,6 @@ func _build_ui() -> void:
 
 		_equipment_flow = _make_flow()
 		_equipment_box.add_child(_equipment_flow)
-
-		_add_section(content, "Долг кредитору", "Платить можно частями.")
-
-		var debt_row := HBoxContainer.new()
-		debt_row.add_theme_constant_override("separation", CARD_SEPARATION)
-		content.add_child(debt_row)
-
-		var pay_100 := _make_button("Погасить 100 ₽", Vector2(170, 30))
-		pay_100.pressed.connect(pay_debt.bind(100))
-		debt_row.add_child(pay_100)
-
-		var pay_all := _make_button("Погасить всё, что можно", Vector2(230, 30))
-		pay_all.pressed.connect(pay_debt.bind(0))
-		debt_row.add_child(pay_all)
 
 	if mode == "city_supply":
 		# Рецепты кваса (разовые покупки-флаги): открывают сорта и «Легенду долины».
@@ -1204,7 +1240,7 @@ func _add_section(parent: Node, text: String, hint: String = "") -> Label:
 	return label
 
 
-## Обычные заказы открываются после первой продажи (секция есть только в долине).
+## Заказы долины («Лавка города») открываются после первой продажи Степану.
 func _orders_open() -> bool:
 	return bool(WorldState.quest_flags.get("first_sale_done", false))
 
@@ -1509,7 +1545,7 @@ func _render_wholesale_cards() -> void:
 			)
 
 
-## Секция «Заказы долины»: добрать заказы на сегодня и нарисовать карточки.
+## Секция «Заказы долины» в «Лавке города»: добрать заказы на сегодня и нарисовать карточки.
 func _render_contracts() -> void:
 	if _contracts_flow == null:
 		return

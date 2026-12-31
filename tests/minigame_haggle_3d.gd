@@ -36,8 +36,9 @@ var _fin_count := 0
 var _cancel_count := 0
 var _broken_infos: Array = []
 
-const STATION_POS := Vector3(55.0, 0.0, 54.5)
-const PLAYER_HOME := Vector3(55.0, 0.0, 56.3)
+## Прилавок «Лавки города» (CitySalesShop) и игрок перед ним со стороны дороги.
+const STATION_POS := Vector3(146.0, 0.0, 66.5)
+const PLAYER_HOME := Vector3(145.28, 0.0, 63.0)
 
 
 class FakePlayer extends Node3D:
@@ -110,7 +111,7 @@ func _boot_fixture() -> void:
 	_world.add_child(_player)
 
 	_station = Node3D.new()
-	_station.name = "ValleyShopTest"
+	_station.name = "CityShopTest"
 	_station.position = STATION_POS
 	_world.add_child(_station)
 	await process_frame
@@ -180,8 +181,8 @@ func _start_direct(_label: String, base_price: int = 100, speed: float = 1.05, s
 		"speed": speed,
 		"title": "Торг: Тест",
 		"station": _station,
-		"station_id": "shop_valley",
-		"station_name": "Сельская лавка",
+		"station_id": "shop_city_sales",
+		"station_name": "Лавка города",
 	}
 	if seed >= 0:
 		ctx["zone_seed"] = seed
@@ -615,29 +616,33 @@ func _test_esc_near_far() -> void:
 # ---------------------------------------------------------------------------
 
 func _test_shopui_integration() -> void:
-	print("[F. Интеграция с ShopUi: бутылка, деньги, следующий клиент, повторный торг]")
+	print("[F. Интеграция с ShopUi: продавец в лавке, бутылка, деньги, следующий клиент, повторный торг]")
 	_stop_game()
 	await process_frame
 	_ws.call("reset_new_game")
 	if bool(_carry.call("is_carrying")):
 		_carry.call("consume_carried")
 	_player.global_position = PLAYER_HOME
+	_player.rotation = Vector3.ZERO
+	_head.rotation = Vector3.ZERO
 	_player.set("input_locked", false)
 	_check(bool(_carry.call("pick_up", "bottle_kvass_classic")), "бутылка классики в руках")
 	var shop = _shop_script.new()
 	shop.name = "TestShopUi"
-	shop.mode = "valley"
+	shop.mode = "city_sales"
 	shop.shop_point = _station.global_position
 	_layer.add_child(shop)
 	await process_frame
-	shop.open({"station": _station, "station_id": "shop_valley", "station_name": "Сельская лавка"})
+	shop.open({"station": _station, "station_id": "shop_city_sales", "station_name": "Лавка города"})
 	await process_frame
 	_check(bool(shop.call("is_open")), "ShopUi открыт")
 	_check(not bool(shop.call("has_self_checkout")), "кассы самообслуживания нет")
 	_check(_player.get("input_locked") == true, "ShopUi запирает игрока в своём окне")
+	_check(_player.global_position.distance_to(PLAYER_HOME) < 0.05,
+		"до торга игрок стоит перед прилавком снаружи")
 	var money0 := int(_ws.get("money"))
 
-	# «Продать» без кассы → 3D-торг у прилавка, окно лавки спрятано.
+	# «Продать» без кассы → 3D-торг: игрок становится продавцом внутри павильона.
 	shop.call("sell_bottle_pressed")
 	var haggle = shop.get("_haggle")
 	_check(haggle != null and is_instance_valid(haggle), "«Продать» без кассы запускает торг")
@@ -651,6 +656,44 @@ func _test_shopui_integration() -> void:
 	_check(_player.get("input_locked") == false, "игроку вернули управление на время 3D-торга")
 	_check(haggle.get("station") == _station, "3D-торг привязан к прилавку (context.station)")
 	_check(haggle.get_parent() == shop, "торг — ребёнок ShopUi")
+	# Вид продавца: камера внутри павильона за прилавком, взгляд наружу (-Z).
+	var seller_expected: Vector3 = _station.global_position + _station.global_transform.basis * Vector3(shop.SELLER_LOCAL)
+	_check(_player.global_position.distance_to(seller_expected) < 0.05,
+		"камера продавца внутри павильона за прилавком", str(_player.global_position))
+	var seller_local: Vector3 = _station.to_local(_player.global_position)
+	_check(seller_local.x > -2.0 and seller_local.x < 2.0 and seller_local.z > -1.49 and seller_local.z < 1.5,
+		"точка продавца внутри объёма павильона (за прилавком, не в стене)", str(seller_local))
+	var yaw_err := absf(wrapf(_player.rotation.y - deg_to_rad(float(_haggle_script.SELLER_YAW_DEG)), -PI, PI))
+	_check(yaw_err < 0.02, "продавец смотрит наружу на улицу (yaw продавца)")
+	_check(absf(_head.rotation.x - deg_to_rad(float(_haggle_script.SELLER_PITCH_DEG))) < 0.02,
+		"наклон головы продавца — на прилавок и покупателя")
+	# Покупатель снаружи на земле лицом к окну продавца; шкала в проёме.
+	var customer: Node3D = haggle.get("_customer_node")
+	var scale_root: Node3D = haggle.get("_scale_root")
+	var cz_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
+	var clear_rect: Rect2 = cz_consts.get("SELLER_WINDOW_CLEAR", Rect2(-1.28, 0.98, 1.12, 1.12))
+	_check(customer != null and customer.position.distance_to(_haggle_script.CUSTOMER_POS) < 0.001,
+		"3D-покупатель на улице перед прилавком")
+	_check(customer != null and absf(customer.global_position.y - _station.global_position.y) < 0.01,
+		"покупатель стоит на земле (y = уровень улицы)")
+	_check(customer != null and customer.position.z < -1.5 and customer.position.z < seller_local.z
+		and absf(customer.rotation.y) < 0.001,
+		"покупатель снаружи, лицом к продавцу (+Z)")
+	var scale_z := float(_haggle_script.SCALE_Z)
+	var scale_y := float(_haggle_script.SCALE_Y)
+	var scale_h := float(_haggle_script.SCALE_HEIGHT)
+	_check(scale_root != null and absf(scale_root.position.x - float(_haggle_script.SCALE_X)) < 0.001
+		and scale_z < -1.5 and scale_z > -1.95 and scale_z < seller_local.z
+		and scale_y - scale_h * 0.5 > clear_rect.position.y
+		and scale_y + scale_h * 0.5 + 0.06 < clear_rect.end.y,
+		"3D-шкала перед продавцом в проёме окна (читаемая, в кадре)",
+		str(scale_root.position if scale_root != null else Vector3.ZERO))
+	_check(float(_haggle_script.COUNTER_Y) > 0.8 and float(_haggle_script.COUNTER_Y) < 1.0
+		and float(_haggle_script.BOTTLE_POS.z) < -1.4 and float(_haggle_script.BOTTLE_POS.z) > -2.2,
+		"бутылка, мешок и монеты — на стойке внешнего прилавка")
+	var cz_window: Rect2 = cz_consts.get("SELLER_WINDOW_CLEAR", Rect2())
+	_check(cz_window.size.x >= 1.0 and cz_window.size.y >= 1.0,
+		"у павильона «Лавки города» есть окно продавца (проём в стене)")
 	_check(bool(_carry.call("is_carrying")) and String(_carry.get("carried_item_id")) == "bottle_kvass_classic",
 		"бутылка ещё не списана до сделки")
 	_check(int(_ws.get("money")) == money0, "деньги ещё не начислены до сделки")
@@ -678,6 +721,10 @@ func _test_shopui_integration() -> void:
 	_check(shop.get("_haggle") == null, "ссылка на торг снята")
 	_check(Minigame3DBase.active() == null, "активного 3D-торга нет")
 	_check(_player.get("input_locked") == true, "игрок снова заперт в окне лавки")
+	_check(_player.global_position.distance_to(PLAYER_HOME) < 0.05 and _player.rotation.length() < 0.001
+		and absf(_head.rotation.x) < 0.001,
+		"после сделки игрок и камера вернулись на место перед лавкой",
+		str(_player.global_position))
 	_check(int(shop.get("_client_index")) == 1, "следующий клиент: индекс 1", str(shop.get("_client_index")))
 	_check(bool((_ws.get("quest_flags") as Dictionary).get("first_shop_sale_done", false)),
 		"флаг first_shop_sale_done выставлен")
@@ -715,6 +762,10 @@ func _test_shopui_integration() -> void:
 	_check(shop.visible == true and bool(shop.call("is_open")), "таймаут: окно лавки вернулось и открыто")
 	_check(shop.get("_haggle") == null and Minigame3DBase.active() == null, "таймаут: торг закрыт и снят")
 	_check(_player.get("input_locked") == true, "таймаут: игрок снова заперт в окне лавки")
+	_check(_player.global_position.distance_to(PLAYER_HOME) < 0.05 and _player.rotation.length() < 0.001
+		and absf(_head.rotation.x) < 0.001,
+		"таймаут: игрок и камера вернулись на место перед лавкой",
+		str(_player.global_position))
 	_game = null
 	await process_frame
 
@@ -736,6 +787,10 @@ func _test_shopui_integration() -> void:
 			"Esc: бутылка и деньги на месте")
 		_check(shop.visible == true and shop.get("_haggle") == null,
 			"Esc: окно лавки вернулось, торг снят")
+		_check(_player.global_position.distance_to(PLAYER_HOME) < 0.05 and _player.rotation.length() < 0.001
+			and absf(_head.rotation.x) < 0.001,
+			"Esc: игрок и камера вернулись на место перед лавкой",
+			str(_player.global_position))
 		_game = null
 		await process_frame
 

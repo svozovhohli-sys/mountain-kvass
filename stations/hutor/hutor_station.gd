@@ -5,12 +5,15 @@ extends StationInteractable
 ##   * dryer, smokehouse, crusher, cheese_dairy, press, mash_tun — мгновенная
 ##     переработка предметов; собранный на верстаке станок даёт +1 к выходу
 ##     (кроме пресса/сыроварни — там свои правила, см. ниже).
-##   * honey_extractor — мини-игра «Дымок и соты» (дневной лимит мёда).
-##   * crate_packer — «Дюжина»: 12 бутылок сорта → ящик; собранный станок
-##     упаковывает сразу, без мини-игры.
+##   * honey_extractor — мини-игра «Дымок и соты» (дневной лимит мёда); взрыв
+##     3D-процесса ломает медогонку до ремонта 1 доска + 1 ткань.
+##   * crate_packer — «Упаковка дюжины»: 12 бутылок сорта → ящик; собранный
+##     станок упаковывает сразу, без мини-игры. Взрыв процесса ломает
+##     упаковщик до ремонта 1 доска + 1 верёвка, бутылки дюжины бьются.
 ##   * keg_station — 12 бутылок (+ пустая кега, если установка не собрана) → кега.
 ##   * cellar — погреб: закладка до 6 бутылок и выдержка 2 дня.
-##   * rubble — завал: мини-игра «Завал», после — доски и лом один раз.
+##   * rubble — завал: мини-игра «Разбор завала», после — доски и лом один раз.
+##     Не ломается: таймаут/уход — штатный fail/ok без взрыва.
 ## Станции хутора штормом не ломаются (их нет в STORM_TOOL_STATION).
 
 const HutorScript := preload("res://core/hutor.gd")
@@ -40,6 +43,14 @@ const COOL_WORT_TEMP := 18.0
 const CELLAR_MAX_PUT := 6
 const DOZEN := 12
 
+## Поломка от взрыва 3D-процесса (не шторм): у каждого kind свой ремонт.
+## Хранится в payload станка рядом с broken (BREAKDOWN_REASON).
+const SMOKY_BREAKDOWN_COST := {"boards": 1, "cloth": 1}
+const PACKING_BREAKDOWN_COST := {"boards": 1, "rope": 1}
+const BREAKDOWN_REASON := "burnout"
+## Лимит 3D-процесса по умолчанию (упаковка/завал — 45 с).
+const DEFAULT_PROCESS_TIME := 45.0
+
 ## Тип точки хутора: dryer, smokehouse, honey_extractor, cheese_dairy,
 ## keg_station, crate_packer, press, icehouse, crusher, mash_tun, cellar, rubble.
 @export var kind: String = ""
@@ -62,6 +73,10 @@ func _ready() -> void:
 	_build_visual()
 	if kind == "rubble":
 		refresh_cleared()
+	if kind == "honey_extractor" or kind == "crate_packer":
+		EventBus.game_loaded.connect(_refresh_broken_visual)
+		EventBus.station_changed.connect(_on_station_changed)
+		_refresh_broken_visual()
 
 
 func _set_box(size: Vector3, center: Vector3) -> void:
@@ -106,6 +121,8 @@ func _setup_collider() -> void:
 # ---------------------------------------------------------------------------
 
 func get_prompt(_player: Node) -> String:
+	if _minigame is Minigame3DBase and _minigame.is_open():
+		return (_minigame as Minigame3DBase).prompt_text()
 	if _busy or _minigame != null:
 		return "…"
 	if is_broken():
@@ -189,6 +206,9 @@ func alt_interact(_player: Node) -> void:
 
 func interact(player: Node) -> void:
 	if _busy or _minigame != null:
+		return
+	if is_broken():
+		repair_broken()
 		return
 	match kind:
 		"dryer":
@@ -393,6 +413,117 @@ func _process_cellar() -> void:
 
 
 # ---------------------------------------------------------------------------
+# Поломка от взрыва 3D-процесса (медогонка, упаковщик) и её ремонт
+# ---------------------------------------------------------------------------
+
+## Станок сломан именно взрывом 3D-процесса (у шторма broken_reason пуст).
+func is_burnout_broken() -> bool:
+	if not is_broken() or not Ids.is_valid_id(station_id):
+		return false
+	var payload: Variant = WorldState.get_station(station_id).get("payload", {})
+	return payload is Dictionary and String((payload as Dictionary).get("broken_reason", "")) == BREAKDOWN_REASON
+
+
+## Стоимость ремонта после взрыва процесса; {} — этот kind процессом не ломается.
+func breakdown_cost() -> Dictionary:
+	if kind == "honey_extractor":
+		return SMOKY_BREAKDOWN_COST
+	if kind == "crate_packer":
+		return PACKING_BREAKDOWN_COST
+	return {}
+
+
+func _breakdown_name() -> String:
+	return "упаковщик" if kind == "crate_packer" else "медогонку"
+
+
+func _breakdown_cost_text() -> String:
+	return "1 доска, 1 верёвка" if kind == "crate_packer" else "1 доска, 1 ткань"
+
+
+func repair_cost_text() -> String:
+	if is_burnout_broken():
+		return _breakdown_cost_text()
+	return super.repair_cost_text()
+
+
+func repair_prompt() -> String:
+	if is_burnout_broken():
+		var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(), breakdown_cost())
+		if missing.is_empty():
+			return "[E] Починить %s — %s" % [_breakdown_name(), _breakdown_cost_text()]
+		return "[E] Починить %s (нужно: %s)" % [_breakdown_name(), missing]
+	return super.repair_prompt()
+
+
+func repair_broken() -> bool:
+	if is_burnout_broken():
+		var cost := breakdown_cost()
+		if not StoryQuestsScript.consume_items(_item_tree(), _item_origin(), cost):
+			EventBus.notification.emit("Для починки не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), cost))
+			return false
+		WorldState.apply_intent({
+			"action": "set_station",
+			"station_id": station_id,
+			"data": {"payload": {"broken": false, "broken_reason": ""}},
+		})
+		EventBus.notification.emit("Упаковщик починен." if kind == "crate_packer" else "Медогонка починена.")
+		StoryQuestsScript.check_storm_done()
+		return true
+	return super.repair_broken()
+
+
+## Взрыв 3D-процесса. Медогонка сырья не берёт (только дневной лимит — он
+## тратится на успехе), поэтому просто ломается; у упаковщика бьётся дюжина
+## бутылок выбранного сорта. Завал не ломается (исключение, см. класс игры).
+func _on_process_broken(_info: Dictionary) -> void:
+	if kind == "honey_extractor":
+		_mark_broken("Медогонка сломалась! Починить: 1 доска, 1 ткань")
+	elif kind == "crate_packer":
+		_burn_pack_bottles()
+		_mark_broken("Упаковщик сломался! Починить: 1 доска, 1 верёвка")
+
+
+func _mark_broken(toast: String) -> void:
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
+	})
+	EventBus.notification.emit(toast)
+
+
+## Упаковщик держал дюжину бутылок сорта, который упаковывал, — они бьются.
+func _burn_pack_bottles() -> void:
+	var sort := _packing_sort if not _packing_sort.is_empty() else selected_sort
+	var bottle := HutorScript.bottle_for_sort(sort)
+	var burned := mini(DOZEN, count_input(bottle))
+	if burned > 0:
+		take_input(bottle, burned)
+
+
+func _on_station_changed(id: String) -> void:
+	if id == station_id:
+		_refresh_broken_visual()
+
+
+func _refresh_broken_visual() -> void:
+	Minigame3DBase.apply_broken_visual(self, is_broken())
+
+
+func world_pin_anchor() -> Vector3:
+	match kind:
+		"honey_extractor":
+			return to_global(Vector3(0.0, 2.0, 0.55))
+		"crate_packer":
+			return to_global(Vector3(0.0, 2.3, 0.45))
+		"rubble":
+			return to_global(Vector3(0.0, 1.7, 0.35))
+	return super.world_pin_anchor()
+
+
+# ---------------------------------------------------------------------------
 # Мини-игры (штатный путь StationInteractable)
 # ---------------------------------------------------------------------------
 
@@ -412,6 +543,29 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	return null
 
 
+## Контекст 3D-процесса: заголовок, лимит времени и (упаковке) сорт дюжины.
+func _make_context(player: Node) -> Dictionary:
+	var ctx := super._make_context(player)
+	match kind:
+		"honey_extractor":
+			ctx["title"] = "Дымок и соты"
+			ctx["time_limit"] = _script_time_limit(SmokyHoneyScript)
+		"crate_packer":
+			ctx["title"] = "Упаковка дюжины"
+			ctx["time_limit"] = DEFAULT_PROCESS_TIME
+			ctx["sort"] = _packing_sort if not _packing_sort.is_empty() else selected_sort
+		"rubble":
+			ctx["title"] = "Разбор завала"
+			ctx["time_limit"] = DEFAULT_PROCESS_TIME
+	return ctx
+
+
+## TIME_LIMIT из скрипта мини-игры; пока его нет (2D-класс) — общий лимит.
+static func _script_time_limit(script: Script) -> float:
+	var value: Variant = script.get_script_constant_map().get("TIME_LIMIT", DEFAULT_PROCESS_TIME)
+	return float(value)
+
+
 func _apply_minigame_result(result: Dictionary) -> void:
 	match kind:
 		"honey_extractor":
@@ -429,7 +583,9 @@ func _apply_minigame_result(result: Dictionary) -> void:
 			else:
 				_emit_pack_error(packed)
 		"rubble":
-			_clear_rubble()
+			# Штатный таймаут/провал (value != "ok") завал не разбирает.
+			if String(result.get("value", "ok")) == "ok":
+				_clear_rubble()
 
 
 # ---------------------------------------------------------------------------

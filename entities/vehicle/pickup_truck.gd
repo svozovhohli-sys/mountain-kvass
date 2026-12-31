@@ -169,6 +169,8 @@ const PackingDozenScript := preload("res://ui/minigames/packing_dozen_minigame.g
 const MINIGAME_LAYER_GROUP := "minigame_layer"
 ## Качество «Дюжины» в headless (как auto_result мини-игры).
 const PACKING_AUTO_QUALITY := 0.8
+## Лимит 3D-процесса упаковки в кузове (как у станка crate_packer).
+const PACKING_TIME_LIMIT := 45.0
 
 # --- Звук (процедурный, см. pickup_sound.gd) ---
 const PickupSoundScript := preload("res://entities/vehicle/pickup_sound.gd")
@@ -992,6 +994,7 @@ func _open_packing() -> void:
 	game.name = "PickupPackingDozen"
 	game.finished.connect(_on_packing_finished)
 	game.cancelled.connect(_on_packing_cancelled)
+	game.broken.connect(_on_packing_cancelled)
 	_packing = game
 
 	var layer := get_tree().get_first_node_in_group(MINIGAME_LAYER_GROUP)
@@ -999,7 +1002,13 @@ func _open_packing() -> void:
 		layer.add_child(game)
 	else:
 		get_tree().root.add_child(game)
-	game.open({"title": "Сборка ящика «Дюжина»"})
+	# Пикап — «станок» для 3D-процесса: мир игры крепится к кузову, а не к (0,0,0).
+	game.open({
+		"title": "Упаковка дюжины",
+		"station_name": "Упаковка дюжины",
+		"station": self,
+		"time_limit": PACKING_TIME_LIMIT,
+	})
 
 
 func _on_packing_finished(result: Dictionary = {}) -> void:

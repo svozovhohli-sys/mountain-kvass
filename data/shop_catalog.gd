@@ -193,13 +193,13 @@ const RECIPES: Array = [
 		"id": "recipe_berry", "flag": "recipe_berry",
 		"name": "Рецепт ягодного настоя", "price": 15000, "icon": "berries",
 		"requires": "",
-		"description": "Ягодный настой в лавке долины и ягодный сорт в продаже — не дожидаясь Акта III.",
+		"description": "Ягодный настой в лавке города и ягодный сорт в продаже — не дожидаясь Акта III.",
 	},
 	{
 		"id": "recipe_herbal", "flag": "recipe_herbal",
 		"name": "Рецепт травяного настоя", "price": 15000, "icon": "herbs",
 		"requires": "",
-		"description": "Травяной настой в лавке долины и травяной сорт в продаже — не дожидаясь Акта III.",
+		"description": "Травяной настой в лавке города и травяной сорт в продаже — не дожидаясь Акта III.",
 	},
 	{
 		"id": "recipe_legend", "flag": "recipe_legend",

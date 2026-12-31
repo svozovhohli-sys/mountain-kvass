@@ -127,6 +127,12 @@ const PAVILION_Z := ROAD_Z + ROAD_WIDTH + STALL_SIZE.z * 0.5
 const EAVE_Y := 3.16
 const RIDGE_Y := 4.62
 const SIGN_Y := 2.725
+## Проём окна продавца «Лавки города» в передней стене (координаты фасада x/y):
+## вырезается из кладки, чтобы изнутри были видны прилавок, покупатель и улица.
+const SELLER_WINDOW_OPENING := Rect2(-1.40, 0.94, 1.36, 1.251)
+## Чистый проём окна продавца (между каменными откосами/подоконником) — в него
+## смотрит камера продавца во время 3D-торга (ui/haggle_minigame.gd).
+const SELLER_WINDOW_CLEAR := Rect2(-1.28, 0.98, 1.12, 1.12)
 
 var _prims := {}
 
@@ -166,8 +172,8 @@ func _build_shops() -> void:
 	)
 
 
-## Интерактив точки города: свой station_id (не как у лавки долины), режим
-## окна ShopUi, заголовок и точка прилавка. Статическая — тест зовёт без сцены.
+## Интерактив точки города: свой station_id, режим окна ShopUi, заголовок и
+## точка прилавка. Статическая — тест зовёт без сцены.
 static func make_shop(node_name: String, station_id: String, mode: String,
 		title: String, point: Vector3) -> Node3D:
 	var shop := ShopInteractableScript.new()
@@ -201,7 +207,7 @@ func _add_shop(shop: Node3D, title: String, color: Color) -> void:
 	stall.position = Vector3(0.0, STALL_SIZE.y * 0.5, 0.0)
 	shop.add_child(stall)
 
-	_shop_shell(geo)
+	_shop_shell(geo, not supply)
 	if supply:
 		_shop_facade_supply(geo)
 	else:
@@ -378,6 +384,12 @@ func _prim(key: String) -> PrimitiveMesh:
 			var prism := PrismMesh.new()
 			prism.size = Vector3.ONE
 			mesh = prism
+		"quad":
+			# Односторонняя плоскость (лицом в +Z): стекло окна продавца видно
+			# снаружи и отсекается back-face culling изнутри — обзор не перекрывает.
+			var quad := QuadMesh.new()
+			quad.size = Vector2(1.0, 1.0)
+			mesh = quad
 		_:
 			var box := BoxMesh.new()
 			box.size = Vector3.ONE
@@ -503,10 +515,12 @@ func _lathe(tool: SurfaceTool, profile: Array, segments: int, base: Transform3D)
 # Корпус павильона: цоколь, рустованная кладка, угловые камни, крыша
 # ---------------------------------------------------------------------------
 
-func _shop_shell(geo: Dictionary) -> void:
+func _shop_shell(geo: Dictionary, seller_window: bool = false) -> void:
 	var id := Transform3D.IDENTITY
 	var hw := STALL_SIZE.x * 0.5
 	var hd := STALL_SIZE.z * 0.5
+	# У «Лавки города» в передней стене — настоящий проём окна продавца.
+	var opening: Rect2 = SELLER_WINDOW_OPENING if seller_window else Rect2()
 	# Каменный цоколь в два уступа.
 	_gb(geo, "stone_dark", id, Vector3(0.0, 0.18, 0.0),
 		Vector3(hw * 2.0 + 0.36, 0.36, hd * 2.0 + 0.36))
@@ -518,14 +532,14 @@ func _shop_shell(geo: Dictionary) -> void:
 	for row in 2:
 		var y := y0 + rust_pitch * (row + 0.5)
 		var mat := "stone" if row % 2 == 0 else "stone_dark"
-		_masonry_row(geo, mat, y, 0.44, 0.50, 0.035, Vector2(hw, hd), 0.5, (row % 2) * 0.25)
+		_masonry_row(geo, mat, y, 0.44, 0.50, 0.035, Vector2(hw, hd), 0.5, (row % 2) * 0.25, opening)
 	var brick_y0 := y0 + rust_pitch * 2.0
 	var brick_rows := 12
 	var brick_pitch := (STALL_SIZE.y - 0.03 - brick_y0) / float(brick_rows)
 	for row in brick_rows:
 		var y := brick_y0 + brick_pitch * (row + 0.5)
 		var mat := "brick" if row % 2 == 0 else "brick_alt"
-		_masonry_row(geo, mat, y, brick_pitch - 0.028, 0.25, 0.02, Vector2(hw, hd), 0.5, (row % 2) * 0.125)
+		_masonry_row(geo, mat, y, brick_pitch - 0.028, 0.25, 0.02, Vector2(hw, hd), 0.5, (row % 2) * 0.125, opening)
 	_shop_quoins(geo, hw, hd, y0, STALL_SIZE.y - 0.02)
 	# Карниз в две ступени.
 	_gb(geo, "stone", id, Vector3(0.0, 3.01, 0.0),
@@ -539,12 +553,15 @@ func _shop_shell(geo: Dictionary) -> void:
 ## Ряд кладки по четырём стенам: блоки с зазорами-швами, не заходят на угловые
 ## камни (margin). Нечётные ряды сдвинуты на полблока и подрезаны по краям.
 func _masonry_row(geo: Dictionary, mat: String, y: float, block_h: float,
-		pitch: float, protrude: float, half: Vector2, margin: float, shift: float) -> void:
+		pitch: float, protrude: float, half: Vector2, margin: float, shift: float,
+		opening: Rect2 = Rect2()) -> void:
 	var id := Transform3D.IDENTITY
 	var gap := 0.022
 	var depth := 0.06 + protrude
 	var span_x := half.x - margin
 	var span_z := half.y - margin
+	var cut_front := opening.size.x > 0.0 \
+		and y + block_h * 0.5 > opening.position.y and y - block_h * 0.5 < opening.end.y
 	for k in range(int(floor((-span_x - shift) / pitch)), int(ceil((span_x - shift) / pitch))):
 		var a := maxf(-span_x, k * pitch + shift + gap * 0.5)
 		var b := minf(span_x, (k + 1) * pitch + shift - gap * 0.5)
@@ -552,6 +569,16 @@ func _masonry_row(geo: Dictionary, mat: String, y: float, block_h: float,
 			continue
 		var mid := (a + b) * 0.5
 		for side in [-1.0, 1.0]:
+			if side < 0.0 and cut_front:
+				# Передняя стена: блоки режутся по краям проёма окна продавца.
+				for seg in [[a, minf(b, opening.position.x)], [maxf(a, opening.end.x), b]]:
+					var s0 := float(seg[0])
+					var s1 := float(seg[1])
+					if s1 - s0 < 0.03:
+						continue
+					_gb(geo, mat, id, Vector3((s0 + s1) * 0.5, y, side * (half.y + (protrude - 0.06) * 0.5)),
+						Vector3(s1 - s0, block_h, depth))
+				continue
 			_gb(geo, mat, id, Vector3(mid, y, side * (half.y + (protrude - 0.06) * 0.5)),
 				Vector3(b - a, block_h, depth))
 	for k in range(int(floor((-span_z - shift) / pitch)), int(ceil((span_z - shift) / pitch))):
@@ -681,6 +708,50 @@ func _shop_window(geo: Dictionary, cx: float, cy: float, w: float, h: float,
 		Vector3(0.16, 0.20, 0.20))
 	_gb(geo, "stone_dark", base, Vector3(cx, cy - h * 0.5 - 0.05, -1.68),
 		Vector3(w + jamb * 2.0 + 0.12, 0.10, 0.30))
+
+
+## Окно продавца «Лавки города»: проём в стене (SELLER_WINDOW_OPENING), каменная
+## обвязка снаружи и деревянная обшивка изнутри. Нижняя часть открыта — продавец
+## за прилавком видит покупателя на улице (3D-торг, ui/haggle_minigame.gd).
+func _shop_seller_window(geo: Dictionary) -> void:
+	var id := Transform3D.IDENTITY
+	var r := SELLER_WINDOW_CLEAR
+	var cx := r.position.x + r.size.x * 0.5
+	var cy := r.position.y + r.size.y * 0.5
+	var w := r.size.x
+	var h := r.size.y
+	var jamb := 0.12
+	for k in [-1.0, 1.0]:
+		_gb(geo, "stone", id, Vector3(cx + k * (w * 0.5 + jamb * 0.5), cy, -1.60),
+			Vector3(jamb, h + 0.02, 0.16))
+	_gb(geo, "stone", id, Vector3(cx, cy + h * 0.5 + 0.075, -1.61),
+		Vector3(w + jamb * 2.0 + 0.06, 0.15, 0.18))
+	_gb(geo, "stone_dark", id, Vector3(cx, cy + h * 0.5 + 0.095, -1.63),
+		Vector3(0.16, 0.20, 0.20))
+	_gb(geo, "stone_dark", id, Vector3(cx, cy - h * 0.5 - 0.05, -1.68),
+		Vector3(w + jamb * 2.0 + 0.12, 0.10, 0.30))
+	# Изнутри: светлая обшивка передней стены с тем же проёмом, деревянная
+	# обвязка окна и прозрачное стекло (снаружи окно выглядит витриной).
+	var z_in := -1.44
+	var x0 := r.position.x
+	var x1 := r.end.x
+	var y0 := r.position.y
+	var y1 := r.end.y
+	var half_w := STALL_SIZE.x * 0.5 - 0.02
+	_gb(geo, "cream", id, Vector3((-half_w + x0) * 0.5, 1.5, z_in),
+		Vector3(x0 + half_w, 3.0, 0.05))
+	_gb(geo, "cream", id, Vector3((x1 + half_w) * 0.5, 1.5, z_in),
+		Vector3(half_w - x1, 3.0, 0.05))
+	_gb(geo, "cream", id, Vector3(cx, y0 * 0.5, z_in), Vector3(w, y0, 0.05))
+	_gb(geo, "cream", id, Vector3(cx, (y1 + 3.0) * 0.5, z_in), Vector3(w, 3.0 - y1, 0.05))
+	_gb(geo, "wood", id, Vector3(x0 - 0.025, cy, -1.415), Vector3(0.05, h + 0.10, 0.07))
+	_gb(geo, "wood", id, Vector3(x1 + 0.025, cy, -1.415), Vector3(0.05, h + 0.10, 0.07))
+	_gb(geo, "wood", id, Vector3(cx, y1 + 0.025, -1.415), Vector3(w + 0.10, 0.05, 0.07))
+	_gb(geo, "wood", id, Vector3(cx, y0 - 0.025, -1.415), Vector3(w + 0.10, 0.05, 0.07))
+	# Стекло снаружи: односторонняя плоскость лицом на улицу (-Z). Изнутри её
+	# back-face не рисуется, поэтому продавцу окно не мешает.
+	_geo_put(geo, "glass", id, Vector3(cx, cy, -1.585), Vector3(w, h, 1.0),
+		Vector3(0.0, PI, 0.0), "quad")
 
 
 ## Дверь: каменная обвязка с замковым камнем, порог-ступень, филёнчатое
@@ -863,7 +934,7 @@ func _shop_side_windows(geo: Dictionary, hw: float, hd: float) -> void:
 func _shop_facade_sales(geo: Dictionary) -> void:
 	var id := Transform3D.IDENTITY
 	_shop_sign(geo)
-	_shop_window(geo, -0.72, 1.54, 1.12, 1.12)
+	_shop_seller_window(geo)
 	_shop_door(geo, 0.86)
 	_shop_awning(geo, -1.44, 0.00)
 	_shop_lantern(geo, 1.72, 2.06)

@@ -61,17 +61,23 @@ const LABEL_WALKED := "Покупатель ушёл — цена −15%"
 const LABEL_OK := "Обычная цена"
 const LABEL_GOOD := "Выгодная сделка! +25%"
 
-## Локальные координаты лавки (прилавок долины смотрит в +Z, столешница y=0.93).
-const COUNTER_Y := 0.93
-const SCALE_Y := 1.72
-const SCALE_Z := 0.62
-const SCALE_WIDTH := 1.44
-const SCALE_HEIGHT := 0.13
-const PIN_LOCAL := Vector3(0.0, 2.55, 0.55)
-const CUSTOMER_POS := Vector3(-0.42, 0.0, 0.98)
-const BOTTLE_POS := Vector3(0.30, COUNTER_Y, 0.16)
-const BAG_POS := Vector3(-0.12, COUNTER_Y, 0.08)
-const COINS_POS := Vector3(0.56, COUNTER_Y, 0.20)
+## Локальные координаты сцены продавца «Лавки города» (CitySalesShop): игрок
+## стоит ВНУТРИ павильона за прилавком (cam z=-0.35) и смотрит через открытое
+## окно продавца наружу (-Z). Столешница внешнего прилавка — y=0.91
+## (city_zone._shop_counter), покупатель — на улице перед прилавком.
+const SELLER_YAW_DEG := -14.7
+const SELLER_PITCH_DEG := -10.0
+const COUNTER_Y := 0.91
+const SCALE_X := -0.72
+const SCALE_Y := 1.94
+const SCALE_Z := -1.75
+const SCALE_WIDTH := 1.04
+const SCALE_HEIGHT := 0.11
+const PIN_LOCAL := Vector3(-0.72, 2.28, -1.80)
+const CUSTOMER_POS := Vector3(-0.72, 0.0, -3.00)
+const BOTTLE_POS := Vector3(-0.40, COUNTER_Y, -1.66)
+const BAG_POS := Vector3(-1.13, COUNTER_Y, -1.64)
+const COINS_POS := Vector3(-0.30, COUNTER_Y, -1.66)
 
 ## Текущие зоны шкалы: пересчитываются в каждом торге (`_roll_zones`).
 var ZONES: Array = []
@@ -233,8 +239,8 @@ func _build_customer() -> void:
 	_customer_node = KvassModels._finish(b, "HaggleCustomer")
 	_world_root.add_child(_customer_node)
 	_customer_node.position = CUSTOMER_POS
-	# Модель сделана лицом в +Z, покупатель стоит перед прилавком лицом к нему.
-	_customer_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	# Модель сделана лицом в +Z: покупатель на улице лицом к продавцу в окне.
+	_customer_node.rotation_degrees = Vector3.ZERO
 
 
 ## Бутылка кваса на прилавке: стекло, квас внутри, этикетка, пробка.
@@ -294,6 +300,7 @@ func _build_coins() -> void:
 func _build_scale() -> void:
 	_scale_root = Node3D.new()
 	_scale_root.name = "HaggleScale"
+	_scale_root.position = Vector3(SCALE_X, 0.0, 0.0)
 	_world_root.add_child(_scale_root)
 
 	var panel := MeshInstance3D.new()
@@ -334,7 +341,7 @@ func _build_scale() -> void:
 
 	_marker_node = Node3D.new()
 	_marker_node.name = "HaggleMarker"
-	_world_root.add_child(_marker_node)
+	_scale_root.add_child(_marker_node)
 	_marker_mat = _unshaded(Color(1.0, 0.94, 0.72, 1.0))
 	var needle := MeshInstance3D.new()
 	var nmesh := BoxMesh.new()

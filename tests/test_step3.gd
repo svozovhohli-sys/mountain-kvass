@@ -105,9 +105,8 @@ func _test_scene() -> void:
 	for node_name in expected_nodes:
 		_check(_node("Stations/%s" % node_name) != null, "узел Stations/%s" % node_name)
 	_check(_node("Stations/Shop") == null, "старого узла Shop в долине нет")
-	var valley_shop := _node("Stations/ValleyShop")
-	_check(valley_shop != null and String(valley_shop.get("mode")) == "valley",
-		"лавка долины — Stations/ValleyShop с mode valley")
+	_check(_node("Stations/ValleyShop") == null,
+		"вырезанной Сельской лавки (Stations/ValleyShop) в долине нет")
 
 	for index in range(1, 7):
 		var plot := _node("Stations/Plot%02d" % index)
@@ -1537,30 +1536,29 @@ func _test_cycle() -> void:
 
 	# --- ShopUi напрямую (без узла лавки): уксус, долг и секции -----------
 	_check(_stock_truck("vinegar_kvass", 1), "уксусный квас доставлен в пикап")
-	var valley_ui = load("res://ui/shop_ui.gd").new()
-	valley_ui.name = "ShopUi"
-	valley_ui.shop_point = (_truck() as Node3D).global_position
-	_valley.get_node("MinigameLayer").add_child(valley_ui)
+	var direct_ui = load("res://ui/shop_ui.gd").new()
+	direct_ui.name = "ShopUi"
+	direct_ui.shop_point = (_truck() as Node3D).global_position
+	_valley.get_node("MinigameLayer").add_child(direct_ui)
 	await process_frame
-	valley_ui.call("open", {})
+	direct_ui.call("open", {})
 	await process_frame
 	var money := int(_world.money)
-	valley_ui.call("sell_vinegar")
+	direct_ui.call("sell_vinegar")
 	_check_eq(int(_world.money), money + 40, "уксус продан за 40 ₽ из кузова")
 
 	var debt := int(_world.debt)
-	valley_ui.call("pay_debt", 100)
+	direct_ui.call("pay_debt", 100)
 	_check_eq(int(_world.debt), debt - 100, "долг уменьшен на 100 ₽")
 
 	var section_texts: Array = []
-	for node in valley_ui.find_children("*", "Label", true, false):
+	for node in direct_ui.find_children("*", "Label", true, false):
 		section_texts.append(String((node as Label).text))
-	_check(section_texts.has("Продажа кваса") and section_texts.has("Скупка лесных даров")
-		and not section_texts.has("Товары"),
-		"ShopUi долины: секции как раньше, без магазина товаров")
+	_check(section_texts.has("Продажа кваса") and not section_texts.has("Товары"),
+		"ShopUi «Лавки города»: продажа кваса на месте, магазина товаров нет")
 
-	valley_ui.call("cancel")
-	valley_ui.queue_free()
+	direct_ui.call("cancel")
+	direct_ui.queue_free()
 	await process_frame
 
 	var city_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
@@ -1587,7 +1585,12 @@ func _test_cycle() -> void:
 	await process_frame
 
 	# --- Городские точки: лавка (city_sales) и магазин (city_supply) ------
-	# (а) city_sales: продажа кваса есть, обычных заказов нет вовсе.
+	# (а) city_sales: продажа кваса + секции долины (заказы, дары, настои,
+	# касса) и экспортные заказы — всё в «Лавке города».
+	var old_flags := {}
+	for flag in ["first_sale_done", "nina_met", "act2_done", "sawmill_cleared"]:
+		old_flags[flag] = _world.quest_flags.get(flag, null)
+		_world.quest_flags[flag] = true
 	var sales_ui = load("res://ui/shop_ui.gd").new()
 	sales_ui.name = "SalesShopUi"
 	sales_ui.mode = "city_sales"
@@ -1602,15 +1605,32 @@ func _test_cycle() -> void:
 		sales_texts.append(String((node as Label).text))
 	_check(sales_texts.has("Продажа кваса"), "city_sales: продажа кваса на месте")
 	var order_texts := 0
+	var export_texts := 0
 	for text in sales_texts:
 		if String(text).begins_with("Заказы"):
 			order_texts += 1
-	_check_eq(order_texts, 0, "city_sales: секции обычных заказов нет")
-	_check(sales_ui.get("_orders_box") == null and sales_ui.get("_contracts_flow") == null,
-		"city_sales: секция заказов не построена (не спрятана флагом)")
+		if String(text).begins_with("Экспортные заказы"):
+			export_texts += 1
+	_check_eq(order_texts, 1, "city_sales: секция заказов долины на месте")
+	_check(export_texts == 1, "city_sales: секция экспортных заказов на месте")
+	_check(sales_texts.has("Скупка лесных даров"), "city_sales: скупка лесных даров на месте")
+	_check(sales_texts.has("Настои из лесных даров"), "city_sales: настои на месте")
+	_check(sales_texts.has("Оборудование лавки"), "city_sales: оборудование лавки (касса) на месте")
+	_check(sales_ui.get("_orders_box") != null and sales_ui.get("_contracts_flow") != null
+		and bool(sales_ui.get("_orders_box").visible),
+		"city_sales: заказы долины видны после first_sale_done")
+	_check(bool(sales_ui.get("_forest_box").visible)
+		and bool(sales_ui.get("_infusion_box").visible)
+		and bool(sales_ui.get("_equipment_box").visible),
+		"city_sales: дары, настои и касса видны после сюжетных флагов")
 	sales_ui.call("cancel")
 	sales_ui.queue_free()
 	await process_frame
+	for flag in old_flags:
+		if old_flags[flag] == null:
+			_world.quest_flags.erase(flag)
+		else:
+			_world.quest_flags[flag] = old_flags[flag]
 
 	# (б) city_supply: сетка SUPPLY_GOODS на месте.
 	var grid_ui = load("res://ui/shop_ui.gd").new()

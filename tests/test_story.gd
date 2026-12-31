@@ -46,7 +46,7 @@ func _init() -> void:
 	await _test_act1_intro()
 	await _test_valley_flow()
 	await _test_acts_3_to_5_gameplay()
-	await _test_valley_shop_and_save()
+	await _test_city_shop_and_save()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
 	if _failures == 0:
@@ -893,14 +893,15 @@ func _test_goals_and_guide() -> void:
 	_bus.emit_signal("state_changed", "test_reset")
 
 
-## Лавка долины в мире (mode valley) + фургон в сейве: все долинные секции
-## ShopUi открываются из [E]-точки, заказ долины сдаётся e2e, груз фургона
-## переживает save/load.
-func _test_valley_shop_and_save() -> void:
-	print("\n[Лавка долины и фургон в сейве]")
+## «Лавка города» (city_sales) + фургон в сейве: долинные секции ShopUi
+## (заказы, скупка даров, настои, касса) открываются из [E]-точки городской
+## лавки, заказ долины сдаётся e2e, груз фургона переживает save/load.
+## Вырезанной лавки в долине нет.
+func _test_city_shop_and_save() -> void:
+	print("\n[Лавка города: секции, заказ долины, фургон в сейве]")
 	var packed: PackedScene = load(VALLEY_PATH)
 	if packed == null:
-		_check(false, "valley.tscn загружается (лавка долины)")
+		_check(false, "valley.tscn загружается")
 		return
 	var valley: Node = packed.instantiate()
 	root.add_child(valley)
@@ -910,43 +911,46 @@ func _test_valley_shop_and_save() -> void:
 	_world.reset_new_game()
 	_bus.emit_signal("state_changed", "test_reset")
 
-	var shop := valley.get_node_or_null("Stations/ValleyShop")
-	_check(shop != null, "в долине есть лавка долины (Stations/ValleyShop)")
+	_check(valley.get_node_or_null("Stations/ValleyShop") == null,
+		"вырезанной Сельской лавки (Stations/ValleyShop) в долине нет")
+	var shop := valley.get_node_or_null("City/CitySalesShop")
+	_check(shop != null, "в городе есть лавка города (City/CitySalesShop)")
 	if shop == null:
 		valley.queue_free()
 		await process_frame
 		return
-	_check_eq(String(shop.get("mode")), "valley", "лавка долины: mode valley")
-	_check_eq(String(shop.get("title")), "Сельская лавка", "лавка долины: название")
-	_check_eq(shop.get("shop_point"), Vector3(55.0, 0.0, 54.5),
-		"лавка долины: shop_point = ShopUi.SHOP_POINT")
-	_check(String(shop.call("get_prompt", player)).contains("Сельская лавка"),
-		"лавка долины даёт [E]-подсказку")
+	var city_consts: Dictionary = load("res://world/city/city_zone.gd").get_script_constant_map()
+	var sales_point: Vector3 = city_consts.get("CITY_SALES_POINT", Vector3(146.0, 0.0, 59.0))
+	_check_eq(String(shop.get("mode")), "city_sales", "лавка города: mode city_sales")
+	_check_eq(String(shop.get("title")), "Лавка города", "лавка города: название")
+	_check_eq(shop.get("shop_point"), sales_point, "лавка города: shop_point = CITY_SALES_POINT")
+	_check(String(shop.call("get_prompt", player)).contains("Лавка города"),
+		"лавка города даёт [E]-подсказку")
 
 	var layer := valley.get_node_or_null("MinigameLayer")
 	# До первой продажи, знакомства с Ниной и Акта II секции закрыты.
 	shop.call("interact", player)
 	await process_frame
 	var ui: Node = layer.get_node_or_null("ShopUi") if layer != null else null
-	_check(ui != null, "лавка долины открывает ShopUi")
+	_check(ui != null, "лавка города открывает ShopUi")
 	if ui != null:
-		_check_eq(String(ui.get("mode")), "valley", "ShopUi из лавки долины — режим valley")
+		_check_eq(String(ui.get("mode")), "city_sales", "ShopUi из лавки города — режим city_sales")
 		_check(not bool(ui.get("_orders_box").visible), "до первой продажи заказы скрыты")
 		_check(not bool(ui.get("_forest_box").visible), "до знакомства с Ниной скупка даров скрыта")
 		_check(not bool(ui.get("_infusion_box").visible), "до Акта II настои скрыты")
 		_check(not bool(ui.get("_equipment_box").visible), "до Акта II касса скрыта")
 		# Одна бутылка, проданная в лавке, не считается первой партией Степану.
-		_give_near(shop.global_position, "bottle_kvass_classic", 1)
+		_give_near(sales_point, "bottle_kvass_classic", 1)
 		ui.call("sell_bottle")
 		_check(not bool(_world.quest_flags.get("first_sale_done", false)),
-			"продажа одной бутылки в лавке долины не ставит first_sale_done")
+			"продажа одной бутылки в лавке города не ставит first_sale_done")
 		_check(bool(_world.quest_flags.get("first_shop_sale_done", false)),
 			"продажа в лавке отмечает только first_shop_sale_done")
 		ui.call("cancel")
 	await process_frame
-	_check(layer.get_node_or_null("ShopUi") == null, "закрытая лавка долины освобождает станок")
+	_check(layer.get_node_or_null("ShopUi") == null, "закрытая лавка города освобождает станок")
 
-	# После первой продажи, Нины и Акта II — все долинные секции на месте.
+	# После первой продажи, Нины и Акта II — все секции на месте.
 	_world.quest_flags["first_sale_done"] = true
 	_world.quest_flags["nina_met"] = true
 	_world.quest_flags["act2_done"] = true
@@ -954,13 +958,13 @@ func _test_valley_shop_and_save() -> void:
 	shop.call("interact", player)
 	await process_frame
 	ui = layer.get_node_or_null("ShopUi")
-	_check(ui != null, "лавка долины открывается повторно")
+	_check(ui != null, "лавка города открывается повторно")
 	if ui != null:
-		_check(bool(ui.get("_orders_box").visible), "заказы долины видны в лавке долины")
-		_check(bool(ui.get("_forest_box").visible), "скупка лесных даров видна в лавке долины")
-		_check(bool(ui.get("_infusion_box").visible), "настои видны в лавке долины")
-		_check(bool(ui.get("_equipment_box").visible), "оборудование лавки (касса) видно в лавке долины")
-		# e2e: заказ долины сдаётся через ту же [E]-точку лавки.
+		_check(bool(ui.get("_orders_box").visible), "заказы долины видны в лавке города")
+		_check(bool(ui.get("_forest_box").visible), "скупка лесных даров видна в лавке города")
+		_check(bool(ui.get("_infusion_box").visible), "настои видны в лавке города")
+		_check(bool(ui.get("_equipment_box").visible), "оборудование лавки (касса) видно в лавке города")
+		# e2e: заказ долины сдаётся через ту же [E]-точку лавки города.
 		var contracts_script: Script = load("res://core/contracts.gd")
 		contracts_script.call("ensure_daily", int(_world.day))
 		var active: Array = contracts_script.call("active")
@@ -969,10 +973,10 @@ func _test_valley_shop_and_save() -> void:
 			var contract: Dictionary = active[0]
 			var item_id := String(contract["item_id"])
 			var qty := int(contract["qty"])
-			_give_near(shop.global_position, item_id, qty)
+			_give_near(sales_point, item_id, qty)
 			var before_money := int(_world.money)
 			var delivered := bool(ui.call("deliver_contract", String(contract["id"])))
-			_check(delivered, "заказ долины сдан через лавку долины (%s ×%d)" % [item_id, qty])
+			_check(delivered, "заказ долины сдан через лавку города (%s ×%d)" % [item_id, qty])
 			_check_eq(int(_world.money), before_money + int(contract["reward"]),
 				"за сданный заказ долины пришла награда (+35–50%)")
 			_check(int(_world.quest_flags.get("contracts_completed", 0)) >= 1,

@@ -90,11 +90,6 @@ const RoadsideShopPropScript := preload("res://world/landmarks/roadside_shop_pro
 const ROADSIDE_SHOP_POSITION := Vector3(36.0, 0.0, 53.0)
 const CreditorVisitorScript := preload("res://world/landmarks/creditor_visitor.gd")
 const CREDITOR_POSITION := Vector3(10.8, 0.0, 52.8)
-## Лавка долины у дороги в город (mode "valley"): заказы соседей, лесные дары,
-## настои и касса. Точка совпадает с ShopUi.SHOP_POINT — туда же подгоняют
-## пикап для [R]-сдачи груза.
-const ValleyShopScript := preload("res://world/landmarks/valley_shop.gd")
-const VALLEY_SHOP_POSITION := Vector3(55.0, 0.0, 54.5)
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -384,7 +379,6 @@ func _ready() -> void:
 	_ensure_conveyor()
 	_ensure_story_cutscenes()
 	_ensure_late_story_props()
-	_ensure_valley_shop()
 	_ensure_sawmill()
 	_ensure_hutor()
 	_ensure_sawmill_gate()
@@ -725,21 +719,6 @@ func _ensure_late_story_props() -> void:
 		holder.add_child(creditor)
 		creditor.global_position = _carry_ground_point(CREDITOR_POSITION, 0.0)
 		creditor.rotation_degrees.y = 180.0
-
-
-## Лавка долины у дороги (mode "valley"): без неё секции «Заказы», «Скупка
-## лесных даров», «Настои» и «Оборудование лавки» не открывались нигде в мире.
-## Идемпотентно по имени узла, как остальные поздние пропы.
-func _ensure_valley_shop() -> void:
-	if get_node_or_null("Stations/ValleyShop") != null:
-		return
-	var shop: Node3D = ValleyShopScript.new()
-	shop.name = "ValleyShop"
-	var holder := get_node_or_null("Stations")
-	if holder == null:
-		holder = self
-	shop.position = VALLEY_SHOP_POSITION
-	holder.add_child(shop)
 
 
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.
