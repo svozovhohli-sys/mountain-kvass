@@ -1,26 +1,38 @@
 class_name HaggleMinigame
-extends MinigameBase
-## Мини-игра «Торг»: назвать цену так, чтобы покупатель не ушёл.
+extends Minigame3DBase
+## Мини-игра «Торг с покупателем» у реального прилавка (3D-версия, `Minigame3DBase`).
 ##
-## Ползунок бегает по шкале, зоны:
-##   красная  — «Покупатель ушёл»: цена минус 15% (сделка всё равно состоится,
-##              но дешевле — иначе игрок терял бы бутылку без выручки);
-##   жёлтая   — обычная цена по прейскуранту лавки;
-##   зелёная  — «Выгодная сделка»: плюс 25% к выручке. Узкая (≈11% полосы) и
-##              каждый торг стоит в новом случайном месте.
+## Игрок стоит у лавки от первого лица, прицел в центре, руки не рисуем: на
+## прилавке процедурные покупатель, бутылка кваса, мешок с деньгами и монеты,
+## над прилавком — 3D-шкала с зонами и бегунком-стрелкой.
+##
+## Правила 1:1 со старой 2D-версией:
+##   красная зона — «Покупатель ушёл»: цена минус 15% (сделка всё равно идёт,
+##                  но дешевле — иначе игрок терял бы бутылку без выручки);
+##   жёлтая       — обычная цена по прейскуранту лавки;
+##   зелёная      — «Выгодная сделка»: плюс 25%, узкая (0.11 полосы) и каждый
+##                  торг стоит в новом случайном месте (0.20–0.69).
+##
+## Бегунок летает по шкале с отскоком от краёв и чуть ускоряется за каждый
+## отскок (+0.06, максимум 1.5 полосы/с). Пробел/ЛКМ (или jump/ui_accept) —
+## остановить и назвать цену; второй нажим — «Забрать выручку».
+##
+## Таймер 25 с: истёк (у прилавка или вдали) — покупатель уходит без сделки
+## (`cancelled`, бутылка не списывается, без штрафа); лавка не ломается,
+## взрывов и ремонта у торга нет. Esc у прилавка — «Уйти» без сделки.
 ##
 ## Мини-игра не трогает деньги и инвентарь: она только считает итоговую цену
-## и отдаёт её вместе с зоной в finished(result). Лавка (ShopUi) сама
-## списывает бутылку и начисляет выручку — экономика остаётся в одном месте.
+## и отдаёт её вместе с зоной в finished(result). ShopUi сама списывает
+## бутылку и начисляет выручку — экономика остаётся в одном месте.
 ##
-## Контекст: {"base_price": int, "title": String, "hint": String}.
+## Контекст: {"base_price": int, "speed": float, "title": String, "hint": String,
+##            "station": Node3D, "station_id": String, "station_name": String}.
 ## Результат: {"zone", "multiplier", "base_price", "price", "label"}.
 
-const BAR_WIDTH := 480.0
-const BAR_HEIGHT := 34.0
+const TIME_LIMIT := 25.0
 ## Скорость ползунка (полос в секунду). Чем больше — тем труднее попасть.
 const DEFAULT_SPEED := 1.05
-## Прирост скорости за каждый полный проход: ползунок чуть ускоряется.
+## Прирост скорости за каждый отскок: ползунок чуть ускоряется.
 const SPEED_STEP := 0.06
 const SPEED_MAX := 1.5
 ## Отскок от краёв: доля скорости, которую ползунок сохраняет (1.0 — без потерь).
@@ -32,7 +44,7 @@ const MULT_WALKED := 0.85
 
 ## Ширина зелёной зоны (доля полосы) — 0.11 вместо прежних 0.20.
 const GOOD_WIDTH := 0.11
-## Жёлтая зона по обе стороны от зелёной (прежде — 0.22 и 0.28, теперь уже).
+## Жёлтая зона по обе стороны от зелёной.
 const OK_WIDTH := 0.16
 ## Левый край зелёной зоны берётся случайно в этом диапазоне: жёлтые зоны
 ## целиком умещаются на полосе, и зелёная не прилипает к центру.
@@ -49,18 +61,20 @@ const LABEL_WALKED := "Покупатель ушёл — цена −15%"
 const LABEL_OK := "Обычная цена"
 const LABEL_GOOD := "Выгодная сделка! +25%"
 
+## Локальные координаты лавки (прилавок долины смотрит в +Z, столешница y=0.93).
+const COUNTER_Y := 0.93
+const SCALE_Y := 1.72
+const SCALE_Z := 0.62
+const SCALE_WIDTH := 1.44
+const SCALE_HEIGHT := 0.13
+const PIN_LOCAL := Vector3(0.0, 2.55, 0.55)
+const CUSTOMER_POS := Vector3(-0.42, 0.0, 0.98)
+const BOTTLE_POS := Vector3(0.30, COUNTER_Y, 0.16)
+const BAG_POS := Vector3(-0.12, COUNTER_Y, 0.08)
+const COINS_POS := Vector3(0.56, COUNTER_Y, 0.20)
+
 ## Текущие зоны шкалы: пересчитываются в каждом торге (`_roll_zones`).
 var ZONES: Array = []
-
-var _title_label: Label
-var _hint_label: Label
-var _price_label: Label
-var _bar: Control
-var _zones_root: Control
-var _marker: ColorRect
-var _zone_label: Label
-var _result_label: Label
-var _action_button: Button
 
 var _base_price := 0
 var _speed := DEFAULT_SPEED
@@ -68,8 +82,22 @@ var _position := 0.0
 var _direction := 1.0
 var _moving := false
 var _price_named := false
+var _finished := false
 var _result: Dictionary = {}
+var _bounces := 0
+var _time := 0.0
+var _status := ""
+var _marker_flash := 0.0
 var _rng := RandomNumberGenerator.new()
+
+var _scale_root: Node3D = null
+var _zone_meshes: Array[MeshInstance3D] = []
+var _marker_node: Node3D = null
+var _marker_mat: StandardMaterial3D = null
+var _customer_node: Node3D = null
+var _bottle_node: Node3D = null
+var _bag_node: Node3D = null
+var _coins_node: Node3D = null
 
 
 ## Множитель выручки по зоне. Публичный: его же проверяют тесты и лавка.
@@ -88,40 +116,45 @@ static func offer_price(base_price: int, zone: String) -> int:
 	return int(round(float(base_price) * multiplier_for(zone)))
 
 
-func _ready() -> void:
-	_rng.randomize()
-	_roll_zones()
-	_build_ui()
-	super._ready()
+# ---------------------------------------------------------------------------
+# Открытие и сборка 3D-сцены у прилавка
+# ---------------------------------------------------------------------------
+
+func auto_result() -> Dictionary:
+	return {
+		"zone": "ok",
+		"multiplier": MULT_OK,
+		"base_price": 0,
+		"price": 0,
+		"label": LABEL_OK,
+	}
 
 
 func _open() -> void:
+	if not context.has("time_limit"):
+		context["time_limit"] = TIME_LIMIT
 	_base_price = int(context.get("base_price", 0))
 	_speed = float(context.get("speed", DEFAULT_SPEED))
 	_position = 0.0
 	_direction = 1.0
 	_moving = true
 	_price_named = false
+	_finished = false
 	_result = {}
-	_title_label.text = String(context.get("title", "Торг за квас"))
-	_hint_label.text = String(
-		context.get("hint", "Останови ползунок в зелёной зоне — покупатель даст +25%.")
-	)
-	_price_label.text = "Прейскурант лавки: %d ₽ за бутылку" % _base_price
-	_result_label.text = ""
-	_action_button.text = "Назвать цену (Пробел)"
-	_action_button.disabled = false
-	# seed НЕ перетираем: _ready() уже перемешал генератор, а тест успевает
-	# выставить свой `_rng.seed` перед open(). Каждый торг всё равно получает
-	# новые зоны — генератор идёт дальше по своей последовательности.
+	_bounces = 0
+	_time = 0.0
+	_status = ""
+	_marker_flash = 0.0
+	if context.has("zone_seed"):
+		_rng.seed = int(context.get("zone_seed"))
+	else:
+		_rng.randomize()
 	_roll_zones()
-	_build_zones()
-	_update_marker()
+	super._open()
 
 
 ## Новое случайное положение зелёной зоны и жёлтых вокруг неё. Публично
-## видны через `zone_at`; тесты могут задать `_rng.seed` до `open()` —
-## поэтому seed здесь НЕ перетирается (перемешиваем только в _ready()).
+## видны через `zone_at`.
 func _roll_zones() -> void:
 	var left := _rng.randf_range(GOOD_MIN_LEFT, GOOD_MAX_LEFT)
 	var good_right := left + GOOD_WIDTH
@@ -144,195 +177,244 @@ func _zone(from: float, to: float, value: String, label: String,
 	}
 
 
-func _close() -> void:
-	_moving = false
-
-
-func _process(delta: float) -> void:
-	if not is_open() or not _moving:
+func _build_scene() -> void:
+	_zone_meshes.clear()
+	_scale_root = null
+	_marker_node = null
+	_marker_mat = null
+	_customer_node = null
+	_bottle_node = null
+	_bag_node = null
+	_coins_node = null
+	if _world_root == null:
 		return
-	_position += delta * _speed * _direction
-	if _position >= 1.0:
-		_position = 2.0 - _position
-		_direction = -1.0
-		_on_bounce()
-	elif _position <= 0.0:
-		_position = -_position
-		_direction = 1.0
-		_on_bounce()
-	_position = clampf(_position, 0.0, 1.0)
+	_build_customer()
+	_build_bottle()
+	_build_bag()
+	_build_coins()
+	_build_scale()
 	_update_marker()
 
 
-## Отскок от края: ползунок чуть ускоряется, но не выше SPEED_MAX.
-func _on_bounce() -> void:
-	_speed = minf(_speed * BOUNCE_KEEP + SPEED_STEP, SPEED_MAX)
+func _teardown_scene() -> void:
+	_zone_meshes.clear()
+	_scale_root = null
+	_marker_node = null
+	_marker_mat = null
+	_customer_node = null
+	_bottle_node = null
+	_bag_node = null
+	_coins_node = null
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_open():
-		return
-	if event.is_action_pressed("jump") or event.is_action_pressed("ui_accept"):
-		_on_action_pressed()
-		get_viewport().set_input_as_handled()
-		return
-	super._unhandled_input(event)
+func _unshaded(color: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	return mat
 
 
-# ---------------------------------------------------------------------------
-# UI
-# ---------------------------------------------------------------------------
-
-func _build_ui() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	# STOP, а не IGNORE: под торгом остаётся открытая лавка, и клики не должны
-	# проваливаться в её кнопки.
-	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.06, 0.07, 0.62)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(BAR_WIDTH + 60.0, 0.0)
-	center.add_child(panel)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	panel.add_child(margin)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	margin.add_child(box)
-
-	_title_label = Label.new()
-	_title_label.add_theme_font_size_override("font_size", 21)
-	_title_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.74))
-	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_title_label)
-
-	_hint_label = Label.new()
-	_hint_label.add_theme_font_size_override("font_size", 13)
-	_hint_label.add_theme_color_override("font_color", Color(0.78, 0.8, 0.72))
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_hint_label)
-
-	_price_label = Label.new()
-	_price_label.add_theme_font_size_override("font_size", 13)
-	_price_label.add_theme_color_override("font_color", Color(0.88, 0.9, 0.78))
-	_price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_price_label)
-
-	_bar = Control.new()
-	_bar.custom_minimum_size = Vector2(BAR_WIDTH, BAR_HEIGHT)
-	_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	box.add_child(_bar)
-
-	var background := ColorRect.new()
-	background.color = Color(0.10, 0.11, 0.12, 1.0)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bar.add_child(background)
-
-	_zones_root = Control.new()
-	_zones_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_zones_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bar.add_child(_zones_root)
-
-	_marker = ColorRect.new()
-	_marker.color = Color(1.0, 0.94, 0.72)
-	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_marker.anchor_bottom = 1.0
-	_marker.offset_left = -2.0
-	_marker.offset_right = 2.0
-	_bar.add_child(_marker)
-
-	_zone_label = Label.new()
-	_zone_label.add_theme_font_size_override("font_size", 14)
-	_zone_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_zone_label)
-
-	_result_label = Label.new()
-	_result_label.add_theme_font_size_override("font_size", 16)
-	_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_result_label)
-
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	box.add_child(row)
-
-	_action_button = Button.new()
-	_action_button.custom_minimum_size = Vector2(190, 36)
-	_action_button.pressed.connect(_on_action_pressed)
-	row.add_child(_action_button)
-
-	var cancel_button := Button.new()
-	cancel_button.text = "Уйти (Esc)"
-	cancel_button.custom_minimum_size = Vector2(120, 36)
-	cancel_button.pressed.connect(cancel)
-	row.add_child(cancel_button)
+## Покупатель у прилавка: ноги, тулуп, руки, голова, борода, шапка.
+func _build_customer() -> void:
+	var b := KvassModels.Builder.new()
+	for sx: float in [-0.11, 0.11]:
+		b.box("wool", Vector3(sx, 0.42, 0.0), Vector3(0.16, 0.72, 0.18))
+		b.box("leather", Vector3(sx, 0.06, 0.04), Vector3(0.17, 0.12, 0.26))
+	b.box("shirt", Vector3(0.0, 0.98, 0.0), Vector3(0.46, 0.62, 0.24))
+	b.box("vest", Vector3(0.0, 0.94, 0.0), Vector3(0.42, 0.50, 0.27))
+	for sx: float in [-0.28, 0.28]:
+		b.box("shirt", Vector3(sx, 1.00, 0.03), Vector3(0.13, 0.56, 0.16))
+		b.ball("skin", Vector3(sx, 0.70, 0.06), Vector3(0.065, 0.075, 0.065), 6, 3)
+	b.ball("skin", Vector3(0.0, 1.44, 0.0), Vector3(0.16, 0.19, 0.16), 8, 5)
+	b.ball("beard", Vector3(0.0, 1.34, 0.10), Vector3(0.11, 0.12, 0.09), 6, 3)
+	b.lathe("felt", Vector3(0.0, 1.57, 0.0), [
+		Vector2(0.17, 0.0), Vector2(0.16, 0.10), Vector2(0.06, 0.17),
+	], 8)
+	_customer_node = KvassModels._finish(b, "HaggleCustomer")
+	_world_root.add_child(_customer_node)
+	_customer_node.position = CUSTOMER_POS
+	# Модель сделана лицом в +Z, покупатель стоит перед прилавком лицом к нему.
+	_customer_node.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 
 
-func _build_zones() -> void:
-	for child in _zones_root.get_children():
-		_zones_root.remove_child(child)
-		child.queue_free()
+## Бутылка кваса на прилавке: стекло, квас внутри, этикетка, пробка.
+func _build_bottle() -> void:
+	var root := Node3D.new()
+	root.name = "HaggleBottle"
+	_world_root.add_child(root)
+	root.position = BOTTLE_POS
+	var b := KvassModels.Builder.new()
+	b.lathe("glass", Vector3.ZERO, [
+		Vector2(0.050, 0.0), Vector2(0.054, 0.010), Vector2(0.054, 0.175),
+		Vector2(0.045, 0.205), Vector2(0.024, 0.235), Vector2(0.022, 0.292),
+		Vector2(0.029, 0.300), Vector2(0.029, 0.312),
+	], 10, Vector3.ZERO, true, false)
+	b.cyl("wort", Vector3(0.0, 0.098, 0.0), 0.043, 0.043, 0.17, 10)
+	b.cyl("paper", Vector3(0.0, 0.105, 0.0), 0.0555, 0.0555, 0.075, 10)
+	b.cyl("birch", Vector3(0.0, 0.322, 0.0), 0.023, 0.023, 0.035, 8)
+	var bottle := KvassModels._finish(b, "HaggleBottleMesh")
+	root.add_child(bottle)
+	_bottle_node = root
+
+
+## Мешок с выручкой на прилавке: холщовый куль, перевязь, монета-печать.
+func _build_bag() -> void:
+	var b := KvassModels.Builder.new()
+	b.lathe("linen", Vector3.ZERO, [
+		Vector2(0.10, 0.0), Vector2(0.16, 0.05), Vector2(0.18, 0.16),
+		Vector2(0.14, 0.25), Vector2(0.06, 0.30), Vector2(0.045, 0.34),
+	], 9, Vector3.ZERO, true, true)
+	b.cyl("brass", Vector3(0.0, 0.335, 0.0), 0.06, 0.06, 0.025, 9)
+	b.lathe("linen", Vector3(0.0, 0.36, 0.0), [
+		Vector2(0.045, 0.0), Vector2(0.085, 0.06), Vector2(0.04, 0.12),
+	], 8)
+	b.cyl("brass", Vector3(0.0, 0.16, 0.17), 0.035, 0.035, 0.012, 8, Vector3(90.0, 0.0, 0.0))
+	_bag_node = KvassModels._finish(b, "HaggleMoneyBag")
+	_world_root.add_child(_bag_node)
+	_bag_node.position = BAG_POS
+
+
+## Горка монет рядом с бутылкой.
+func _build_coins() -> void:
+	var root := Node3D.new()
+	root.name = "HaggleCoins"
+	_world_root.add_child(root)
+	root.position = COINS_POS
+	var b := KvassModels.Builder.new()
+	for i in 4:
+		b.cyl("brass", Vector3(0.0, 0.008 + 0.016 * float(i), 0.0), 0.035, 0.035, 0.012, 9)
+	b.cyl("brass", Vector3(0.075, 0.008, 0.04), 0.035, 0.035, 0.012, 9)
+	b.cyl("ochre", Vector3(0.06, 0.008, -0.045), 0.033, 0.033, 0.012, 9)
+	b.cyl("brass", Vector3(-0.06, 0.008, 0.06), 0.033, 0.033, 0.012, 9)
+	root.add_child(KvassModels._finish(b, "HaggleCoinsMesh"))
+	_coins_node = root
+
+
+## 3D-шкала над прилавком: подложка, латунная рамка, цветные зоны и бегунок.
+func _build_scale() -> void:
+	_scale_root = Node3D.new()
+	_scale_root.name = "HaggleScale"
+	_world_root.add_child(_scale_root)
+
+	var panel := MeshInstance3D.new()
+	var pmesh := BoxMesh.new()
+	pmesh.size = Vector3(SCALE_WIDTH + 0.14, SCALE_HEIGHT + 0.12, 0.04)
+	panel.mesh = pmesh
+	panel.material_override = _unshaded(Color(0.09, 0.10, 0.11, 1.0))
+	panel.position = Vector3(0.0, SCALE_Y, SCALE_Z - 0.025)
+	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_scale_root.add_child(panel)
+
+	var fr := KvassModels.Builder.new()
+	var top_y := SCALE_Y + SCALE_HEIGHT * 0.5 + 0.02
+	var bot_y := SCALE_Y - SCALE_HEIGHT * 0.5 - 0.02
+	fr.box("brass", Vector3(0.0, top_y, SCALE_Z - 0.01), Vector3(SCALE_WIDTH + 0.12, 0.025, 0.05))
+	fr.box("brass", Vector3(0.0, bot_y, SCALE_Z - 0.01), Vector3(SCALE_WIDTH + 0.12, 0.025, 0.05))
+	for sx: float in [-SCALE_WIDTH * 0.5 - 0.05, SCALE_WIDTH * 0.5 + 0.05]:
+		fr.box("brass", Vector3(sx, SCALE_Y, SCALE_Z - 0.01), Vector3(0.025, SCALE_HEIGHT + 0.065, 0.05))
+	_scale_root.add_child(KvassModels._finish(fr, "HaggleScaleFrame"))
+
 	for zone in ZONES:
-		var strip := ColorRect.new()
-		strip.color = zone.get("color", Color(0.4, 0.4, 0.4, 0.5))
-		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		strip.anchor_left = float(zone.get("from", 0.0))
-		strip.anchor_right = float(zone.get("to", 1.0))
-		strip.anchor_bottom = 1.0
-		strip.offset_top = 2.0
-		strip.offset_bottom = -2.0
-		_zones_root.add_child(strip)
-	_bar.move_child(_marker, _bar.get_child_count() - 1)
+		var from := float(zone.get("from", 0.0))
+		var to := float(zone.get("to", 1.0))
+		var w := maxf((to - from) * SCALE_WIDTH, 0.004)
+		var strip := MeshInstance3D.new()
+		var smesh := BoxMesh.new()
+		smesh.size = Vector3(w, SCALE_HEIGHT, 0.02)
+		strip.mesh = smesh
+		var c: Color = zone.get("color", Color(0.4, 0.4, 0.4))
+		strip.material_override = _unshaded(Color(
+			minf(c.r * 1.5, 1.0), minf(c.g * 1.5, 1.0), minf(c.b * 1.5, 1.0), 1.0))
+		strip.position = Vector3(
+			lerpf(-SCALE_WIDTH * 0.5, SCALE_WIDTH * 0.5, (from + to) * 0.5),
+			SCALE_Y, SCALE_Z)
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_scale_root.add_child(strip)
+		_zone_meshes.append(strip)
+
+	_marker_node = Node3D.new()
+	_marker_node.name = "HaggleMarker"
+	_world_root.add_child(_marker_node)
+	_marker_mat = _unshaded(Color(1.0, 0.94, 0.72, 1.0))
+	var needle := MeshInstance3D.new()
+	var nmesh := BoxMesh.new()
+	nmesh.size = Vector3(0.035, SCALE_HEIGHT + 0.10, 0.035)
+	needle.mesh = nmesh
+	needle.material_override = _marker_mat
+	needle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	needle.position = Vector3(0.0, SCALE_Y, SCALE_Z + 0.035)
+	_marker_node.add_child(needle)
+	var arrow := MeshInstance3D.new()
+	var amesh := CylinderMesh.new()
+	amesh.top_radius = 0.065
+	amesh.bottom_radius = 0.0
+	amesh.height = 0.12
+	amesh.radial_segments = 4
+	amesh.rings = 1
+	arrow.mesh = amesh
+	arrow.material_override = _marker_mat
+	arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arrow.position = Vector3(0.0, SCALE_Y + SCALE_HEIGHT * 0.5 + 0.13, SCALE_Z + 0.035)
+	_marker_node.add_child(arrow)
 
 
 func _update_marker() -> void:
-	_marker.anchor_left = _position
-	_marker.anchor_right = _position
+	var x := lerpf(-SCALE_WIDTH * 0.5, SCALE_WIDTH * 0.5, _position)
+	if _marker_node != null:
+		_marker_node.position = Vector3(x, 0.0, 0.0)
 	var zone := zone_at(_position)
-	if zone.is_empty():
-		_zone_label.text = ""
-		return
-	_zone_label.text = String(zone.get("label", ""))
 	var color: Color = zone.get("marker_color", Color(1.0, 0.94, 0.72))
-	_marker.color = color
-	_zone_label.add_theme_color_override("font_color", color)
+	if _marker_mat != null:
+		_marker_mat.albedo_color = color
+
+
+func _animate(delta: float) -> void:
+	if _customer_node != null:
+		var bob := 0.0 if _price_named else sin(_time * 2.4) * 0.012
+		_customer_node.position = CUSTOMER_POS + Vector3(0.0, bob, 0.0)
+		_customer_node.rotation.z = sin(_time * 1.7) * 0.015
+	_marker_flash = maxf(_marker_flash - delta * 1.6, 0.0)
+	if _coins_node != null:
+		var s := 1.0 + 0.14 * _marker_flash
+		_coins_node.scale = Vector3(s, s, s)
 
 
 # ---------------------------------------------------------------------------
-# Логика
+# Ввод: Пробел / ЛКМ (Q) — стоп; второй нажим — «Забрать выручку»
 # ---------------------------------------------------------------------------
 
-## Публичная: по ней лавка и тесты понимают, в какой зоне остановился ползунок.
-func zone_at(position: float) -> Dictionary:
-	for zone in ZONES:
-		if position >= float(zone.get("from", 0.0)) and position <= float(zone.get("to", 1.0)):
-			return zone
-	return {}
+func _unhandled_input(event: InputEvent) -> void:
+	if is_open() and not _finished:
+		if event is InputEventKey:
+			var key := event as InputEventKey
+			var code := key.physical_keycode if key.physical_keycode != 0 else key.keycode
+			if key.pressed and not key.echo and (
+					code == KEY_SPACE or event.is_action_pressed("jump") or event.is_action_pressed("ui_accept")):
+				_on_action_pressed()
+				get_viewport().set_input_as_handled()
+				return
+		elif event.is_action_pressed("jump") or event.is_action_pressed("ui_accept"):
+			_on_action_pressed()
+			get_viewport().set_input_as_handled()
+			return
+	super._unhandled_input(event)
+
+
+func _on_primary_pressed() -> void:
+	_on_action_pressed()
+
+
+func _on_primary_released() -> void:
+	pass
 
 
 func _on_action_pressed() -> void:
-	if not is_open():
+	if _finished or not is_open():
 		return
 	# Второй нажим — «забрать выручку» и закрыть торг.
 	if _price_named:
-		_action_button.disabled = true
-		finish(_result)
+		_finished = true
+		finish_game(_result)
 		return
 	var zone := zone_at(_position)
 	var zone_value := String(zone.get("value", "ok"))
@@ -346,14 +428,163 @@ func _on_action_pressed() -> void:
 	}
 	_price_named = true
 	_moving = false
-	_action_button.text = "Забрать выручку (Пробел)"
+	_marker_flash = 1.0
 	match zone_value:
 		"good":
-			_result_label.text = "Выгодная сделка! +25%% → %d ₽" % price
-			_result_label.add_theme_color_override("font_color", Color(0.64, 0.95, 0.6))
+			_status = "Выгодная сделка! +25%% → %d ₽ · Пробел/ЛКМ — забрать выручку" % price
 		"walked":
-			_result_label.text = "Покупатель сбил цену: −15%% → %d ₽" % price
-			_result_label.add_theme_color_override("font_color", Color(0.95, 0.62, 0.55))
+			_status = "Покупатель сбил цену: −15%% → %d ₽ · Пробел/ЛКМ — забрать выручку" % price
 		_:
-			_result_label.text = "Обычная цена → %d ₽" % price
-			_result_label.add_theme_color_override("font_color", Color(0.95, 0.9, 0.72))
+			_status = "Обычная цена → %d ₽ · Пробел/ЛКМ — забрать выручку" % price
+
+
+# ---------------------------------------------------------------------------
+# Логика процесса (правила 1:1 со старой 2D-версией)
+# ---------------------------------------------------------------------------
+
+func _tick(delta: float) -> void:
+	if _finished:
+		return
+	# Таймер истёк — покупатель уходит без сделки, без штрафа и без поломок
+	# (здесь, до проверки базы на explode("timeout")).
+	if time_left <= 0.0:
+		_leave_without_deal()
+		return
+	_time += delta
+	if _moving:
+		_position += delta * _speed * _direction
+		if _position >= 1.0:
+			_position = 2.0 - _position
+			_direction = -1.0
+			_on_bounce()
+		elif _position <= 0.0:
+			_position = -_position
+			_direction = 1.0
+			_on_bounce()
+		_position = clampf(_position, 0.0, 1.0)
+	_animate(delta)
+	_update_marker()
+
+
+## Отскок от края: ползунок чуть ускоряется, но не выше SPEED_MAX.
+func _on_bounce() -> void:
+	_bounces += 1
+	_speed = minf(_speed * BOUNCE_KEEP + SPEED_STEP, SPEED_MAX)
+
+
+func _leave_without_deal() -> void:
+	if _finished:
+		return
+	_finished = true
+	_moving = false
+	_status = "Покупатель ушёл, не дождавшись цены"
+	cancel()
+
+
+func _close() -> void:
+	_moving = false
+	super._close()
+
+
+## Публичная: по ней лавка и тесты понимают, в какой зоне остановился ползунок.
+func zone_at(position: float) -> Dictionary:
+	for zone in ZONES:
+		if position >= float(zone.get("from", 0.0)) and position <= float(zone.get("to", 1.0)):
+			return zone
+	return {}
+
+
+func _zone_by_value(value: String) -> Dictionary:
+	for zone in ZONES:
+		if String(zone.get("value", "")) == value:
+			return zone
+	return {}
+
+
+# ---------------------------------------------------------------------------
+# Подсказки, HUD, бирка, live-отладка
+# ---------------------------------------------------------------------------
+
+func prompt_text() -> String:
+	if _price_named:
+		return "Пробел/ЛКМ — забрать выручку (%d ₽)" % int(_result.get("price", 0))
+	return "Пробел/ЛКМ — назвать цену · Esc у прилавка — уйти"
+
+
+func _multiplier_text(zone_value: String) -> String:
+	match zone_value:
+		"good":
+			return "+25%"
+		"walked":
+			return "−15%"
+		_:
+			return "цена"
+
+
+func _status_text() -> String:
+	if not _status.is_empty():
+		return _status
+	var zone := zone_at(_position)
+	match String(zone.get("value", "ok")):
+		"good":
+			return "Зелёная зона: +25% к цене — жми Пробел/ЛКМ"
+		"walked":
+			return "Красная зона: −15% — жми Пробел/ЛКМ или лови зелёную"
+		_:
+			return "Жёлтая зона: обычная цена · прейскурант %d ₽" % _base_price
+
+
+func _fill_hud(state: Dictionary) -> void:
+	state["title"] = title
+	state["status"] = _status_text()
+	state["hint"] = "Пробел/ЛКМ — стоп/забрать выручку · Esc у прилавка — уйти"
+	var zone := zone_at(_position)
+	var zone_value := String(zone.get("value", "ok"))
+	var bar := {
+		"label": "ШКАЛА",
+		"text": _multiplier_text(zone_value),
+		"value": _position,
+		"color": zone.get("marker_color", Color(1.0, 0.94, 0.72)),
+	}
+	var good := _zone_by_value("good")
+	if not good.is_empty():
+		bar["lo"] = float(good.get("from", 0.0))
+		bar["hi"] = float(good.get("to", 1.0))
+	state["bars"] = [bar]
+
+
+func pin_state() -> Dictionary:
+	var anchor := Vector3.ZERO
+	if station != null and is_instance_valid(station):
+		anchor = station.to_global(PIN_LOCAL)
+	var zone := zone_at(_position)
+	var col: Color = zone.get("marker_color", Color(1.0, 0.82, 0.45))
+	var text2 := "Зона: %s" % String(zone.get("label", ""))
+	if _price_named:
+		text2 = "%s → %d ₽" % [String(_result.get("label", "")), int(_result.get("price", 0))]
+	return {
+		"text": "%s · %d с" % [title, int(ceil(time_left))],
+		"text2": text2,
+		"anchor": anchor,
+		"color": col,
+		"visible": true,
+	}
+
+
+func _debug_extra() -> Dictionary:
+	var current := zone_at(_position)
+	var good := _zone_by_value("good")
+	var shown_zone := String(_result.get("zone", "")) if _price_named else String(current.get("value", ""))
+	return {
+		"base_price": _base_price,
+		"price": int(_result.get("price", 0)),
+		"zone": shown_zone,
+		"position": snappedf(_position, 0.001),
+		"speed": snappedf(_speed, 0.001),
+		"direction": _direction,
+		"moving": _moving,
+		"price_named": _price_named,
+		"bounces": _bounces,
+		"good_from": snappedf(float(good.get("from", 0.0)), 0.001),
+		"good_to": snappedf(float(good.get("to", 0.0)), 0.001),
+	}

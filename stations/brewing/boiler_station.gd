@@ -3,8 +3,10 @@ extends StationInteractable
 ## Котёл для сусла (этап 3). 1 rye_rusks + 1 water_bucket -> 1 wort_bucket.
 ##
 ## Вода приходит из рук (тяжёлое ведро) или из инвентаря — станок не заставляет
-## бегать за ведром повторно. Мини-игра «Варка» (ui/minigames/brewing_minigame.gd):
-## огонь и мешалка, пена не должна убежать; итог — ok / weak.
+## бегать за ведром повторно. Мини-игра «Варка» (ui/minigames/brewing_minigame.gd,
+## 3D-процесс у котла): ЛКМ/Q по котлу с круговым движением прицела — помешивание,
+## лоток ягод/трав после урока бабки Нины; итог — ok / weak. Взрыв варки вдали
+## (таймер / качество <20%) ломает котёл, сгорает и закладка: сухари, вода, добавка.
 ## Числовое качество помешивания (0..1) сохраняется в партию ключом
 ## WorldState.batch_quality["boil_quality"] — так же, как «smoke» у бочки;
 ## "boil" остаётся строкой для расчёта цены (см. ShopUi.quality_factor).
@@ -166,10 +168,15 @@ func repair_broken() -> bool:
 
 ## Процесс сорван взрывом: горячая партия сгорает (сусло выкипело, вёдра сусла
 ## у станка — в утиль), котёл ломается до ремонта 1 доской и 1 ломом.
+## У варки партии-сусла ещё нет: boil() не вызывался, поэтому сгорает закладка
+## (1 сухарь + 1 ведро воды + выбранная в игре добавка, если она была).
 func _on_process_broken(_info: Dictionary) -> void:
-	var burned := count_input(WORT)
-	if burned > 0:
-		take_input(WORT, burned)
+	if _minigame != null and _minigame.get_script() == BrewingScript:
+		_burn_brew_inputs()
+	else:
+		var burned := count_input(WORT)
+		if burned > 0:
+			take_input(WORT, burned)
 	for key: String in ["wort_temp", "boil", "boil_quality", "additive"]:
 		WorldState.batch_quality.erase(key)
 	WorldState.apply_intent({
@@ -178,6 +185,15 @@ func _on_process_broken(_info: Dictionary) -> void:
 		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
 	})
 	EventBus.notification.emit("Котёл сломался! Починить: 1 доска, 1 лом")
+
+
+## Сгоревшая закладка варки: то, что boil() списал бы по итогу процесса.
+func _burn_brew_inputs() -> void:
+	take_input(RUSKS, 1)
+	take_input(WATER, 1)
+	var raw: Variant = _minigame.get("_additive") if _minigame != null else ""
+	if raw is String and String(raw) != "":
+		take_input(String(ADDITIVE_ITEM.get(String(raw), "")), 1)
 
 
 func _on_station_changed(id: String) -> void:
@@ -223,8 +239,9 @@ func _make_context(player: Node) -> Dictionary:
 		ctx["temp"] = wort_temp()
 		ctx["time_limit"] = CoolingScript.TIME_LIMIT
 	else:
-		ctx["title"] = "Кипячение сусла"
-		ctx["hint"] = "Держи огонь и температуру 88–96 °C, мешай, чтобы пена не убежала."
+		ctx["title"] = "Варка сусла"
+		ctx["hint"] = "Зажми ЛКМ/Q на котле и веди прицел по кругу — ровно, без брызг."
+		ctx["time_limit"] = BrewingScript.TIME_LIMIT
 	return ctx
 
 

@@ -822,11 +822,19 @@ func start_haggle(item_id: String, base_price: int, speed := HaggleScript.DEFAUL
 	game.finished.connect(_on_haggle_finished.bind(item_id))
 	game.cancelled.connect(_on_haggle_cancelled)
 	game.tree_exited.connect(_on_haggle_tree_exited)
+	# 3D-торг идёт у прилавка от первого лица: 2D-окно лавки прячем до конца
+	# торга, а игрока отпускаем (3D-процессы никого не запирают).
+	visible = false
+	_lock_player(false)
 	game.open({
 		"base_price": base_price,
 		"speed": speed,
 		"title": "Торг: %s" % String(_current_client().get("name", "покупатель")),
 		"hint": "Останови ползунок в зелёной зоне — покупатель даст +25% к цене.",
+		"station": context.get("station") as Node3D,
+		"station_id": String(context.get("station_id", "")),
+		"station_name": String(context.get("station_name", title)),
+		"time_limit": HaggleScript.TIME_LIMIT,
 	})
 
 
@@ -911,7 +919,10 @@ func _on_haggle_cancelled() -> void:
 
 func _on_haggle_tree_exited() -> void:
 	_haggle = null
-	_lock_player(true)
+	# Торг исчез без finished/cancelled, пока лавка открыта — возвращаем окно и лок.
+	if is_open():
+		visible = true
+		_lock_player(true)
 
 
 func _drop_haggle() -> void:
@@ -919,7 +930,8 @@ func _drop_haggle() -> void:
 		if is_instance_valid(_haggle):
 			_haggle.queue_free()
 		_haggle = null
-	# Торг размыкал лок игрока своим close() — лавка ещё открыта, лок вернём.
+	# Окно лавки вернулось, а торг размыкал лок игрока — лок вернём, как раньше.
+	visible = true
 	_lock_player(true)
 
 

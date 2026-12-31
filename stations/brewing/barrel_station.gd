@@ -5,8 +5,12 @@ extends StationInteractable
 ##
 ## Недоброд — квас есть, но «молодой»; оптимум — как надо; перекисший —
 ## уксус (vinegar_kvass, продаётся «на переработку» за 40 ₽).
-## Мини-игра «Брожение» (ui/minigames/fermenting_minigame.gd): снимай пену,
-## пока шкала брожения не дойдёт до 100%. Перелив — уксус (value "over").
+## Мини-игра «Брожение» (ui/minigames/fermenting_minigame.gd): 3D-процесс у
+## бочки — сбивай пену и стравливай газ в зелёной зоне, пока брожение не дойдёт
+## до 100%. Перелив — уксус (value "over"), недоброд — молодой квас ("under").
+## Взрыв 3D-процесса (таймер вдали / качество <20% вдали) ломает бочку: ремонт
+## 1 доска + 1 верёвка (BREAKDOWN_COST), сырьё сгорает; таймаут у бочки —
+## продукт качества 0, бочка цела.
 ##
 ## Сорта (Фаза 2): [R] переключает сорт партии (FlavorData.id из core/ids.gd).
 ## Окрошечный зреет без сахара и дольше — 19 игровых часов по рецепту
@@ -73,6 +77,11 @@ const ADDITIVE_NAMES := {
 ## WorldState.batch_quality["smoke"]; партию и цену он не меняет.
 const SMOKE_KEY := "smoke"
 
+## Поломка бочки из-за взрыва 3D-процесса (не шторм): чинится 1 доской и
+## 1 верёвкой. Хранится в payload станка рядом с broken.
+const BREAKDOWN_COST := {"boards": 1, "rope": 1}
+const BREAKDOWN_REASON := "burnout"
+
 var _smoky_session := false
 
 
@@ -80,9 +89,14 @@ func _ready() -> void:
 	super._ready()
 	# Дубовая бочка на козлах из KvassModels (основание на y = 0).
 	add_child(KvassModels.build_barrel())
+	EventBus.game_loaded.connect(_refresh_broken_visual)
+	EventBus.station_changed.connect(_on_station_changed)
+	_refresh_broken_visual()
 
 
 func get_prompt(_player: Node) -> String:
+	if _minigame is Minigame3DBase and _minigame.is_open():
+		return (_minigame as Minigame3DBase).prompt_text()
 	if is_broken():
 		return repair_prompt()
 	if is_wort_hot():
@@ -98,6 +112,76 @@ func get_prompt(_player: Node) -> String:
 		return "[E] Заложить партию: %d порций кваса (нужен %s)   [Shift+E] дымок для сот" % [
 			output_qty(), StoryQuestsScript.item_name(ingredient).to_lower()]
 	return "[E] Заложить партию: %d порций кваса   [Shift+E] дымок для сот" % output_qty()
+
+
+## Бочка сломана именно взрывом 3D-процесса (ремонт: доска + верёвка).
+func is_burnout_broken() -> bool:
+	if not is_broken() or not Ids.is_valid_id(station_id):
+		return false
+	var payload: Variant = WorldState.get_station(station_id).get("payload", {})
+	return payload is Dictionary and String((payload as Dictionary).get("broken_reason", "")) == BREAKDOWN_REASON
+
+
+func repair_cost_text() -> String:
+	if is_burnout_broken():
+		return "1 доска, 1 верёвка"
+	return super.repair_cost_text()
+
+
+func repair_prompt() -> String:
+	if is_burnout_broken():
+		var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(), BREAKDOWN_COST)
+		if missing.is_empty():
+			return "[E] Починить бочку — 1 доска, 1 верёвка"
+		return "[E] Починить бочку (нужно: %s)" % missing
+	return super.repair_prompt()
+
+
+func repair_broken() -> bool:
+	if is_burnout_broken():
+		if not StoryQuestsScript.consume_items(_item_tree(), _item_origin(), BREAKDOWN_COST):
+			EventBus.notification.emit("Для починки бочки не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), BREAKDOWN_COST))
+			return false
+		WorldState.apply_intent({
+			"action": "set_station",
+			"station_id": station_id,
+			"data": {"payload": {"broken": false, "broken_reason": ""}},
+		})
+		EventBus.notification.emit("Бочка починена.")
+		StoryQuestsScript.check_storm_done()
+		return true
+	return super.repair_broken()
+
+
+## Процесс сорван взрывом: сырьё (сусло и закваска) сгорает, бочка ломается до
+## ремонта 1 доской и 1 верёвкой.
+func _on_process_broken(_info: Dictionary) -> void:
+	var burned_wort := count_input(WORT)
+	if burned_wort > 0:
+		take_input(WORT, burned_wort)
+	var burned_yeast := count_input(YEAST)
+	if burned_yeast > 0:
+		take_input(YEAST, burned_yeast)
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
+	})
+	EventBus.notification.emit("Бочка сломалась! Починить: 1 доска, 1 верёвка")
+
+
+func _on_station_changed(id: String) -> void:
+	if id == station_id:
+		_refresh_broken_visual()
+
+
+func _refresh_broken_visual() -> void:
+	Minigame3DBase.apply_broken_visual(self, is_broken())
+
+
+func world_pin_anchor() -> Vector3:
+	return to_global(Vector3(0.0, 1.9, 0.55))
 
 
 ## Сколько порций кваса даёт партия: 6 + бонус тира 2–3 бочки (+1/+2).
@@ -158,6 +242,7 @@ func _make_context(player: Node) -> Dictionary:
 		return ctx
 	ctx["title"] = "Брожение в бочке"
 	ctx["hint"] = "Снимай пену, пока шкала брожения не дойдёт до 100%%. Перелив — квас перекиснет. Партия — %d порций (полный ящик)." % output_qty()
+	ctx["time_limit"] = FermentingScript.TIME_LIMIT
 	return ctx
 
 
