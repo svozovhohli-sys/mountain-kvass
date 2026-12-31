@@ -329,81 +329,84 @@ func _on_machine_crafted(machine_id: String) -> void:
 		_refresh_upgrade_visual()
 
 
-## Мешалка: кованая рама с хомутами на ручках котла, редуктор с шестернями,
-## мотор-цилиндр и трёхлопастная крыльчатка в сусле.
+## Парогенератор («Мешалка сусла»): чугунная топка с дверцей, углями и огнём,
+## клёпаный медный бак с латунными обручами, манометр, паровой свисток, две
+## паровые трубы и боковой маховик-вентиль. Ставится поверх штатного котла,
+## поэтому топка и бак шире него и полностью укрывают чашу, кирпичное кольцо
+## и ножки; центр, посадка и габарит (x ±0.64, y до 1.60) сохранены.
 func _build_upgrade_visual() -> Node3D:
 	var b := KvassModels.Builder.new()
-	# Тумбы-опоры, стойки с латунными обоймами и хомуты на ручках котла.
+	# Чугунная топка-барабан у пола + поясок и заклёпки.
+	b.lathe("iron", Vector3.ZERO, [Vector2(0.50, 0.0), Vector2(0.585, 0.035), Vector2(0.60, 0.15),
+		Vector2(0.585, 0.26), Vector2(0.50, 0.335), Vector2(0.44, 0.36)], 16, Vector3.ZERO, true, false)
+	b.lathe("iron", Vector3(0.0, 0.20, 0.0), [Vector2(0.588, 0.0), Vector2(0.612, 0.014),
+		Vector2(0.612, 0.044), Vector2(0.588, 0.058)], 16, Vector3.ZERO, false, false)
+	for i in 10:
+		var fa := TAU * (float(i) + 0.5) / 10.0
+		b.ball("brass", Vector3(sin(fa) * 0.604, 0.278, cos(fa) * 0.604), Vector3(0.014, 0.014, 0.014), 5, 2)
+	# Дверца топки: тёмный зев, угли и пламя, чугунная рама, латунные петли и засов.
+	b.box("soot", Vector3(0.0, 0.16, 0.555), Vector3(0.36, 0.21, 0.05))
+	b.box("iron", Vector3(0.0, 0.29, 0.60), Vector3(0.46, 0.05, 0.07))
+	b.box("iron", Vector3(0.0, 0.035, 0.595), Vector3(0.46, 0.05, 0.08))
 	for side: float in [-1.0, 1.0]:
-		var x := side * 0.575
-		b.lathe("iron", Vector3(x, 0.0, 0.0), [Vector2(0.072, 0.0), Vector2(0.072, 0.016),
-			Vector2(0.058, 0.028), Vector2(0.044, 0.034), Vector2(0.040, 0.050),
-			Vector2(0.030, 0.064)], 16, Vector3.ZERO, true, false)
-		b.cyl("steel", Vector3(x, 0.682, 0.0), 0.028, 0.026, 1.236, 16)
-		for ring_y: float in [0.070, 1.255]:
-			b.lathe("brass", Vector3(x, ring_y, 0.0), [Vector2(0.036, 0.0),
-				Vector2(0.038, 0.008), Vector2(0.038, 0.022), Vector2(0.033, 0.030)],
-				16, Vector3.ZERO, false, false)
-		# Хомут обнимает ручку котла и притянут к стойке пальцем с головками.
-		b.box("iron", Vector3(side * 0.532, 0.82, 0.0), Vector3(0.060, 0.058, 0.100))
-		b.cyl("brass", Vector3(side * 0.532, 0.82, 0.0), 0.012, 0.012, 0.122, 12,
-			Vector3(90.0, 0.0, 0.0))
-		for z: float in [-0.064, 0.064]:
-			b.ball("brass", Vector3(side * 0.532, 0.82, z), Vector3(0.015, 0.015, 0.010),
-				10, 4, false)
-		# Косынка под перекладиной и железная стяжка на её конце.
-		b.box("iron", Vector3(side * 0.50, 1.270, 0.0), Vector3(0.09, 0.09, 0.05),
-			Vector3(0.0, 0.0, 45.0))
-		b.box("iron", Vector3(side * 0.571, 1.326, 0.0), Vector3(0.078, 0.076, 0.106))
-		for z: float in [-0.054, 0.054]:
-			b.ball("brass", Vector3(side * 0.571, 1.326, z), Vector3(0.009, 0.009, 0.009),
-				8, 4, false)
-	# Дубовая перекладина.
-	b.box("oak", Vector3(0.0, 1.328, 0.0), Vector3(1.22, 0.056, 0.09))
-	# Редуктор: чугунный корпус со скруглённым верхом и латунная крышка вала.
-	b.box("iron", Vector3(0.0, 1.430, 0.0), Vector3(0.26, 0.150, 0.15))
-	b.cyl("iron", Vector3(0.0, 1.505, 0.0), 0.050, 0.050, 0.26, 20, Vector3(0.0, 0.0, 90.0))
-	b.lathe("brass", Vector3(0.0, 1.548, 0.0), [Vector2(0.044, 0.0), Vector2(0.044, 0.012),
-		Vector2(0.031, 0.020), Vector2(0.031, 0.032), Vector2(0.022, 0.040)],
-		16, Vector3.ZERO, false, true)
-	b.ball("steel", Vector3(0.0, 1.592, 0.0), Vector3(0.013, 0.010, 0.013), 10, 4, false)
-	# Пара шестерён на передней стенке редуктора (большая и малая в зацеплении).
-	_upgrade_gear(b, "brass", Vector3(0.0, 1.440, 0.086), 0.062, 0.013, 0.020, 15)
-	_upgrade_gear(b, "brass", Vector3(0.102, 1.440, 0.086), 0.028, 0.011, 0.020, 8)
-	b.cyl("iron", Vector3(0.0, 1.440, 0.078), 0.028, 0.028, 0.018, 14, Vector3.ZERO)
-	b.cyl("iron", Vector3(0.102, 1.440, 0.078), 0.017, 0.017, 0.018, 12, Vector3.ZERO)
-	b.ball("steel", Vector3(0.0, 1.440, 0.096), Vector3(0.013, 0.013, 0.008), 10, 4, false)
-	b.ball("steel", Vector3(0.102, 1.440, 0.096), Vector3(0.009, 0.009, 0.006), 8, 4, false)
-	for side: float in [-1.0, 1.0]:
-		b.ball("brass", Vector3(side * 0.112, 1.375, 0.075), Vector3(0.008, 0.008, 0.008),
-			8, 4, false)
-	# Мотор: зелёный корпус с рёбрами, чугунные щиты, муфта и лапа на перекладине.
-	b.cyl("iron", Vector3(0.146, 1.440, 0.0), 0.040, 0.040, 0.032, 14, Vector3(0.0, 0.0, 90.0))
-	b.cyl("iron", Vector3(0.174, 1.440, 0.0), 0.074, 0.074, 0.024, 20, Vector3(0.0, 0.0, 90.0))
-	b.cyl("green", Vector3(0.265, 1.440, 0.0), 0.070, 0.070, 0.160, 20, Vector3(0.0, 0.0, 90.0))
-	for fin_x: float in [0.205, 0.238, 0.271, 0.304]:
-		b.cyl("green", Vector3(fin_x, 1.440, 0.0), 0.077, 0.077, 0.011, 20, Vector3(0.0, 0.0, 90.0))
-	b.cyl("iron", Vector3(0.357, 1.440, 0.0), 0.074, 0.074, 0.024, 20, Vector3(0.0, 0.0, 90.0))
-	b.cyl("steel", Vector3(0.377, 1.440, 0.0), 0.030, 0.026, 0.018, 14, Vector3(0.0, 0.0, 90.0))
-	b.box("iron", Vector3(0.265, 1.365, 0.0), Vector3(0.060, 0.042, 0.100))
-	# Труба/сальник под перекладиной и вал к крыльчатке.
-	b.lathe("brass", Vector3(0.0, 1.240, 0.0), [Vector2(0.056, 0.0), Vector2(0.056, 0.012),
-		Vector2(0.046, 0.020), Vector2(0.040, 0.046), Vector2(0.030, 0.060)],
-		16, Vector3.ZERO, true, false)
-	b.cyl("steel", Vector3(0.0, 1.050, 0.0), 0.020, 0.020, 0.400, 12)
-	# Ступица и трёхлопастная крыльчатка с ободом, погружённая в сусло.
-	b.lathe("steel", Vector3(0.0, 0.810, 0.0), [Vector2(0.030, 0.0), Vector2(0.042, 0.012),
-		Vector2(0.042, 0.074), Vector2(0.030, 0.088)], 16, Vector3.ZERO, true, true)
-	for i in 3:
-		var angle := 120.0 * float(i)
-		var a := deg_to_rad(angle)
-		b.box("steel", Vector3(sin(a) * 0.135, 0.860, cos(a) * 0.135),
-			Vector3(0.210, 0.100, 0.016), Vector3(0.0, angle - 90.0, 0.0))
-	var ring_r := 0.215
-	b.lathe("steel", Vector3(0.0, 0.860, 0.0), [Vector2(ring_r - 0.008, -0.006),
-		Vector2(ring_r + 0.006, -0.004), Vector2(ring_r + 0.008, 0.0),
-		Vector2(ring_r + 0.006, 0.004), Vector2(ring_r - 0.008, 0.006)],
-		24, Vector3.ZERO, false, false)
+		b.box("iron", Vector3(side * 0.205, 0.16, 0.59), Vector3(0.05, 0.30, 0.07))
+	b.ball("ember", Vector3(-0.10, 0.078, 0.588), Vector3(0.055, 0.035, 0.022), 6, 2)
+	b.ball("ember", Vector3(0.0, 0.072, 0.592), Vector3(0.06, 0.038, 0.022), 6, 2)
+	b.ball("ember", Vector3(0.10, 0.078, 0.588), Vector3(0.05, 0.034, 0.022), 6, 2)
+	b.lathe("flame", Vector3(-0.045, 0.10, 0.565), [Vector2(0.036, 0.0), Vector2(0.045, 0.06),
+		Vector2(0.0, 0.17)], 5, Vector3.ZERO, false, false)
+	b.lathe("flame", Vector3(0.065, 0.10, 0.56), [Vector2(0.028, 0.0), Vector2(0.036, 0.05),
+		Vector2(0.0, 0.12)], 5, Vector3.ZERO, false, false)
+	for hy: float in [0.095, 0.225]:
+		b.box("brass", Vector3(-0.238, hy, 0.59), Vector3(0.036, 0.07, 0.055))
+	b.box("brass", Vector3(0.236, 0.16, 0.60), Vector3(0.03, 0.10, 0.035))
+	b.ball("brass", Vector3(0.236, 0.11, 0.615), Vector3(0.025, 0.025, 0.02), 6, 3)
+	# Медный бак с латунными обручами и двумя рядами заклёпок.
+	b.lathe("copper", Vector3(0.0, 0.34, 0.0), [Vector2(0.46, 0.0), Vector2(0.49, 0.045),
+		Vector2(0.49, 0.42), Vector2(0.47, 0.50), Vector2(0.40, 0.60), Vector2(0.28, 0.67),
+		Vector2(0.17, 0.70), Vector2(0.15, 0.72)], 16, Vector3.ZERO, true, true)
+	b.lathe("brass", Vector3(0.0, 0.395, 0.0), [Vector2(0.485, 0.0), Vector2(0.505, 0.012),
+		Vector2(0.505, 0.038), Vector2(0.485, 0.05)], 16, Vector3.ZERO, false, false)
+	b.lathe("brass", Vector3(0.0, 0.755, 0.0), [Vector2(0.485, 0.0), Vector2(0.505, 0.012),
+		Vector2(0.505, 0.038), Vector2(0.485, 0.05)], 16, Vector3.ZERO, false, false)
+	b.lathe("brass", Vector3(0.0, 0.845, 0.0), [Vector2(0.45, 0.0), Vector2(0.474, 0.012),
+		Vector2(0.474, 0.036), Vector2(0.45, 0.048)], 16, Vector3.ZERO, false, false)
+	for row_y: float in [0.47, 0.71]:
+		for i in 10:
+			var a := TAU * (float(i) + 0.5) / 10.0
+			b.ball("brass", Vector3(sin(a) * 0.493, row_y, cos(a) * 0.493), Vector3(0.013, 0.013, 0.013), 5, 2)
+	# Паровой колпак на горловине бака.
+	b.lathe("brass", Vector3(0.0, 1.05, 0.0), [Vector2(0.175, 0.0), Vector2(0.175, 0.03),
+		Vector2(0.13, 0.045)], 14, Vector3.ZERO, true, true)
+	b.lathe("copper", Vector3(0.0, 1.09, 0.0), [Vector2(0.12, 0.0), Vector2(0.12, 0.06),
+		Vector2(0.095, 0.11), Vector2(0.05, 0.14), Vector2(0.025, 0.15)], 12, Vector3.ZERO, true, true)
+	# Свисток с рычагом на колпаке.
+	b.cyl("brass", Vector3(0.0, 1.26, 0.0), 0.038, 0.030, 0.09, 8)
+	b.lathe("brass", Vector3(0.0, 1.30, 0.0), [Vector2(0.03, 0.0), Vector2(0.052, 0.02),
+		Vector2(0.052, 0.04), Vector2(0.02, 0.075)], 10, Vector3.ZERO, true, true)
+	b.box("iron", Vector3(0.055, 1.352, 0.0), Vector3(0.12, 0.018, 0.022), Vector3(0.0, 0.0, -14.0))
+	b.ball("brass", Vector3(0.115, 1.367, 0.0), Vector3(0.022, 0.018, 0.022), 6, 3)
+	# Манометр на передней стенке бака (слева): латунный корпус, циферблат, стрелка.
+	b.lathe("brass", Vector3(-0.20, 0.90, 0.386), [Vector2(0.105, 0.0), Vector2(0.105, 0.045),
+		Vector2(0.095, 0.052)], 14, Vector3(90.0, 0.0, 0.0), true, true)
+	b.cyl("paper", Vector3(-0.20, 0.90, 0.447), 0.083, 0.083, 0.014, 14, Vector3(90.0, 0.0, 0.0))
+	b.box("red", Vector3(-0.185, 0.916, 0.459), Vector3(0.014, 0.075, 0.008), Vector3(0.0, 0.0, -35.0))
+	b.ball("brass", Vector3(-0.20, 0.90, 0.459), Vector3(0.016, 0.016, 0.010), 6, 3)
+	# Две паровые трубы от колпака к баку (штуцеры — латунные).
+	b.tube("copper", [Vector3(0.10, 1.12, 0.04), Vector3(0.28, 1.14, 0.12), Vector3(0.37, 1.03, 0.24),
+		Vector3(0.35, 0.89, 0.30)], 0.032, 7)
+	b.ball("brass", Vector3(0.35, 0.88, 0.305), Vector3(0.052, 0.052, 0.052), 8, 4)
+	b.tube("copper", [Vector3(-0.10, 1.12, 0.04), Vector3(-0.30, 1.13, 0.10), Vector3(-0.40, 1.01, 0.16),
+		Vector3(-0.41, 0.86, 0.15)], 0.028, 7)
+	b.ball("brass", Vector3(-0.41, 0.85, 0.15), Vector3(0.048, 0.048, 0.048), 8, 4)
+	# Маховик вентиля на правом боку бака (шпиндель, обод, спицы, ступица).
+	b.cyl("brass", Vector3(0.525, 0.66, 0.05), 0.034, 0.042, 0.10, 10, Vector3(0.0, 0.0, 90.0))
+	b.lathe("brass", Vector3(0.575, 0.66, 0.05), [Vector2(0.115, -0.02), Vector2(0.142, -0.02),
+		Vector2(0.142, 0.02), Vector2(0.115, 0.02), Vector2(0.115, -0.02)], 14, Vector3(0.0, 0.0, 90.0), false, false)
+	b.box("brass", Vector3(0.575, 0.66, 0.05), Vector3(0.032, 0.238, 0.036))
+	b.box("brass", Vector3(0.575, 0.66, 0.05), Vector3(0.032, 0.036, 0.238))
+	b.cyl("iron", Vector3(0.58, 0.66, 0.05), 0.048, 0.048, 0.06, 10, Vector3(0.0, 0.0, 90.0))
+	b.ball("brass", Vector3(0.615, 0.66, 0.05), Vector3(0.022, 0.022, 0.022), 8, 4)
 	return KvassModels._finish(b, "UpgradeVisual")
 
 

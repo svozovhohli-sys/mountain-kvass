@@ -536,217 +536,292 @@ static func _merge_by_material(parent: Node3D) -> void:
 			part.free()
 
 
-## Мешок (семена/мука/удобрение): пузатое льняное тело с мягкими заломами,
-## перехваченная бечёвкой горловина с отворотом и горка содержимого сверху.
+## Мешок в руке: мягкий сплюснутый мешок из мешковины (тёплый серо-бежевый, не
+## белый): плоское дно, пузатое тело с продольными складками, перехват-завязка
+## бечёвкой с узлом и хвостиками, присборенный раскрытый верх с горкой содержимого
+## (цвет и зернистость — по item_id), заплата со штопкой и тёмный штамп-этикетка.
 static func _sack(root: Node3D, item_id: String) -> void:
-	var bag := Color(0.72, 0.64, 0.47)
-	var band := Color(0.55, 0.45, 0.30)
-	var fill := Color(0.80, 0.66, 0.34)
+	var bag := Color(0.44, 0.38, 0.28)
+	var fill := Color(0.54, 0.44, 0.26)
 	match item_id:
 		"rye_flour":
-			bag = Color(0.93, 0.90, 0.82)
-			band = Color(0.72, 0.68, 0.58)
-			fill = Color(0.97, 0.95, 0.90)
-		"rye_seeds":
-			bag = Color(0.87, 0.79, 0.57)
-			band = Color(0.62, 0.54, 0.36)
-			fill = Color(0.86, 0.74, 0.44)
+			bag = Color(0.43, 0.39, 0.31)
+			fill = Color(0.47, 0.43, 0.34)
 		"fertilizer":
-			bag = Color(0.40, 0.32, 0.21)
-			band = Color(0.30, 0.45, 0.24)
-			fill = Color(0.32, 0.24, 0.15)
+			bag = Color(0.36, 0.31, 0.24)
+			fill = Color(0.30, 0.25, 0.18)
 		"crushed_grain":
-			bag = Color(0.84, 0.76, 0.58)
-			band = Color(0.60, 0.50, 0.34)
-			fill = Color(0.80, 0.68, 0.42)
+			bag = Color(0.46, 0.40, 0.30)
+			fill = Color(0.52, 0.43, 0.26)
 		"dried_malt":
-			bag = Color(0.74, 0.62, 0.44)
-			band = Color(0.50, 0.38, 0.24)
-			fill = Color(0.64, 0.46, 0.24)
+			bag = Color(0.43, 0.35, 0.25)
+			fill = Color(0.46, 0.33, 0.18)
 		"smoked_malt":
-			bag = Color(0.52, 0.42, 0.32)
-			band = Color(0.34, 0.26, 0.20)
-			fill = Color(0.42, 0.30, 0.20)
-	# Тело: дно -> пузо -> перехват -> отворот -> горловина внутрь (замкнутый профиль).
-	var body: Array = [
-		Vector2(0.0000, 0.0000), Vector2(0.0400, 0.0020), Vector2(0.0740, 0.0110),
-		Vector2(0.0950, 0.0290), Vector2(0.1030, 0.0560), Vector2(0.1030, 0.0820),
-		Vector2(0.0950, 0.1080), Vector2(0.0790, 0.1300), Vector2(0.0620, 0.1470),
-		Vector2(0.0510, 0.1580), Vector2(0.0470, 0.1660), Vector2(0.0520, 0.1760),
-		Vector2(0.0640, 0.1870), Vector2(0.0700, 0.1960), Vector2(0.0680, 0.2030),
-		Vector2(0.0620, 0.2060), Vector2(0.0550, 0.2030), Vector2(0.0500, 0.1960),
-		Vector2(0.0450, 0.1880), Vector2(0.0000, 0.1860),
-	]
-	var bag_tool := SurfaceTool.new()
-	bag_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(bag_tool, body, 28, 0.0)
-	var bag_node := _mesh_node(bag_tool, _material(bag, 0.95))
-	bag_node.name = "SackBody"
-	root.add_child(bag_node)
+			bag = Color(0.35, 0.30, 0.23)
+			fill = Color(0.30, 0.22, 0.15)
+	var twine := Color(0.29, 0.23, 0.15)
+	var ink := Color(0.24, 0.19, 0.14)
+	# Сплющиваем по глубине: мешок шире, чем толще. Фаза складок 36°: гребни на
+	# ±36° (там заплата и штамп), а по центру спереди — ложбина для хвостиков бечёвки.
+	var squash := Basis.from_scale(Vector3(1.0, 1.0, 0.80))
+	var phase := 0.628
+	# Тело: плоское дно -> пузо -> плечи -> перехват под бечёвку.
+	var body_profile: Array = [
+		Vector2(0.0000, 0.0000), Vector2(0.0820, 0.0000), Vector2(0.1180, 0.0160),
+		Vector2(0.1290, 0.0480), Vector2(0.1220, 0.0900), Vector2(0.0970, 0.1260),
+		Vector2(0.0650, 0.1520), Vector2(0.0450, 0.1650)]
+	var radius_at := func(y: float) -> float:
+		for i in body_profile.size() - 1:
+			var a: Vector2 = body_profile[i]
+			var b: Vector2 = body_profile[i + 1]
+			if b.y > a.y and y >= a.y and y <= b.y:
+				return lerpf(a.x, b.x, (y - a.y) / (b.y - a.y))
+		return 0.0450
+	# Точка на боку мешка: угол a (0 — на камеру), высота y, запас наружу. Складка —
+	# та же волна, что у лата (5 складок, глубина 0.10 на пузе, к горлу гаснет).
+	var side_at := func(a: float, y: float, out: float) -> Vector3:
+		var w := clampf((y - 0.010) / 0.050, 0.3, 1.0) * clampf((0.160 - y) / 0.030, 0.3, 1.0)
+		var m := 1.0 - 0.10 * w * 0.5 * (1.0 - cos(5.0 * (a - phase)))
+		var rr := float(radius_at.call(y)) * m + out
+		return Vector3(sin(a) * rr, y, cos(a) * rr * 0.80)
+	var body := SurfaceTool.new()
+	body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_fluted_lathe(body, body_profile, 12, phase, 5, 0.10,
+		[0.0, 0.12, 0.5, 0.9, 1.0, 0.9, 0.65, 0.3], squash)
+	var body_node := _mesh_node(body, _material(bag, 0.96))
+	body_node.name = "SackBody"
+	root.add_child(body_node)
 
-	# Горка содержимого.
+	# Присборенный раскрытый верх: короткая плиссированная рюша над перехватом.
+	var mouth := SurfaceTool.new()
+	mouth.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_fluted_lathe(mouth, [
+		Vector2(0.0450, 0.1650), Vector2(0.0500, 0.1730), Vector2(0.0600, 0.1820),
+		Vector2(0.0700, 0.1910), Vector2(0.0670, 0.1980), Vector2(0.0530, 0.1920),
+		Vector2(0.0460, 0.1840)], 12, phase, 5, 0.22,
+		[0.2, 0.5, 1.0, 1.0, 1.0, 0.7, 0.4], squash)
+	var mouth_node := _mesh_node(mouth, _material(bag.lightened(0.05), 0.96))
+	mouth_node.name = "SackMouth"
+	root.add_child(mouth_node)
+
+	# Горка содержимого в горле: мука — гладкая, зерно/солод — зернистая (латы).
 	var mound_profile: Array = [
-		Vector2(0.0480, 0.1880), Vector2(0.0460, 0.1960), Vector2(0.0400, 0.2040),
-		Vector2(0.0280, 0.2100), Vector2(0.0140, 0.2130), Vector2(0.0000, 0.2140),
+		Vector2(0.0420, 0.1880), Vector2(0.0400, 0.1960), Vector2(0.0260, 0.2070),
+		Vector2(0.0000, 0.2130),
 	]
-	var fill_tool := SurfaceTool.new()
-	fill_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(fill_tool, mound_profile, 24, 0.0)
-	var mound_y := func(r: float) -> float:
-		for i in mound_profile.size() - 1:
-			var a: Vector2 = mound_profile[i]
-			var b: Vector2 = mound_profile[i + 1]
-			if r <= a.x and r >= b.x:
-				return lerpf(a.y, b.y, (a.x - r) / maxf(a.x - b.x, 0.00001))
-		return float((mound_profile[mound_profile.size() - 1] as Vector2).y)
-	if item_id != "rye_flour":
-		# Крупинки/гранулы на горке: у семян и удобрения содержимое зернистое.
-		for k in 9:
-			var ang := TAU * float(k) * 0.618 + 0.4
-			var rad := 0.006 + 0.030 * float((k * 7) % 9) / 9.0
-			var size := 0.0058 - 0.0014 * float(k % 3) / 2.0
-			var y: float = float(mound_y.call(rad)) + size * 0.35
-			_add_ellipsoid(fill_tool, Vector3(sin(ang) * rad, y, cos(ang) * rad),
-				Vector3(size, size * 0.75, size), 8, 4)
-	var fill_node := _mesh_node(fill_tool, _material(fill, 0.95))
-	fill_node.name = "SackFill"
-	root.add_child(fill_node)
+	var mound := SurfaceTool.new()
+	mound.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if item_id == "rye_flour":
+		_add_lathe(mound, mound_profile, 10, 0.0, squash)
+	else:
+		_add_fluted_lathe(mound, mound_profile, 10, 0.0, 7, 0.12, [0.1, 0.8, 1.0, 0.4], squash)
+	var mound_node := _mesh_node(mound, _material(fill, 0.96))
+	mound_node.name = "SackFill"
+	root.add_child(mound_node)
 
-	# Бечёвка: два витка на перехвате, узел и два хвостика по пузу.
-	var tie_tool := SurfaceTool.new()
-	tie_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(tie_tool, _ring_profile(0.0500, 0.0042, 0.1630, 8), 18, 0.0,
-		Basis.IDENTITY, Vector3.ZERO, true)
-	_add_lathe(tie_tool, _ring_profile(0.0500, 0.0038, 0.1705, 8), 18, 0.0,
-		Basis.IDENTITY, Vector3.ZERO, true)
-	_add_ellipsoid(tie_tool, Vector3(0.004, 0.1640, 0.0530), Vector3(0.0080, 0.0090, 0.0070), 10, 5)
-	for dir: float in [-1.0, 1.0]:
-		_add_tube(tie_tool, [
-			Vector3(0.004 + dir * 0.002, 0.1620, 0.0550),
-			Vector3(dir * 0.012, 0.1400, 0.0720),
-			Vector3(dir * 0.019, 0.1120, 0.0920),
-			Vector3(dir * 0.021, 0.0860, 0.1015),
-			Vector3(dir * 0.019, 0.0660, 0.1045),
-		], 0.0028, 6)
-	var tie_node := _mesh_node(tie_tool, _material(band, 0.95))
+	# Бечёвка: два витка на перехвате под рюшей, узел и два хвостика по пузу.
+	var tie := SurfaceTool.new()
+	tie.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_lathe(tie, _ring_profile(0.0472, 0.0046, 0.1655, 4), 8, 0.0, squash, Vector3.ZERO, true)
+	_add_lathe(tie, _ring_profile(0.0478, 0.0042, 0.1698, 4), 8, 0.0, squash, Vector3.ZERO, true)
+	_add_ellipsoid(tie, Vector3(0.0040, 0.1660, 0.0398), Vector3(0.0085, 0.0095, 0.0062), 5, 3)
+	_add_tube(tie, [Vector3(0.0070, 0.1630, 0.0405), side_at.call(0.09, 0.155, 0.003),
+		side_at.call(0.12, 0.138, 0.003), side_at.call(0.16, 0.116, 0.003),
+		side_at.call(0.20, 0.092, 0.003), side_at.call(0.23, 0.068, 0.003),
+		side_at.call(0.24, 0.048, 0.003)], 0.0030, 4)
+	_add_tube(tie, [Vector3(-0.0010, 0.1630, 0.0405), side_at.call(-0.07, 0.155, 0.003),
+		side_at.call(-0.10, 0.140, 0.003), side_at.call(-0.16, 0.118, 0.003),
+		side_at.call(-0.22, 0.094, 0.003), side_at.call(-0.26, 0.070, 0.003)], 0.0028, 4)
+	var tie_node := _mesh_node(tie, _material(twine, 0.95))
 	tie_node.name = "SackTwine"
 	root.add_child(tie_node)
 
-	if item_id == "rye_flour":
-		# Заплатка на пузе мучного мешка — сразу отличает его от семян.
-		var patch_tool := SurfaceTool.new()
-		patch_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var dir := Vector3(sin(-0.62), 0.0, cos(-0.62))
-		var patch_basis := Basis(Vector3.UP, atan2(dir.x, dir.z))
-		_add_superellipsoid(patch_tool, dir * 0.1000 + Vector3(0.0, 0.0720, 0.0),
-			Vector3(0.0240, 0.0280, 0.0048), patch_basis, 0.42, 0.42, 16, 5)
-		var patch_node := _mesh_node(patch_tool, _material(band.lightened(0.10), 0.95))
-		patch_node.name = "SackPatch"
-		root.add_child(patch_node)
+	# Заплата со штопкой на правом боку (на гребне складки, чуть светлее мешковины).
+	var patch_basis := Basis(Vector3.UP, atan2(0.8 * sin(phase), cos(phase)))
+	var patch_at: Vector3 = side_at.call(phase, 0.052, 0.0012)
+	var patch := SurfaceTool.new()
+	patch.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_superellipsoid(patch, patch_at, Vector3(0.0220, 0.0250, 0.0046),
+		patch_basis, 0.45, 0.45, 10, 4)
+	var patch_node := _mesh_node(patch, _material(bag.lightened(0.05), 0.96))
+	patch_node.name = "SackPatch"
+	root.add_child(patch_node)
+	var stitch := SurfaceTool.new()
+	stitch.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for dy: float in [-0.0200, 0.0200]:
+		_add_ellipsoid(stitch, patch_at + patch_basis * Vector3(0.0, dy, 0.0048),
+			Vector3(0.0160, 0.0020, 0.0016), 5, 2, patch_basis)
+	var stitch_node := _mesh_node(stitch, _material(twine.darkened(0.1), 0.95))
+	stitch_node.name = "SackStitches"
+	root.add_child(stitch_node)
+
+	# Тёмный штамп-этикетка на левом боку (без текста): плашка и светлый ромб-клеймо.
+	var stamp_basis := Basis(Vector3.UP, -atan2(0.8 * sin(phase), cos(phase)))
+	var stamp_at: Vector3 = side_at.call(-phase, 0.064, 0.0015)
+	var stamp := SurfaceTool.new()
+	stamp.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_superellipsoid(stamp, stamp_at, Vector3(0.0230, 0.0150, 0.0038),
+		stamp_basis, 0.36, 0.36, 8, 2)
+	var stamp_node := _mesh_node(stamp, _material(ink, 0.95))
+	stamp_node.name = "SackStamp"
+	root.add_child(stamp_node)
+	var emblem := SurfaceTool.new()
+	emblem.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var face_at := stamp_at + stamp_basis * Vector3(0.0, 0.0, 0.0040)
+	_add_superellipsoid(emblem, face_at, Vector3(0.0058, 0.0058, 0.0014),
+		stamp_basis * Basis(Vector3(0, 0, 1), PI * 0.25), 0.5, 0.5, 6, 2)
+	for side: float in [-1.0, 1.0]:
+		_add_ellipsoid(emblem, face_at + stamp_basis * Vector3(side * 0.0122, 0.0, 0.0),
+			Vector3(0.0050, 0.0016, 0.0013), 4, 2, stamp_basis)
+	var emblem_node := _mesh_node(emblem, _material(bag.lightened(0.10), 0.95))
+	emblem_node.name = "SackStampMark"
+	root.add_child(emblem_node)
 
 
-## Сухари: горка ломтиков с румяной коркой и светлым срезом на обоих торцах.
-## Ломтики — скруглённые «подушечки», а не бруски; срезы чуть выступают из корки.
+## Сухари: горка из шести ржаных сухариков-брусков, лежащих друг на друге
+## (каждый опирается на нижний, не парит). Корка подрумяненная — тёплая
+## охра-коричневая, у части брусков темнее; на торцах пяти сухариков —
+## кремово-бежевый пористый срез с тёмными пора-точками.
 static func _rusks(root: Node3D) -> void:
-	var crust := Color(0.55, 0.30, 0.12)
-	var crust_light := Color(0.67, 0.41, 0.18)
-	var crumb := Color(0.88, 0.72, 0.48)
+	var crust := Color(0.39, 0.26, 0.14)
+	var crust_dark := Color(0.28, 0.185, 0.095)
+	var crumb := Color(0.59, 0.50, 0.34)
+	var pore := Color(0.30, 0.205, 0.115)
 	var crust_tool := SurfaceTool.new()
 	crust_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var light_tool := SurfaceTool.new()
-	light_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dark_tool := SurfaceTool.new()
+	dark_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var crumb_tool := SurfaceTool.new()
 	crumb_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# [центр, поворот (градусы), полуразмеры ломтика].
+	var pore_tool := SurfaceTool.new()
+	pore_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# [центр, поворот (градусы), полуразмеры, сегменты, кольца, сторона среза (0 — без)].
 	var pieces := [
-		[Vector3(-0.050, 0.034, 0.008), Vector3(4.0, 18.0, -8.0), Vector3(0.052, 0.032, 0.038)],
-		[Vector3(0.048, 0.033, -0.012), Vector3(-3.0, -28.0, 6.0), Vector3(0.050, 0.031, 0.039)],
-		[Vector3(0.004, 0.046, 0.074), Vector3(62.0, 14.0, 6.0), Vector3(0.048, 0.030, 0.036)],
-		[Vector3(0.002, 0.102, 0.004), Vector3(12.0, 64.0, 10.0), Vector3(0.050, 0.030, 0.037)],
-	]
+		[Vector3(-0.048, 0.031, 0.004), Vector3(2.0, 16.0, -5.0), Vector3(0.050, 0.031, 0.034), 8, 4, 1.0],
+		[Vector3(0.050, 0.030, -0.008), Vector3(-2.0, -22.0, 6.0), Vector3(0.047, 0.030, 0.035), 8, 4, -1.0],
+		[Vector3(0.000, 0.029, 0.062), Vector3(0.0, 64.0, 3.0), Vector3(0.042, 0.027, 0.031), 8, 4, 1.0],
+		[Vector3(0.002, 0.086, 0.000), Vector3(6.0, 38.0, -7.0), Vector3(0.046, 0.028, 0.034), 8, 3, -1.0],
+		[Vector3(0.008, 0.132, 0.012), Vector3(-8.0, -30.0, 9.0), Vector3(0.040, 0.026, 0.031), 8, 4, 0.0],
+		[Vector3(-0.064, 0.030, -0.062), Vector3(4.0, -40.0, 4.0), Vector3(0.036, 0.025, 0.028), 6, 3, 0.0]]
 	for idx in pieces.size():
 		var entry: Array = pieces[idx]
 		var at: Vector3 = entry[0]
 		var deg: Vector3 = entry[1]
 		var half: Vector3 = entry[2]
 		var basis := Basis.from_euler(Vector3(deg_to_rad(deg.x), deg_to_rad(deg.y), deg_to_rad(deg.z)))
-		_add_superellipsoid(crust_tool if idx % 2 == 0 else light_tool, at, half,
-			basis, 0.34, 0.34, 16, 8)
-		for side: float in [-1.0, 1.0]:
-			var face_at := at + basis * Vector3(side * (half.x - 0.0045), 0.0, 0.0)
-			_add_superellipsoid(crumb_tool, face_at,
-				Vector3(0.0060, half.y * 0.80, half.z * 0.80), basis, 0.45, 0.45, 16, 5)
-	var crust_node := _mesh_node(crust_tool, _material(crust, 0.9))
+		# Каждый второй сухарик подрумянен сильнее — горка не одного цвета.
+		_add_superellipsoid(dark_tool if idx % 2 == 1 else crust_tool, at, half, basis,
+			0.37, 0.37, int(entry[3]), int(entry[4]))
+		var cut_side: float = entry[5]
+		if cut_side == 0.0:
+			continue
+		# Срез: светлый пористый торец, чуть выступающий из подрумяненной корки.
+		var face_half := Vector3(0.0050, half.y * 0.80, half.z * 0.80)
+		var face_at := at + basis * Vector3(cut_side * (half.x - 0.0042), 0.0, 0.0)
+		_add_superellipsoid(crumb_tool, face_at, face_half, basis, 0.48, 0.48, 8, 3)
+		# Поры: две тёмные ямки-точки на срезе.
+		for pr in [Vector2(0.34, -0.32), Vector2(-0.38, 0.30)]:
+			var local := Vector3(cut_side * (half.x - 0.0022), pr.x * face_half.y, pr.y * face_half.z)
+			_add_superellipsoid(pore_tool, at + basis * local,
+				Vector3(0.0036, 0.0070, 0.0058), basis, 0.8, 0.8, 4, 2)
+	var crust_node := _mesh_node(crust_tool, _material(crust, 0.92))
 	crust_node.name = "RusksCrust"
 	root.add_child(crust_node)
-	var light_node := _mesh_node(light_tool, _material(crust_light, 0.9))
-	light_node.name = "RusksCrustLight"
-	root.add_child(light_node)
-	var crumb_node := _mesh_node(crumb_tool, _material(crumb, 0.88))
+	var dark_node := _mesh_node(dark_tool, _material(crust_dark, 0.94))
+	dark_node.name = "RusksCrustDark"
+	root.add_child(dark_node)
+	var crumb_node := _mesh_node(crumb_tool, _material(crumb, 0.95))
 	crumb_node.name = "RusksCrumb"
 	root.add_child(crumb_node)
+	var pore_node := _mesh_node(pore_tool, _material(pore, 0.95))
+	pore_node.name = "RusksPores"
+	root.add_child(pore_node)
 
 
-## Дрова: три полена пирамидкой (два внизу, одно сверху) с шероховатой корой,
-## светлыми торцами с годовыми кольцами и сучками на внешней стороне.
+## Дрова: четыре полена пирамидкой (два внизу, два сверху со смещением) разных
+## диаметров и длины: тёмная тёплая кора с продольными рёбрами, тёплые спилы
+## (не белые) с годовым кольцом и трещинкой, тёмные наросты-сучки в тон коры.
 static func _logs(root: Node3D) -> void:
-	var bark := Color(0.44, 0.28, 0.15)
-	var bark_light := Color(0.52, 0.34, 0.19)
-	var cut := Color(0.82, 0.66, 0.42)
+	var bark := Color(0.255, 0.195, 0.145)
+	var bark_knot := Color(0.19, 0.145, 0.105)
+	var cut := Color(0.57, 0.44, 0.28)
+	var ring := Color(0.42, 0.30, 0.18)
+	var crack := Color(0.27, 0.185, 0.11)
 	var bark_tool := SurfaceTool.new()
 	bark_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var light_tool := SurfaceTool.new()
-	light_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var knot_tool := SurfaceTool.new()
+	knot_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var cut_tool := SurfaceTool.new()
 	cut_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# [центр, полу-длина, рыскание, крен вокруг оси, x сучка, угол сучка (от верха к +Z)].
+	var ring_tool := SurfaceTool.new()
+	ring_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var crack_tool := SurfaceTool.new()
+	crack_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# [центр, полу-длина, радиус, рыскание, крен вокруг оси, угол трещины, торец трещины].
 	var specs := [
-		[Vector3(0.0, 0.0450, -0.046), 0.125, 2.5, -6.0, -0.058, 310.0],
-		[Vector3(0.0, 0.0450, 0.046), 0.118, -3.0, 7.0, 0.052, 50.0],
-		[Vector3(0.0, 0.1200, 0.0), 0.113, 1.5, 4.0, -0.030, 35.0],
+		[Vector3(-0.012, 0.0440, -0.0460), 0.160, 0.0440, 2.5, -6.0, 40.0, 1.0],
+		[Vector3(0.008, 0.0400, 0.0450), 0.148, 0.0400, -3.0, 7.0, 160.0, -1.0],
+		[Vector3(0.004, 0.1154, -0.0100), 0.132, 0.0360, 1.5, 4.0, 250.0, 1.0],
+		[Vector3(-0.010, 0.1776, 0.0120), 0.112, 0.0300, -2.0, -5.0, 320.0, -1.0],
 	]
 	# Оси полена: локальный Y — вдоль бревна (мировой X), локальный X — вверх,
-	# локальный Z — вперёд (+Z); угол сучка/чёрточки меряется от верха к +Z.
+	# локальный Z — вперёд (+Z); угол сучка/трещины меряется от верха к +Z.
 	var axis_basis := Basis(Vector3.BACK, PI * 0.5)
-	for spec in specs:
+	for spec: Array in specs:
 		var at: Vector3 = spec[0]
-		var half: float = spec[1]
-		var roll := deg_to_rad(float(spec[3]))
-		var basis := Basis(Vector3.UP, deg_to_rad(float(spec[2]))) * Basis(Vector3.RIGHT, roll) * axis_basis
-		# Кора: цилиндр с мягкой продольной волной, к торцам волна сходит на нет.
-		var log_profile: Array = [
-			Vector2(0.0430, -half), Vector2(0.0448, -half + 0.010), Vector2(0.0452, 0.0),
-			Vector2(0.0448, half - 0.010), Vector2(0.0430, half),
-		]
-		_add_fluted_lathe(bark_tool, log_profile, 26, 0.0, 7, 0.05,
-			[0.0, 0.7, 1.0, 0.7, 0.0], basis, at)
-		# Торцы: слегка выступающий светлый срез с кольцом-канавкой.
-		var face_profile: Array = [
-			Vector2(0.0438, -0.0025), Vector2(0.0438, 0.0004), Vector2(0.0420, 0.0016),
-			Vector2(0.0260, 0.0016), Vector2(0.0246, 0.0004), Vector2(0.0232, 0.0016),
-			Vector2(0.0000, 0.0016),
-		]
-		_add_lathe(cut_tool, face_profile, 18, 0.0, basis, at + basis * Vector3(0.0, half, 0.0))
-		_add_lathe(cut_tool, face_profile, 18, 0.0, basis * Basis(Vector3.RIGHT, PI),
-			at - basis * Vector3(0.0, half, 0.0))
-		# Сук: короткий отросток с корой и срезом, вжатый в бок полена.
-		var stub_angle := deg_to_rad(float(spec[5])) - roll
-		var stub_dir := Vector3(cos(stub_angle), 0.0, sin(stub_angle))
-		var stub_basis := basis * Basis(Quaternion(Vector3.UP, stub_dir))
-		var stub_at := at + basis * (Vector3(0.0, float(spec[4]), 0.0) + stub_dir * 0.0400)
-		_add_lathe(light_tool, [Vector2(0.0120, -0.0140), Vector2(0.0132, -0.0040),
-			Vector2(0.0124, 0.0036), Vector2(0.0106, 0.0068)], 12, 0.0, stub_basis, stub_at)
-		_add_lathe(cut_tool, [Vector2(0.0108, 0.0048), Vector2(0.0108, 0.0076),
-			Vector2(0.0092, 0.0092), Vector2(0.0000, 0.0096)], 12, 0.0, stub_basis, stub_at)
-	var bark_node := _mesh_node(bark_tool, _material(bark, 0.9))
+		var half := float(spec[1])
+		var radius := float(spec[2])
+		var roll := deg_to_rad(float(spec[4]))
+		var basis := Basis(Vector3.UP, deg_to_rad(float(spec[3]))) * Basis(Vector3.RIGHT, roll) * axis_basis
+		# Кора: слегка пузатый цилиндр с продольными рёбрами, к торцам рёбра сходят.
+		_add_fluted_lathe(bark_tool, [Vector2(radius * 0.92, -half), Vector2(radius, 0.0),
+			Vector2(radius * 0.92, half)], 12, 0.0, 6, 0.12, [0.15, 1.0, 0.15], basis, at)
+		# Торцы: тёплый спил с приподнятым годовым кольцом и радиальной трещинкой.
+		var face_r := radius * 0.93
+		for end: float in [-1.0, 1.0]:
+			var end_basis := basis if end > 0.0 else basis * Basis(Vector3.RIGHT, PI)
+			var end_at := at + basis * Vector3(0.0, half * end, 0.0)
+			_add_lathe(cut_tool, [Vector2(face_r, 0.0010), Vector2(0.0, 0.0022)], 10, 0.0,
+				end_basis, end_at)
+			_add_lathe(ring_tool, [Vector2(face_r * 0.68, 0.0028), Vector2(face_r * 0.60, 0.0028)],
+				10, 0.0, end_basis, end_at)
+		var crack_end: float = spec[6]
+		var crack_basis := basis if crack_end > 0.0 else basis * Basis(Vector3.RIGHT, PI)
+		var crack_at := at + basis * Vector3(0.0, half * crack_end, 0.0)
+		var ca := deg_to_rad(float(spec[5]))
+		var cd := Vector3(cos(ca), 0.0, sin(ca))
+		_add_ellipsoid(crack_tool, crack_at + crack_basis * (cd * face_r * 0.48 + Vector3(0.0, 0.0026, 0.0)),
+			Vector3(face_r * 0.40, 0.0009, 0.0016), 6, 2,
+			crack_basis * Basis(cd, Vector3.UP, cd.cross(Vector3.UP)))
+	# Тёмные наросты-сучки в тон коры на двух поленьях (не белые «пуговицы»).
+	for kn: Array in [[1, 75.0, -0.055, 0.0125], [2, 100.0, 0.030, 0.0110]]:
+		var kspec: Array = specs[int(kn[0])]
+		var kat0: Vector3 = kspec[0]
+		var kr := float(kn[3])
+		var kroll := deg_to_rad(float(kspec[4]))
+		var kbase := Basis(Vector3.UP, deg_to_rad(float(kspec[3]))) * Basis(Vector3.RIGHT, kroll) * axis_basis
+		var kn_angle := deg_to_rad(float(kn[1])) - kroll
+		var kd := Vector3(cos(kn_angle), 0.0, sin(kn_angle))
+		var kb := kbase * Basis(Quaternion(Vector3.UP, kd))
+		var kat := kat0 + kbase * (Vector3(0.0, float(kn[2]), 0.0) + kd * (float(kspec[2]) - 0.0050))
+		_add_fluted_lathe(knot_tool, [Vector2(kr * 1.45, -0.014), Vector2(kr, 0.0),
+			Vector2(kr * 0.60, 0.008), Vector2(0.0, 0.012)], 6, 0.0, 3, 0.12,
+			[0.0, 0.8, 0.3, 0.0], kb, kat)
+	var bark_node := _mesh_node(bark_tool, _material(bark, 0.92))
 	bark_node.name = "LogsBark"
 	root.add_child(bark_node)
-	var light_node := _mesh_node(light_tool, _material(bark_light, 0.9))
-	light_node.name = "LogsBarkLight"
-	root.add_child(light_node)
+	var knot_node := _mesh_node(knot_tool, _material(bark_knot, 0.92))
+	knot_node.name = "LogsKnots"
+	root.add_child(knot_node)
 	var cut_node := _mesh_node(cut_tool, _material(cut, 0.9))
 	cut_node.name = "LogsCut"
 	root.add_child(cut_node)
+	var ring_node := _mesh_node(ring_tool, _material(ring, 0.9))
+	ring_node.name = "LogsCutRings"
+	root.add_child(ring_node)
+	var crack_node := _mesh_node(crack_tool, _material(crack, 0.95))
+	crack_node.name = "LogsCracks"
+	root.add_child(crack_node)
 
 
 ## Модели, которые уже есть в мире (PhysProp): руки не должны выглядеть иначе.
@@ -965,79 +1040,98 @@ static func _curve_at(points: Array, t: float) -> Vector3:
 	return (points[i] as Vector3).lerp(points[i + 1], scaled - float(i))
 
 
-## Дрожжи: баночка с округлыми плечиками и открытым горлышком, бурый бумажный
-## пояс с ниткой и горка сыпучих дрожжей с крупинками.
+## Дрожжи в руке: та же упаковка, что лежит в мире (перекликается с ph_yeast),
+## крупнее и с лёгким наклоном в ладони: спрессованный брикет в пергаментной
+## обёртке тёплого кремово-бежевого цвета (не белый) с подвёрнутыми концами и
+## клапаном, надорванный уголок со светлой дрожжевой массой и крошками,
+## красно-коричневый пояс-этикетка с кремовой окантовкой, медальоном и ромбами.
 static func _jar(root: Node3D) -> void:
-	var glass := Color(0.78, 0.80, 0.76)
-	var content := Color(0.84, 0.78, 0.60)
-	var content_light := Color(0.90, 0.85, 0.68)
-	var paper := Color(0.58, 0.42, 0.24)
-	var thread := Color(0.88, 0.84, 0.72)
-	var jar_profile: Array = [
-		Vector2(0.0000, 0.0000), Vector2(0.0380, 0.0000), Vector2(0.0520, 0.0040),
-		Vector2(0.0590, 0.0130), Vector2(0.0615, 0.0300), Vector2(0.0615, 0.0500),
-		Vector2(0.0600, 0.0720), Vector2(0.0550, 0.0910), Vector2(0.0480, 0.1050),
-		Vector2(0.0445, 0.1140), Vector2(0.0445, 0.1230), Vector2(0.0470, 0.1265),
-		Vector2(0.0470, 0.1310), Vector2(0.0440, 0.1345), Vector2(0.0400, 0.1330),
-		Vector2(0.0390, 0.1260), Vector2(0.0380, 0.1120), Vector2(0.0360, 0.1000),
-		Vector2(0.0000, 0.0980),
-	]
-	var jar_tool := SurfaceTool.new()
-	jar_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(jar_tool, jar_profile, 28, 0.0)
-	var jar_node := _mesh_node(jar_tool, _material(glass, 0.22))
-	jar_node.name = "JarGlass"
-	root.add_child(jar_node)
-
-	# Содержимое: горка в горлышке с крупинками.
-	var mound_profile: Array = [
-		Vector2(0.0370, 0.1000), Vector2(0.0385, 0.1120), Vector2(0.0395, 0.1230),
-		Vector2(0.0385, 0.1310), Vector2(0.0340, 0.1380), Vector2(0.0240, 0.1430),
-		Vector2(0.0120, 0.1458), Vector2(0.0000, 0.1465),
-	]
-	var mound_y := func(r: float) -> float:
-		for i in range(3, mound_profile.size() - 1):
-			var a: Vector2 = mound_profile[i]
-			var b: Vector2 = mound_profile[i + 1]
-			if r <= a.x and r >= b.x:
-				return lerpf(a.y, b.y, (a.x - r) / maxf(a.x - b.x, 0.00001))
-		return float((mound_profile[mound_profile.size() - 1] as Vector2).y)
-	var content_tool := SurfaceTool.new()
-	content_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(content_tool, mound_profile, 24, 0.0)
-	var grain_tool := SurfaceTool.new()
-	grain_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 8:
-		var ang := TAU * float(k) * 0.618 + 0.5
-		var rad := 0.004 + 0.026 * float((k * 5) % 8) / 8.0
-		var size := 0.0062 - 0.0016 * float(k % 3) / 2.0
-		var y: float = float(mound_y.call(rad)) + size * 0.30
-		_add_ellipsoid(grain_tool, Vector3(sin(ang) * rad, y, cos(ang) * rad),
-			Vector3(size, size * 0.78, size), 8, 4)
-	var content_node := _mesh_node(content_tool, _material(content, 0.95))
-	content_node.name = "JarContents"
-	root.add_child(content_node)
-	var grain_node := _mesh_node(grain_tool, _material(content_light, 0.95))
-	grain_node.name = "JarGranules"
-	root.add_child(grain_node)
-
-	# Бумажный пояс с ниткой и узелком.
+	var paper := Color(0.48, 0.42, 0.32)
+	var paper_fold := Color(0.41, 0.35, 0.26)
+	var crease := Color(0.32, 0.26, 0.18)
+	var yeast := Color(0.52, 0.45, 0.33)
+	var band := Color(0.38, 0.19, 0.105)
+	var band_dark := Color(0.25, 0.11, 0.065)
+	var trim := Color(0.50, 0.43, 0.32)
+	# Лёгкий наклон в руке: упаковка лежит в ладони чуть наискось.
+	var holder := Node3D.new()
+	holder.name = "YeastPack"
+	holder.rotation_degrees = Vector3(5.0, 20.0, -12.0)
+	root.add_child(holder)
+	var pack_tool := SurfaceTool.new()
+	pack_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fold_tool := SurfaceTool.new()
+	fold_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var crease_tool := SurfaceTool.new()
+	crease_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var yeast_tool := SurfaceTool.new()
+	yeast_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var band_tool := SurfaceTool.new()
 	band_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(band_tool, [Vector2(0.0600, 0.0330), Vector2(0.0642, 0.0340),
-		Vector2(0.0648, 0.0380), Vector2(0.0648, 0.0660), Vector2(0.0642, 0.0700),
-		Vector2(0.0600, 0.0710)], 28, 0.0)
-	var band_node := _mesh_node(band_tool, _material(paper, 0.9))
-	band_node.name = "JarBand"
-	root.add_child(band_node)
-	var thread_tool := SurfaceTool.new()
-	thread_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_add_lathe(thread_tool, _ring_profile(0.0652, 0.0024, 0.0520, 6), 24, 0.0,
-		Basis.IDENTITY, Vector3.ZERO, true)
-	_add_ellipsoid(thread_tool, Vector3(0.004, 0.0515, 0.0680), Vector3(0.0062, 0.0068, 0.0050), 10, 5)
-	var thread_node := _mesh_node(thread_tool, _material(thread, 0.92))
-	thread_node.name = "JarThread"
-	root.add_child(thread_node)
+	var trim_tool := SurfaceTool.new()
+	trim_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stamp_tool := SurfaceTool.new()
+	stamp_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Брикет: скруглённая подушечка с плоскими гранями и мягкими фасками.
+	_add_superellipsoid(pack_tool, Vector3(0.0, 0.0700, 0.0), Vector3(0.0950, 0.0640, 0.0420),
+		Basis.IDENTITY, 0.30, 0.30, 18, 7)
+	# Подвёрнутые концы обёртки: утолщённые «язычки» на торцах и клапан сверху слева.
+	_add_superellipsoid(fold_tool, Vector3(-0.0895, 0.0700, 0.0), Vector3(0.0100, 0.0580, 0.0390),
+		Basis.from_euler(Vector3(0.0, 0.0, deg_to_rad(-3.0))), 0.34, 0.34, 12, 4)
+	_add_superellipsoid(fold_tool, Vector3(0.0895, 0.0700, 0.0), Vector3(0.0100, 0.0580, 0.0390),
+		Basis.from_euler(Vector3(0.0, 0.0, deg_to_rad(3.0))), 0.34, 0.34, 12, 4)
+	_add_superellipsoid(fold_tool, Vector3(-0.0480, 0.1315, 0.0), Vector3(0.0400, 0.0080, 0.0370),
+		Basis.from_euler(Vector3(0.0, 0.0, deg_to_rad(-5.0))), 0.34, 0.34, 14, 4)
+	# Заломы бумаги на передней грани: вертикальный слева и короткий внизу.
+	_add_ellipsoid(crease_tool, Vector3(-0.0600, 0.1100, 0.0408),
+		Vector3(0.0020, 0.0140, 0.0016), 4, 2)
+	_add_ellipsoid(crease_tool, Vector3(-0.0520, 0.0160, 0.0389),
+		Vector3(0.0160, 0.0018, 0.0014), 4, 2)
+	# Надорванный уголок вверху справа: светлая спрессованная масса и крошки.
+	_add_ellipsoid(yeast_tool, Vector3(0.0720, 0.1120, 0.0355),
+		Vector3(0.0210, 0.0140, 0.0075), 12, 6)
+	_add_ellipsoid(yeast_tool, Vector3(0.0800, 0.1260, 0.0264),
+		Vector3(0.0040, 0.0034, 0.0034), 6, 3)
+	_add_ellipsoid(yeast_tool, Vector3(0.0860, 0.0980, 0.0290),
+		Vector3(0.0034, 0.0028, 0.0028), 6, 3)
+	_add_ellipsoid(yeast_tool, Vector3(0.0500, 0.1260, 0.0382),
+		Vector3(0.0030, 0.0026, 0.0026), 6, 3)
+	# Пояс-этикетка вокруг брикета: приглушённый красно-коричневый.
+	_add_superellipsoid(band_tool, Vector3(0.0, 0.0680, 0.0), Vector3(0.0975, 0.0240, 0.0445),
+		Basis.IDENTITY, 0.20, 0.22, 20, 5)
+	# Кремовая окантовка по верхнему и нижнему краю пояса.
+	for side: float in [-1.0, 1.0]:
+		_add_superellipsoid(trim_tool, Vector3(0.0, 0.0680 + side * 0.0175, 0.0),
+			Vector3(0.0985, 0.0024, 0.0453), Basis.IDENTITY, 0.20, 0.22, 16, 2)
+	# Медальон-штамп по центру: кремовая плашка с тёмным ромбом и ромбы по бокам.
+	_add_superellipsoid(trim_tool, Vector3(0.0, 0.0680, 0.0438), Vector3(0.0260, 0.0145, 0.0028),
+		Basis.IDENTITY, 0.40, 0.40, 14, 4)
+	_add_superellipsoid(stamp_tool, Vector3(0.0, 0.0680, 0.0462), Vector3(0.0068, 0.0068, 0.0016),
+		Basis(Vector3.BACK, PI * 0.25), 0.5, 0.5, 8, 2)
+	for side: float in [-1.0, 1.0]:
+		_add_superellipsoid(stamp_tool, Vector3(side * 0.0460, 0.0680, 0.0442),
+			Vector3(0.0048, 0.0048, 0.0015), Basis(Vector3.BACK, PI * 0.25), 0.5, 0.5, 8, 2)
+	var pack_node := _mesh_node(pack_tool, _material(paper, 0.88))
+	pack_node.name = "YeastPackPaper"
+	holder.add_child(pack_node)
+	var fold_node := _mesh_node(fold_tool, _material(paper_fold, 0.90))
+	fold_node.name = "YeastPackFolds"
+	holder.add_child(fold_node)
+	var crease_node := _mesh_node(crease_tool, _material(crease, 0.92))
+	crease_node.name = "YeastPackCreases"
+	holder.add_child(crease_node)
+	var yeast_node := _mesh_node(yeast_tool, _material(yeast, 0.95))
+	yeast_node.name = "YeastPackCrumb"
+	holder.add_child(yeast_node)
+	var band_node := _mesh_node(band_tool, _material(band, 0.90))
+	band_node.name = "YeastPackBand"
+	holder.add_child(band_node)
+	var trim_node := _mesh_node(trim_tool, _material(trim, 0.88))
+	trim_node.name = "YeastPackTrim"
+	holder.add_child(trim_node)
+	var stamp_node := _mesh_node(stamp_tool, _material(band_dark, 0.90))
+	stamp_node.name = "YeastPackStamp"
+	holder.add_child(stamp_node)
 
 
 ## Незнакомый предмет: компактный брусок, цвет и пропорции — по тегам ItemData.

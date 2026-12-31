@@ -140,8 +140,54 @@ static func _house_03(geo: Dictionary) -> Dictionary:
 	return P.collider("House03", x, z, w, d, 14.2)
 
 
-## 04. Гуманитарный лицей (ул. Ленина, 10): 3 этажа, охристая штукатурка,
-## белые тяги и наличники, серая вальмовая крыша.
+## Облегчённое окно (5 коробок против 7 у Kit.window_front): пластина-наличник,
+## стекло, переплёт и подоконник — держит бюджет статики города.
+static func _lw_win(geo: Dictionary, x: float, y: float, z: float, front: float,
+		w: float, h: float, trim: String, shutter: String = "", glass: String = "glass") -> void:
+	Kit.box(geo, trim, Vector3(x, y, z + front * 0.02), Vector3(w + 0.20, h + 0.20, 0.08))
+	Kit.box(geo, glass, Vector3(x, y, z + front * 0.05), Vector3(w, h, 0.06))
+	Kit.box(geo, trim, Vector3(x, y, z + front * 0.075), Vector3(0.05, h, 0.03))
+	Kit.box(geo, trim, Vector3(x, y, z + front * 0.075), Vector3(w, 0.05, 0.03))
+	Kit.box(geo, trim, Vector3(x, y - h * 0.5 - 0.10, z + front * 0.05), Vector3(w + 0.30, 0.09, 0.24))
+	if not shutter.is_empty():
+		for side: float in [-1.0, 1.0]:
+			Kit.box(geo, shutter, Vector3(x + side * (w * 0.5 + 0.26), y, z + front * 0.045),
+				Vector3(0.30, h + 0.04, 0.05))
+
+
+## То же окно на боковой стене (side = ±1 — нормаль по X).
+static func _lw_win_side(geo: Dictionary, x_wall: float, y: float, z: float, side: float,
+		w: float, h: float, trim: String, glass: String = "glass") -> void:
+	Kit.box(geo, trim, Vector3(x_wall + side * 0.02, y, z), Vector3(0.08, h + 0.20, w + 0.20))
+	Kit.box(geo, glass, Vector3(x_wall + side * 0.05, y, z), Vector3(0.06, h, w))
+	Kit.box(geo, trim, Vector3(x_wall + side * 0.075, y, z), Vector3(0.03, h, 0.05))
+	Kit.box(geo, trim, Vector3(x_wall + side * 0.075, y, z), Vector3(0.03, 0.05, w))
+	Kit.box(geo, trim, Vector3(x_wall + side * 0.05, y - h * 0.5 - 0.10, z), Vector3(0.24, 0.09, w + 0.30))
+
+
+## Сандрик-полка над окном.
+static func _lw_lintel(geo: Dictionary, x: float, y: float, h: float, z: float, front: float,
+		trim: String, width: float) -> void:
+	Kit.box(geo, trim, Vector3(x, y + h * 0.5 + 0.16, z + front * 0.10), Vector3(width, 0.12, 0.26))
+
+
+## Компактный балкон: настил, поручни, 3 балясины (7 коробок против 13 у Kit.balcony).
+static func _lw_balcony(geo: Dictionary, x: float, y: float, z: float, front: float,
+		w: float, depth: float, rail_mat: String = "iron", deck_mat: String = "wood") -> void:
+	Kit.box(geo, deck_mat, Vector3(x, y, z + front * depth * 0.5), Vector3(w, 0.10, depth))
+	Kit.box(geo, rail_mat, Vector3(x, y + 0.90, z + front * (depth - 0.04)), Vector3(w, 0.06, 0.06))
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, rail_mat, Vector3(x + side * w * 0.5, y + 0.48, z + front * depth * 0.5),
+			Vector3(0.06, 0.90, depth))
+	for i in 3:
+		Kit.box(geo, rail_mat, Vector3(x - w * 0.5 + w * float(i) * 0.5, y + 0.48,
+			z + front * (depth - 0.04)), Vector3(0.035, 0.84, 0.035))
+
+
+## 04. Гуманитарный лицей (ул. Ленина, 10): 3 этажа, серо-бежевый кирпич (рефы h04/01–08),
+## крупные прямоугольные окна в белых рамах, кирпичные простенки-лопатки, венчающий карниз
+## с тёмным подбоем, центральный вход с двумя круглыми колоннами, плоским козырьком и
+## широкой лестницей; низкая серая вальмовая крыша, две трубы с дымниками.
 static func _house_04(geo: Dictionary) -> Dictionary:
 	var x := 179.7
 	var z := 75.4
@@ -151,18 +197,56 @@ static func _house_04(geo: Dictionary) -> Dictionary:
 	var front := -1.0
 	var fz := z + front * d * 0.5
 	var trim := "white_trim"
-	P.base(geo, x, z, w, d, "plaster_ochre", h)
-	P.band(geo, trim, x, z, w, d, 3.55, 0.18)
-	P.band(geo, trim, x, z, w, d, 6.95, 0.16)
-	P.band(geo, trim, x, z, w, d, 10.02, 0.24)
-	P.windows_at(geo, [x - 4.0, x - 1.6, x + 3.9], 1.75, fz, front, 1.0, 1.6, trim)
-	Kit.door_front(geo, x + 1.2, fz, front, 1.2, 2.2, "door_brown", trim, true, true, false)
-	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [4.9], fz, front, 1.0, 1.7, trim)
-	P.rows(geo, [x - 4.2, x - 1.4, x + 1.4, x + 4.2], [8.0], fz, front, 1.0, 1.5, trim)
-	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.9, 0.5)
-	Kit.chimney(geo, x + 3.3, h, z + 1.0, 1.8, "brick_red")
+	# Серо-бежевый кирпич школы: штатный brick_ochre на солнце уходит в оранжевый.
+	var mats: Dictionary = geo["mats"]
+	if not mats.has("brick_grey"):
+		var grey := StandardMaterial3D.new()
+		grey.albedo_color = Color(0.62, 0.58, 0.50)
+		grey.roughness = 0.9
+		grey.metallic_specular = 0.12
+		grey.cull_mode = BaseMaterial3D.CULL_DISABLED
+		Kit.apply_pattern(grey, "brick", 1.0)
+		mats["brick_grey"] = grey
+	P.base(geo, x, z, w, d, "brick_grey", h, "", 0.0, 0.55, "stone_dark")
+	P.band(geo, trim, x, z, w, d, 3.58, 0.12)
+	P.band(geo, trim, x, z, w, d, 6.88, 0.12)
+	P.band(geo, trim, x, z, w, d, 9.98, 0.22)
+	Kit.box(geo, "stone_dark", Vector3(x, 10.14, z), Vector3(w + 0.36, 0.10, d + 0.36))
+	# Кирпичные простенки-лопатки задают школьный ритм окон.
+	P.pilasters(geo, [x - 5.55, x - 3.25, x - 1.1, x + 1.1, x + 3.25, x + 5.55],
+		3.72, 9.90, fz, front, "brick_grey", 0.42, 0.09)
+	# 1 этаж: крупные окна, в центре — вход под козырьком.
+	for wx: float in [x - 4.35, x - 2.45, x + 2.45, x + 4.35]:
+		_lw_win(geo, wx, 1.95, fz, front, 1.15, 1.95, trim)
+	# Верхние этажи: единый ряд из пяти больших окон.
+	for wx: float in [x - 4.45, x - 2.22, x, x + 2.22, x + 4.45]:
+		_lw_win(geo, wx, 5.22, fz, front, 1.15, 1.90, trim)
+		_lw_win(geo, wx, 8.42, fz, front, 1.15, 1.75, trim)
+	# Вход: дверь, две круглые колонны, плоский белый козырёк, три ступени.
+	Kit.door_front(geo, x, fz, front, 1.5, 2.3, "door_brown", trim, false, false, false)
+	Kit.box(geo, "stone_warm", Vector3(x, 0.15, fz + front * 0.80), Vector3(3.9, 0.30, 1.50))
+	Kit.box(geo, "stone_warm", Vector3(x, 0.10, fz + front * 1.75), Vector3(4.1, 0.20, 0.50))
+	Kit.box(geo, "stone_warm", Vector3(x, 0.05, fz + front * 2.15), Vector3(4.3, 0.10, 0.45))
 	for side: float in [-1.0, 1.0]:
-		P.side_windows(geo, x + side * w * 0.5, [z - 1.8, z + 1.8], 4.9, side, 0.9, 1.5, trim)
-		P.side_windows(geo, x + side * w * 0.5, [z - 1.8, z + 1.8], 8.0, side, 0.9, 1.35, trim)
-	P.rows(geo, [x - 3.6, x, x + 3.6], [4.9, 8.0], z + d * 0.5, 1.0, 0.9, 1.45, trim)
+		var cx := x + side * 1.42
+		Kit.cyl(geo, "stone", Vector3(cx, 1.92, fz + front * 1.25), 0.20, 2.95)
+		Kit.box(geo, "stone_dark", Vector3(cx, 0.38, fz + front * 1.25), Vector3(0.56, 0.16, 0.56))
+		Kit.box(geo, trim, Vector3(cx, 3.34, fz + front * 1.25), Vector3(0.52, 0.12, 0.52))
+	Kit.box(geo, trim, Vector3(x, 3.48, fz + front * 0.85), Vector3(4.6, 0.20, 1.95))
+	Kit.box(geo, "stone_dark", Vector3(x, 3.37, fz + front * 1.80), Vector3(4.6, 0.08, 0.10))
+	# Крыша низкая, как у школьного корпуса; две трубы на уличном скате.
+	Kit.hip_roof(geo, "roof_slate", x, z, w, d, h, 1.5, 0.45)
+	for cx: float in [x - 3.7, x + 3.6]:
+		Kit.chimney(geo, cx, h, z + front * 1.05, 2.0, "brick_red")
+		Kit.box(geo, trim, Vector3(cx, h + 2.13, z + front * 1.05), Vector3(0.80, 0.10, 0.80))
+		Kit.box(geo, "stone_warm", Vector3(cx, h + 2.32, z + front * 1.05), Vector3(0.38, 0.28, 0.38))
+	# Боковые фасады и двор — те же крупные окна в белых рамах.
+	for side: float in [-1.0, 1.0]:
+		for wz: float in [z - 1.8, z + 1.8]:
+			_lw_win_side(geo, x + side * w * 0.5, 1.95, wz, side, 1.0, 1.85, trim)
+			_lw_win_side(geo, x + side * w * 0.5, 5.22, wz, side, 1.0, 1.80, trim)
+			_lw_win_side(geo, x + side * w * 0.5, 8.42, wz, side, 1.0, 1.65, trim)
+	for wx: float in [x - 3.8, x, x + 3.8]:
+		for wy: float in [1.95, 5.22, 8.42]:
+			_lw_win(geo, wx, wy, z + d * 0.5, 1.0, 1.05, 1.80, trim)
 	return P.collider("House04", x, z, w, d, 13.6)

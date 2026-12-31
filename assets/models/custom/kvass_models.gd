@@ -362,37 +362,42 @@ static func build_oven() -> Node3D:
 
 static func build_boiler() -> Node3D:
 	var b := Builder.new()
-	# Кирпичное кольцо очага.
-	for i in 10:
-		var deg := 36.0 * float(i)
-		var a := deg_to_rad(deg)
-		b.box("brick" if i % 2 == 0 else "brick_light",
-			Vector3(sin(a) * 0.46, 0.08, cos(a) * 0.46), Vector3(0.27, 0.16, 0.13),
-			Vector3(0.0, deg, 0.0))
-	b.cyl("soot", Vector3(0.0, 0.015, 0.0), 0.42, 0.42, 0.03, 10)
-	# Дрова, угли, пламя.
+	# Плотный кирпичный очаг: кладка лентой без зазоров и светлый пояс сверху.
+	b.lathe("brick", Vector3.ZERO, [
+		Vector2(0.550, 0.0), Vector2(0.565, 0.05), Vector2(0.550, 0.11), Vector2(0.500, 0.13),
+		Vector2(0.370, 0.13), Vector2(0.350, 0.10), Vector2(0.350, 0.0),
+	], 10, Vector3(0.0, -18.0, 0.0), false, false)
+	b.lathe("brick", Vector3(0.0, 0.125, 0.0), [
+		Vector2(0.555, 0.0), Vector2(0.570, 0.022), Vector2(0.545, 0.05),
+		Vector2(0.365, 0.05), Vector2(0.340, 0.022), Vector2(0.340, 0.0),
+	], 10, Vector3(0.0, -18.0, 0.0), false, false)
+	b.cyl("soot", Vector3(0.0, 0.015, 0.0), 0.36, 0.36, 0.03, 10)
+	# Дрова, угли и невысокое пламя (без бумажных «ёлочек»).
 	for yaw: float in [20.0, 80.0, 140.0]:
-		b.cyl("dark", Vector3(0.0, 0.08, 0.0), 0.035, 0.035, 0.62, 6, Vector3(0.0, yaw, 90.0))
-	for i in 6:
-		var a := TAU * float(i) / 6.0
-		b.ball("ember", Vector3(sin(a) * 0.17, 0.07, cos(a) * 0.17), Vector3(0.07, 0.04, 0.07), 6, 2)
-		b.lathe("flame", Vector3(sin(a + 0.5) * 0.12, 0.08, cos(a + 0.5) * 0.12),
-			[Vector2(0.045, 0.0), Vector2(0.065, 0.07), Vector2(0.0, 0.20 + 0.05 * float(i % 3))], 5)
-	# Кованый треножник: ноги и кольцо под дном.
+		b.cyl("dark", Vector3(0.0, 0.075, 0.0), 0.032, 0.032, 0.58, 6, Vector3(0.0, yaw, 90.0))
+	for i in 5:
+		var a := TAU * float(i) / 5.0
+		b.ball("ember", Vector3(sin(a) * 0.15, 0.08, cos(a) * 0.15), Vector3(0.085, 0.04, 0.085), 6, 2)
+		b.lathe("ember", Vector3(sin(a + 0.6) * 0.12, 0.09, cos(a + 0.6) * 0.12),
+			[Vector2(0.062, 0.0), Vector2(0.060, 0.04), Vector2(0.032, 0.09),
+			Vector2(0.0, 0.16 + 0.03 * float(i % 3))], 5)
+	# Кованый треножник: ноги стоят на кирпичном уступе, кольцо под дном.
 	for i in 3:
 		var a := TAU * float(i) / 3.0 + PI / 3.0
 		var dir := Vector3(sin(a), 0.0, cos(a))
-		b.beam("iron", dir * 0.55 + Vector3(0.0, 0.02, 0.0), dir * 0.34 + Vector3(0.0, 0.50, 0.0), 0.045)
+		b.beam("iron", dir * 0.47 + Vector3(0.0, 0.17, 0.0), dir * 0.34 + Vector3(0.0, 0.50, 0.0), 0.045)
 	b.lathe("iron", Vector3(0.0, 0.44, 0.0), [Vector2(0.31, 0.0), Vector2(0.36, 0.0),
-		Vector2(0.36, 0.045), Vector2(0.31, 0.045)], 10, Vector3.ZERO, false, false)
+		Vector2(0.36, 0.045), Vector2(0.31, 0.045)], 12, Vector3.ZERO, false, false)
 	# Медный чан с ободами.
 	b.lathe("copper", Vector3(0.0, 0.36, 0.0), [Vector2(0.18, 0.0), Vector2(0.34, 0.08),
 		Vector2(0.41, 0.24), Vector2(0.39, 0.52), Vector2(0.43, 0.56), Vector2(0.37, 0.56),
-		Vector2(0.36, 0.49)], 12, Vector3.ZERO, true, false)
-	b.cyl("wort", Vector3(0.0, 0.84, 0.0), 0.362, 0.362, 0.02, 12)
+		Vector2(0.36, 0.49)], 14, Vector3.ZERO, true, false)
+	# Сусло с лёгкой выпуклостью — блик читается сверху.
+	b.lathe("wort", Vector3(0.0, 0.865, 0.0), [Vector2(0.372, 0.0), Vector2(0.372, 0.004),
+		Vector2(0.28, 0.013), Vector2(0.15, 0.021), Vector2(0.0, 0.025)], 14, Vector3.ZERO, false, false)
 	for spec: Vector2 in [Vector2(0.415, 0.58), Vector2(0.40, 0.79)]:
 		b.lathe("brass", Vector3(0.0, spec.y, 0.0), [Vector2(spec.x - 0.015, 0.0),
-			Vector2(spec.x + 0.008, 0.012), Vector2(spec.x - 0.015, 0.03)], 12, Vector3.ZERO, false, false)
+			Vector2(spec.x + 0.008, 0.012), Vector2(spec.x - 0.015, 0.03)], 14, Vector3.ZERO, false, false)
 	for side: float in [-1.0, 1.0]:
 		b.tube("iron", [Vector3(side * 0.39, 0.84, -0.10), Vector3(side * 0.50, 0.82, -0.07),
 			Vector3(side * 0.50, 0.82, 0.07), Vector3(side * 0.39, 0.84, 0.10)], 0.018, 5)
@@ -401,10 +406,9 @@ static func build_boiler() -> Node3D:
 		Vector3(0.0, 0.57, 0.60), Vector3(0.0, 0.49, 0.61)], 0.024, 6)
 	b.cyl("brass", Vector3(0.0, 0.635, 0.52), 0.012, 0.012, 0.06, 5)
 	b.box("dark", Vector3(0.0, 0.675, 0.52), Vector3(0.11, 0.025, 0.025))
-	# Деревянная мешалка на стойке рядом.
-	b.box("oak", Vector3(0.74, 0.03, 0.0), Vector3(0.22, 0.06, 0.22))
-	b.beam("pine", Vector3(0.74, 0.18, 0.02), Vector3(0.66, 1.16, -0.02), 0.035)
-	b.box("pine", Vector3(0.74, 0.19, 0.02), Vector3(0.13, 0.26, 0.03), Vector3(0.0, 0.0, 4.5))
+	# Деревянная мешалка стоит в чане, опираясь на борт; сверху Т-образная рукоять.
+	b.beam("pine", Vector3(0.10, 0.86, 0.06), Vector3(0.66, 1.24, 0.30), 0.038)
+	b.beam("oak", Vector3(0.694, 1.24, 0.206), Vector3(0.626, 1.24, 0.394), 0.045)
 	return _finish(b, "Boiler")
 
 
@@ -846,20 +850,24 @@ static func build_chair() -> Node3D:
 	var b := Builder.new()
 	for side: float in [-1.0, 1.0]:
 		var x := side * 0.31
-		b.beam("oak", Vector3(x, 0.001, 0.29), Vector3(x, 0.66, 0.27), 0.065)
+		b.beam("oak", Vector3(x, 0.001, 0.29), Vector3(x, 0.655, 0.27), 0.065)
 		b.beam("oak", Vector3(x, 0.008, -0.34), Vector3(x, 0.42, -0.24), 0.065)
 		# Стойка спинки с наклоном назад.
 		b.beam("oak", Vector3(x * 0.92, 0.40, -0.24), Vector3(x * 0.92, 1.12, -0.44), 0.065)
-		b.box("pine", Vector3(side * 0.34, 0.675, 0.015), Vector3(0.11, 0.04, 0.66))
-		b.ball("pine", Vector3(side * 0.34, 0.675, 0.345), Vector3(0.062, 0.028, 0.05), 8, 4)
+		# Подлокотник лежит на передней ножке и стойке спинки, без набалдашников-«ушек».
+		b.box("pine", Vector3(side * 0.315, 0.680, -0.02), Vector3(0.095, 0.04, 0.68))
 		b.box("dark", Vector3(x, 0.20, -0.01), Vector3(0.035, 0.035, 0.58))
+		b.box("dark", Vector3(x, 0.375, 0.0), Vector3(0.035, 0.05, 0.52))
 	b.box("dark", Vector3(0.0, 0.20, 0.0), Vector3(0.60, 0.035, 0.035))
-	# Сиденье из досок и льняная подушка.
+	# Сиденье из досок и мягкая подушка: горкой, красная ткань в тон деревенской мебели.
 	for i in 5:
-		b.box("pine", Vector3(0.0, 0.41, -0.24 + 0.135 * float(i)), Vector3(0.62, 0.035, 0.12))
-	b.box("dark", Vector3(0.0, 0.375, 0.30), Vector3(0.60, 0.05, 0.035))
-	b.box("linen", Vector3(0.0, 0.455, 0.02), Vector3(0.50, 0.055, 0.46))
-	b.box("shirt", Vector3(0.0, 0.485, 0.02), Vector3(0.51, 0.008, 0.07))
+		b.box("pine", Vector3(0.0, 0.41, -0.24 + 0.135 * float(i)), Vector3(0.68, 0.035, 0.12))
+	b.box("dark", Vector3(0.0, 0.375, 0.30), Vector3(0.68, 0.05, 0.035))
+	var pillow := [[0.455, 0.050], [0.495, 0.062], [0.500, 0.068], [0.495, 0.062], [0.455, 0.050]]
+	for i in 5:
+		var slice: Array = pillow[i]
+		b.box("shirt", Vector3(0.0, 0.43 + float(slice[1]) * 0.5, 0.02 + 0.086 * (float(i) - 2.0)),
+			Vector3(float(slice[0]), float(slice[1]), 0.090))
 	# Спинка: перекладины и верхняя фигурная доска.
 	var tilt := Vector3(-15.5, 0.0, 0.0)
 	b.box("pine", Vector3(0.0, 0.56, -0.284), Vector3(0.56, 0.07, 0.035), tilt)
@@ -933,26 +941,33 @@ static func build_shop_kiosk() -> Node3D:
 # 12. Кирпичная труба
 # ---------------------------------------------------------------------------
 
-## height — полная высота вместе с колпаком (не меньше 0.8 м); 148 треугольников.
+## height — полная высота вместе с колпаком (не меньше 0.8 м).
 static func build_chimney(height: float = 1.4) -> Node3D:
 	var b := Builder.new()
 	var total := maxf(height, 0.8)
 	var neck := total - 0.42
-	# Цоколь и ствол с парой выступающих кирпичей.
-	b.box("brick_light", Vector3(0.0, 0.05, 0.0), Vector3(0.54, 0.10, 0.54))
-	b.box("brick", Vector3(0.0, (0.10 + neck) * 0.5, 0.0), Vector3(0.42, neck - 0.10, 0.42))
-	b.box("brick_light", Vector3(-0.08, lerpf(0.10, neck, 0.35), 0.212), Vector3(0.18, 0.075, 0.014))
-	b.box("brick_light", Vector3(0.07, lerpf(0.10, neck, 0.70), 0.212), Vector3(0.18, 0.075, 0.014))
-	# Ступенчатый карниз и закопчённое устье.
+	# Цоколь, ствол и выступающие угловые лопатки кладки.
+	b.box("brick", Vector3(0.0, 0.06, 0.0), Vector3(0.56, 0.12, 0.56))
+	var shaft_mid := (0.12 + neck) * 0.5
+	var shaft_h := neck - 0.12
+	b.box("brick", Vector3(0.0, shaft_mid, 0.0), Vector3(0.40, shaft_h, 0.40))
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			b.box("brick_light", Vector3(x * 0.185, shaft_mid, z * 0.185), Vector3(0.09, shaft_h, 0.09))
+	# Пояса кладки по стволу (вместо кирпичей-наклеек).
+	for k: float in [0.34, 0.68]:
+		b.box("brick_light", Vector3(0.0, lerpf(0.12, neck, k), 0.0), Vector3(0.46, 0.055, 0.46))
+	# Ступенчатый карниз с закопчённым устьем.
 	b.box("brick_light", Vector3(0.0, neck + 0.035, 0.0), Vector3(0.50, 0.07, 0.50))
-	b.box("brick", Vector3(0.0, neck + 0.10, 0.0), Vector3(0.58, 0.06, 0.58))
-	b.box("soot", Vector3(0.0, neck + 0.14, 0.0), Vector3(0.26, 0.02, 0.26))
-	# Дымник: четыре стойки и четырёхскатный колпак.
-	for x: float in [-0.19, 0.19]:
-		for z: float in [-0.19, 0.19]:
-			b.box("iron", Vector3(x, neck + 0.205, z), Vector3(0.03, 0.15, 0.03))
-	b.lathe("iron", Vector3(0.0, neck + 0.28, 0.0), [Vector2(0.42, 0.0), Vector2(0.42, 0.025),
-		Vector2(0.0, 0.14)], 4, Vector3(0.0, 45.0, 0.0), true, false)
+	b.box("brick_light", Vector3(0.0, neck + 0.09, 0.0), Vector3(0.58, 0.06, 0.58))
+	b.box("brick", Vector3(0.0, neck + 0.135, 0.0), Vector3(0.63, 0.035, 0.63))
+	b.box("soot", Vector3(0.0, neck + 0.155, 0.0), Vector3(0.26, 0.012, 0.26))
+	# Дымник: закопчённая труба с железным ободом и приземистый колпак на ней.
+	b.cyl("soot", Vector3(0.0, neck + 0.23, 0.0), 0.14, 0.125, 0.16, 8)
+	b.cyl("iron", Vector3(0.0, neck + 0.315, 0.0), 0.155, 0.155, 0.025, 8)
+	b.lathe("iron", Vector3(0.0, neck + 0.325, 0.0), [Vector2(0.30, 0.0), Vector2(0.30, 0.022),
+		Vector2(0.23, 0.040), Vector2(0.09, 0.080), Vector2(0.0, 0.095)], 8, Vector3(0.0, 22.5, 0.0),
+		true, false)
 	return _finish(b, "Chimney")
 
 
@@ -960,27 +975,48 @@ static func build_chimney(height: float = 1.4) -> Node3D:
 # 13. Деревянный мостик через ручей
 # ---------------------------------------------------------------------------
 
-## Проход вдоль Z, настил на y = 0.22; 216–312 треугольников (при 5 м — 288).
+## Проход вдоль Z: настил с лёгкой аркой (верх 0.22 по краям, 0.26 в середине),
+## сваи-опоры на дне ручья, торцевые устои и перила с верхней и средней перекладинами.
 static func build_wooden_bridge(length: float = 5.0, width: float = 2.4) -> Node3D:
 	var b := Builder.new()
-	# Два продольных бруса.
+	var half := length * 0.5
+	var arch := func(z: float) -> float:
+		return 0.04 * (1.0 - pow(z / half, 2.0))
+	# Два продольных бруса, выгнутых по дуге тремя сегментами.
+	var beam_x := width * 0.5 - 0.30
 	for side: float in [-1.0, 1.0]:
-		b.box("dark", Vector3(side * (width * 0.5 - 0.30), 0.08, 0.0), Vector3(0.18, 0.16, length))
-	# Поперечные доски: зазор, лёгкий разнобой по длине, сдвигу и повороту.
+		for k in 3:
+			var z0 := -half + length * float(k) / 3.0
+			var z1 := -half + length * float(k + 1) / 3.0
+			b.beam("dark", Vector3(side * beam_x, 0.095 + arch.call(z0), z0),
+				Vector3(side * beam_x, 0.095 + arch.call(z1), z1), 0.16)
+	# Поперечные доски настила в одной тёплой гамме: тон задаёт наклон по дуге, не цвет.
 	var count := clampi(roundi(length / 0.36), 8, 16)
 	var pitch := length / float(count)
 	for i in count:
-		var z := -length * 0.5 + pitch * (float(i) + 0.5)
-		b.box("pine" if i % 3 == 1 else "oak",
-			Vector3(0.025 * sin(float(i) * 2.3), 0.19 + 0.004 * sin(float(i) * 4.1), z),
+		var z := -half + pitch * (float(i) + 0.5)
+		b.box("oak", Vector3(0.025 * sin(float(i) * 2.3), 0.19 + arch.call(z), z),
 			Vector3(width - 0.05 - 0.04 * absf(sin(float(i) * 1.7)), 0.06, pitch - 0.025),
-			Vector3(0.0, 0.8 * sin(float(i) * 3.1), 0.0))
-	# Низкие перила на трёх стойках с каждой стороны.
+			Vector3(rad_to_deg(atan(0.08 * z / (half * half))), 0.8 * sin(float(i) * 3.1), 0.0))
+	# Сваи на два ряда, насадки и поперечные связи (мост стоит на дне ручья).
+	for bz: float in [-half * 0.38, half * 0.38]:
+		for side: float in [-1.0, 1.0]:
+			b.lathe("dark", Vector3(side * beam_x, -0.58, bz),
+				[Vector2(0.115, 0.0), Vector2(0.095, 0.64)], 8, Vector3.ZERO, false, true)
+		b.box("oak", Vector3(0.0, 0.0, bz), Vector3(width - 0.34, 0.10, 0.18))
+		b.box("oak", Vector3(0.0, -0.36, bz), Vector3(width - 0.40, 0.08, 0.09))
+	# Торцевые устои-лежни под концами настила.
+	for ez: float in [-half + 0.14, half - 0.14]:
+		b.box("dark", Vector3(0.0, 0.03, ez), Vector3(width - 0.20, 0.20, 0.24))
+	# Перила: стойки и две перекладины с каждой стороны.
+	var rail_x := width * 0.5 - 0.12
+	var rail_len := length - 0.24
 	for side: float in [-1.0, 1.0]:
-		var x := side * (width * 0.5 - 0.12)
-		for z: float in [-length * 0.5 + 0.18, 0.0, length * 0.5 - 0.18]:
-			b.box("dark", Vector3(x, 0.50, z), Vector3(0.11, 0.58, 0.11))
-		b.box("pine", Vector3(x, 0.82, 0.0), Vector3(0.13, 0.07, length - 0.12))
+		var x := side * rail_x
+		for pz: float in [-half + 0.18, -half * 0.34, half * 0.34, half - 0.18]:
+			b.box("dark", Vector3(x, 0.50, pz), Vector3(0.10, 0.58, 0.10))
+		b.box("oak", Vector3(x, 0.82, 0.0), Vector3(0.12, 0.07, rail_len))
+		b.box("oak", Vector3(x, 0.56, 0.0), Vector3(0.07, 0.06, rail_len))
 	return _finish(b, "WoodenBridge")
 
 
@@ -1303,340 +1339,473 @@ static func _stone_face(b: ColorBuilder, p: Vector3, q: Vector3, w: Vector3, mid
 	b.tri(p, q, w, n, n, n, n, col, col, col)
 
 
-## Пучок из 4 изогнутых травинок, ~0.32 м, 24 треугольника (на поле из 3000
-## пучков 4 травинки вместо 6 экономят 36k треугольников, а с полушириной
-## чуть шире пучок читается так же густо).
+## Тонкая изогнутая травинка-лента: 3 сегмента, острый кончик, двусторонняя.
+## p0 — комель, out — наружу, side — поперёк ленты, h — высота, lean — вынос,
+## droop — провис кончика, w — полуширина у комля. 10 треугольников.
+static func _blade_c(b: ColorBuilder, p0: Vector3, out: Vector3, side: Vector3, h: float,
+		lean: float, droop: float, w: float, c0: Color, c1: Color, c2: Color) -> void:
+	var p1 := p0 + out * (lean * 0.30) + Vector3.UP * (h * 0.42)
+	var p2 := p0 + out * (lean * 0.68) + Vector3.UP * (h * 0.78)
+	var tip := p0 + out * lean + Vector3.UP * (h - droop)
+	var w1 := w * 0.86
+	var w2 := w * 0.48
+	var n := (Vector3.UP + out * 0.55).normalized()
+	var a0 := p0 - side * w
+	var b0 := p0 + side * w
+	var a1 := p1 - side * w1
+	var b1 := p1 + side * w1
+	var a2 := p2 - side * w2
+	var b2 := p2 + side * w2
+	b.leaf(a0, b0, b1, n, c0, c0, c1)
+	b.leaf(a0, b1, a1, n, c0, c1, c1)
+	b.leaf(a1, b1, b2, n, c1, c1, c2)
+	b.leaf(a1, b2, a2, n, c1, c2, c2)
+	b.leaf(a2, b2, tip, n, c2, c2, c2)
+
+
+## Густой пучок из 10 тонких изогнутых травинок разной высоты из одного центра,
+## ~0.33 м, 100 треугольников; тёмный комель -> светлее к острому кончику.
 static func make_grass_tuft_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var root_color := Color(0.25, 0.38, 0.14)
-	var mid_color := Color(0.44, 0.59, 0.21)
-	var tip_color := Color(0.73, 0.77, 0.33)
-	# [азимут, высота, вынос вбок, полуширина] — высокие и низкие вразнобой.
+	var root_color := Color(0.075, 0.135, 0.045)
+	var mid_color := Color(0.115, 0.20, 0.065)
+	var tip_color := Color(0.185, 0.285, 0.10)
+	# [азимут, высота, вынос, полуширина] — высокие и низкие вразнобой.
 	var blades: Array[Vector4] = [
-		Vector4(0.35, 0.32, 0.12, 0.022), Vector4(1.90, 0.26, 0.15, 0.020),
-		Vector4(3.45, 0.30, 0.11, 0.021), Vector4(5.00, 0.23, 0.15, 0.019)]
+		Vector4(0.10, 0.30, 0.030, 0.014), Vector4(0.90, 0.24, 0.10, 0.015),
+		Vector4(1.75, 0.33, 0.045, 0.013), Vector4(2.55, 0.21, 0.13, 0.016),
+		Vector4(3.35, 0.29, 0.08, 0.014), Vector4(4.15, 0.25, 0.11, 0.015),
+		Vector4(4.95, 0.31, 0.035, 0.013), Vector4(5.70, 0.19, 0.14, 0.016),
+		Vector4(1.30, 0.15, 0.055, 0.014), Vector4(3.90, 0.17, 0.05, 0.013)]
 	for i in blades.size():
 		var spec := blades[i]
-		var out := Vector3(sin(spec.x), 0.0, cos(spec.x))
-		var side := Vector3(out.z, 0.0, -out.x)
-		var h := spec.y
-		var lean := spec.z
-		var w := spec.w * (0.94 + 0.10 * sin(float(i) * 2.1))
-		var tone := 0.94 + 0.08 * sin(float(i) * 1.7 + 0.4)
-		var base := out * 0.02
-		var mid := base + out * lean * 0.30 + Vector3.UP * h * 0.58
-		var tip := base + out * lean * 1.12 + Vector3.UP * h
-		# Нормаль слегка вверх-наружу: лента ловит свет небом, а не ребром.
-		var n := (Vector3.UP + out * 0.42).normalized()
-		var c_root := _shade(root_color, tone)
-		var c_mid := _shade(mid_color, tone)
-		var c_tip := _shade(tip_color, tone)
-		b.leaf(base - side * w * 0.62, base + side * w * 0.62, mid + side * w, n,
-			c_root, c_root, c_mid)
-		b.leaf(base - side * w * 0.62, mid + side * w, mid - side * w, n,
-			c_root, c_mid, c_mid)
-		b.leaf(mid - side * w, mid + side * w, tip, n, c_mid, c_mid, c_tip)
+		var a := spec.x
+		var out := Vector3(sin(a), 0.0, cos(a))
+		# Лента развёрнута по-разному: в TOP пучок-фонтан, а не крест-вертушка.
+		var side_a := a + 0.9 + 0.55 * sin(float(i) * 2.3)
+		var side := Vector3(sin(side_a), 0.0, cos(side_a))
+		var tone := 0.93 + 0.10 * sin(float(i) * 1.9 + 0.5)
+		var base := out * 0.004
+		_blade_c(b, base, out, side, spec.y, spec.z, spec.z * 0.32, spec.w,
+			_shade(root_color, tone), _shade(mid_color, tone), _shade(tip_color, tone))
 	return _finish_colored(b)
 
 
-## Полевые ромашки: большая головка (7 объёмных лепестков-лодочек, жёлтая
-## серединка) и малая на боковом стебле, три прикорневых листка. ~0.3 м, 80 треугольников.
+## Полевые цветы: три головки разной высоты на тонких изогнутых стеблях,
+## у каждой 5–8 лепестков-лодочек вокруг жёлтой серединки, головки наклонены;
+## три узких прикорневых листа. ~0.32 м, ~170 треугольников; лепестки кремовые
+## с холодным оттенком, не кипенно-белые.
 static func make_flower_tuft_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var stem_low := Color(0.26, 0.40, 0.15)
-	var stem_high := Color(0.45, 0.59, 0.22)
-	var petal := Color(0.97, 0.95, 0.86)
-	var petal_root := Color(0.92, 0.83, 0.58)
-	var heart := Color(0.96, 0.70, 0.15)
-	var heart_edge := Color(0.78, 0.50, 0.10)
-	# Главный стебель: три кольца по три грани, плавный изгиб к головке.
-	var head := Vector3(0.015, 0.285, 0.0)
-	var up := Vector3(0.06, 1.0, 0.04).normalized()
-	_loft_c(b, Transform3D.IDENTITY,
-		[Vector3(0.0, 0.0, 0.0), Vector3(0.004, 0.13, 0.002), head - up * 0.004],
-		[0.013, 0.010, 0.008], 3, [stem_low, stem_low.lerp(stem_high, 0.55), stem_high])
-	# Семь лепестков вокруг серединки.
-	for i in 7:
-		var a := TAU * float(i) / 7.0 + 0.25
-		_petal(b, head, _radial(up, a), up, 0.018, 0.046, 0.019, 0.15, petal_root, petal)
-	_dome(b, head + up * 0.002, up, 0.024, 0.017, 6, heart_edge, heart)
-	# Три прикорневых листка.
-	var leaf_specs: Array[Vector3] = [Vector3(0.85, 0.095, 0.040), Vector3(2.75, 0.075, 0.034),
-		Vector3(4.55, 0.105, 0.050)]
-	var leaf_low := stem_low
-	var leaf_high := stem_low.lerp(stem_high, 0.80)
-	for i in leaf_specs.size():
-		var spec := leaf_specs[i]
-		var out := Vector3(sin(spec.x), 0.0, cos(spec.x))
-		var root := out * 0.008 + Vector3(0.0, 0.010, 0.0)
-		var tip := out * spec.y + Vector3(0.0, spec.z, 0.0)
-		_diamond_leaf(b, root, tip, 0.025 + 0.003 * float(i % 2), 0.016, leaf_low, leaf_high,
-			(Vector3.UP + out * 0.35).normalized())
-	# Малая ромашка на боковом стебле: три лепестка и маленькая серединка.
-	var head2 := Vector3(-0.085, 0.165, 0.055)
-	var up2 := Vector3(-0.35, 1.0, 0.22).normalized()
-	_loft_c(b, Transform3D.IDENTITY,
-		[Vector3(-0.010, 0.0, 0.006), head2 - up2 * 0.003],
-		[0.009, 0.007], 3, [stem_low, stem_high])
-	for i in 3:
-		var a := TAU * float(i) / 3.0 + 0.5
-		_petal(b, head2, _radial(up2, a), up2, 0.011, 0.036, 0.014, 0.22,
-			petal_root, petal)
-	_dome(b, head2 + up2 * 0.001, up2, 0.013, 0.011, 4, heart_edge, heart)
+	var stem_low := Color(0.08, 0.15, 0.06)
+	var stem_mid := Color(0.13, 0.23, 0.085)
+	var stem_high := Color(0.19, 0.30, 0.11)
+	var leaf_low := Color(0.06, 0.13, 0.045)
+	var leaf_mid := Color(0.11, 0.20, 0.07)
+	var heart_edge := Color(0.46, 0.31, 0.06)
+	var heart := Color(0.70, 0.52, 0.12)
+	# Головки: [вершина, ось (наклон), лепестков, длина, полуширина, теплота 0..1].
+	var heads: Array = [
+		[Vector3(0.012, 0.300, 0.0), Vector3(0.26, 1.0, 0.34), 8, 0.046, 0.016, 0.35],
+		[Vector3(-0.095, 0.205, 0.055), Vector3(-0.44, 1.0, 0.32), 6, 0.036, 0.014, 0.85],
+		[Vector3(0.098, 0.150, -0.035), Vector3(0.50, 1.0, -0.24), 5, 0.028, 0.011, 0.15]]
+	for hi in heads.size():
+		var hspec: Array = heads[hi]
+		var head: Vector3 = hspec[0]
+		var up: Vector3 = (hspec[1] as Vector3).normalized()
+		var count: int = hspec[2]
+		var plen: float = hspec[3]
+		var pw: float = hspec[4]
+		var warm: float = hspec[5]
+		var petal_tip := Color(0.45, 0.52, 0.63).lerp(Color(0.62, 0.55, 0.40), warm)
+		var petal_root := Color(0.34, 0.31, 0.25).lerp(Color(0.44, 0.37, 0.24), warm)
+		# Стебель: три-четыре кольца по три грани, плавный изгиб к головке.
+		var foot := Vector3(head.x * 0.16, 0.0, head.z * 0.16)
+		var sw := head - up * (plen * 0.10)
+		var bow := Vector3(head.z * 0.55, 0.0, -head.x * 0.55)
+		var rings: Array = [foot, foot.lerp(head, 0.42) + bow * 0.5,
+			foot.lerp(head, 0.78) + bow * 0.35, sw]
+		var rads: Array = [0.0085 - 0.001 * float(hi), 0.0070 - 0.0008 * float(hi),
+			0.0058 - 0.0006 * float(hi), 0.0048 - 0.0005 * float(hi)]
+		if hi == 2:
+			rings = [foot, foot.lerp(head, 0.55) + bow * 0.4, sw]
+			rads = [0.0065, 0.0055, 0.0045]
+			_loft_c(b, Transform3D.IDENTITY, rings, rads, 3, [stem_low, stem_mid, stem_high])
+		else:
+			_loft_c(b, Transform3D.IDENTITY, rings, rads, 3,
+				[stem_low, stem_mid, stem_mid.lerp(stem_high, 0.6), stem_high])
+		# Лепестки-лодочки: часть поднята, часть почти плоская — головка не «тарелка».
+		for i in count:
+			var a := TAU * float(i) / float(count) + 0.31 * float(hi) + 0.12 * sin(float(i) * 2.1)
+			var radial := _radial(up, a)
+			var lift := 0.06 + 0.26 * absf(sin(float(i) * 1.7 + 0.6 + float(hi)))
+			_petal(b, head, radial, up, 0.009 + 0.003 * float(hi), plen, pw, lift,
+				petal_root, petal_tip)
+		_dome(b, head + up * 0.0015, up, 0.0155 - 0.0028 * float(hi), 0.011 - 0.0015 * float(hi),
+			5 + (hi % 2), heart_edge, heart)
+	# Три узких прикорневых листа дугой.
+	var leaves: Array = [
+		[0.75, 0.115, 0.075, 0.014], [2.70, 0.090, 0.090, 0.012], [4.60, 0.072, 0.060, 0.012]]
+	for i in leaves.size():
+		var lspec: Array = leaves[i]
+		var a: float = lspec[0]
+		var out := Vector3(sin(a), 0.0, cos(a))
+		var side := Vector3(out.z, 0.0, -out.x)
+		var tone := 0.94 + 0.08 * sin(float(i) * 1.8)
+		_blade_c(b, out * 0.005, out, side, lspec[1], lspec[2], 0.035, lspec[3],
+			_shade(leaf_low, tone), _shade(leaf_mid, tone), _shade(leaf_mid, tone * 1.08))
 	return _finish_colored(b)
 
 
-## Пышный куст из семи округлых доль листвы на трёх веточках-стволиках,
-## ~1.3 × 0.86 м, 294 треугольника: низ тёмный, верх светлый, по краю листки.
+## Пышный куст из семи округлых подушек листвы разного размера и формы на
+## коротком стволике с веточками; по силуэту — зелёные листки, в листве — четыре
+## ягоды-бусины. ~1.0 × 0.7 м, ~366 треугольников: низ тёмный, верх светлее.
 static func make_bush_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var deep := Color(0.11, 0.24, 0.10)
-	var mid := Color(0.25, 0.42, 0.16)
-	var fresh := Color(0.53, 0.67, 0.28)
-	var bump := 0.08
-	# [центр, радиусы, сегменты, кольца, тон] — листва приподнята над землёй
-	# на высоту веточек, тон задаёт высоту доли в кусте.
+	var deep := Color(0.06, 0.14, 0.055)
+	var mid := Color(0.13, 0.25, 0.09)
+	var fresh := Color(0.23, 0.34, 0.12)
+	# [центр, радиусы, сегменты, кольца, тон, бугра, фаза] — подушки разного
+	# размера и степени «пушистости», приподняты над землёй на веточках.
 	var lobes: Array = [
-		[Vector3(0.0, 0.43, -0.02), Vector3(0.32, 0.255, 0.30), 9, 3, 0.62],
-		[Vector3(-0.29, 0.235, 0.10), Vector3(0.24, 0.24, 0.24), 8, 2, 0.30],
-		[Vector3(0.30, 0.235, 0.06), Vector3(0.25, 0.24, 0.24), 8, 2, 0.38],
-		[Vector3(0.02, 0.26, -0.24), Vector3(0.27, 0.27, 0.20), 8, 2, 0.26],
-		[Vector3(0.02, 0.19, 0.23), Vector3(0.25, 0.195, 0.19), 7, 2, 0.30],
-		[Vector3(0.18, 0.525, 0.08), Vector3(0.21, 0.16, 0.20), 7, 2, 0.82],
-		[Vector3(-0.17, 0.515, -0.10), Vector3(0.20, 0.155, 0.19), 7, 2, 0.74]]
+		[Vector3(0.0, 0.46, -0.03), Vector3(0.27, 0.19, 0.25), 9, 3, 0.70, 0.10, 0.9],
+		[Vector3(-0.26, 0.30, 0.05), Vector3(0.21, 0.19, 0.20), 8, 2, 0.36, 0.13, 2.2],
+		[Vector3(0.27, 0.29, 0.03), Vector3(0.20, 0.18, 0.20), 8, 2, 0.46, 0.11, 3.4],
+		[Vector3(0.01, 0.27, -0.22), Vector3(0.22, 0.20, 0.17), 8, 2, 0.30, 0.14, 4.7],
+		[Vector3(0.03, 0.20, 0.19), Vector3(0.19, 0.155, 0.16), 7, 2, 0.34, 0.15, 1.6],
+		[Vector3(0.17, 0.50, 0.09), Vector3(0.15, 0.125, 0.15), 7, 2, 0.86, 0.10, 5.3],
+		[Vector3(-0.16, 0.475, -0.11), Vector3(0.145, 0.12, 0.14), 7, 2, 0.78, 0.12, 2.9]]
 	for i in lobes.size():
 		var spec: Array = lobes[i]
 		var center: Vector3 = spec[0]
 		var radii: Vector3 = spec[1]
 		var tone: float = spec[4]
 		var low := deep.lerp(mid, tone * 0.55)
-		var high := mid.lerp(fresh, 0.30 + tone * 0.70)
+		var high := mid.lerp(fresh, 0.15 + tone * 0.60)
 		_smooth_blob(b, center, radii, int(spec[2]), int(spec[3]), low, high,
-			0.9 + 1.3 * float(i), bump, 0.0)
-	# Три веточки-стволика расходятся от земли в доли листвы.
-	var bark_low := Color(0.24, 0.16, 0.09)
-	var bark_high := Color(0.42, 0.30, 0.17)
-	var bark_cols: Array[Color] = [bark_low, bark_low.lerp(bark_high, 0.55), bark_high]
+			float(spec[6]), float(spec[5]), 0.0)
+	# Короткий стволик с комельком и три веточки в подушки листвы.
+	var bark_low := Color(0.14, 0.09, 0.05)
+	var bark_high := Color(0.27, 0.18, 0.10)
+	var bark_cols: Array = [bark_low, bark_low.lerp(bark_high, 0.5), bark_high]
+	_loft_c(b, Transform3D.IDENTITY,
+		[Vector3(0.0, 0.0, 0.01), Vector3(0.004, 0.07, 0.0), Vector3(0.01, 0.17, -0.01)],
+		[0.050, 0.036, 0.030], 4, [bark_low, bark_low.lerp(bark_high, 0.45), bark_high])
 	var twigs: Array = [
-		[Vector3(-0.04, 0.0, 0.03), Vector3(-0.12, 0.11, 0.06), Vector3(-0.21, 0.24, 0.09)],
-		[Vector3(0.04, 0.0, 0.02), Vector3(0.13, 0.11, 0.04), Vector3(0.23, 0.23, 0.06)],
-		[Vector3(0.0, 0.0, -0.03), Vector3(0.01, 0.11, -0.11), Vector3(0.02, 0.23, -0.20)]]
+		[Vector3(0.005, 0.10, 0.0), Vector3(-0.10, 0.22, 0.02), Vector3(-0.24, 0.31, 0.05)],
+		[Vector3(0.008, 0.10, 0.0), Vector3(0.12, 0.21, 0.01), Vector3(0.26, 0.30, 0.03)],
+		[Vector3(0.006, 0.11, -0.01), Vector3(0.01, 0.20, -0.10), Vector3(0.01, 0.28, -0.21)]]
 	for twig in twigs:
-		_loft_c(b, Transform3D.IDENTITY, twig, [0.032, 0.026, 0.018], 3, bark_cols)
-	# Листки по силуэту: [доля, направление, вылет, подъём].
-	var leaf_low := mid.lerp(fresh, 0.55)
-	var leaf_high := fresh.lightened(0.12)
+		_loft_c(b, Transform3D.IDENTITY, twig, [0.024, 0.018, 0.011], 3, bark_cols)
+	# Зелёные листки-«вихры» по краю подушек: [подушка, направление, вылет, подъём, полуширина].
+	var leaf_low := mid.lerp(fresh, 0.25)
+	var leaf_high := mid.lerp(fresh, 0.55)
 	var leaf_specs: Array = [
-		[5, Vector3(0.15, 0.90, 0.30), 0.15, 0.050],
-		[6, Vector3(-0.45, 0.80, 0.30), 0.15, 0.050],
-		[2, Vector3(0.93, 0.28, 0.25), 0.15, 0.030],
-		[1, Vector3(-0.93, 0.28, 0.30), 0.15, 0.030],
-		[4, Vector3(0.25, 0.42, 0.88), 0.14, 0.040],
-		[3, Vector3(-0.35, 0.45, -0.85), 0.14, 0.040]]
+		[5, Vector3(0.55, 0.76, 0.34), 0.052, 0.020, 0.038],
+		[6, Vector3(-0.62, 0.72, 0.30), 0.050, 0.018, 0.036],
+		[2, Vector3(0.95, 0.22, 0.22), 0.050, 0.010, 0.038],
+		[1, Vector3(-0.94, 0.26, 0.22), 0.050, 0.010, 0.038],
+		[4, Vector3(0.30, 0.30, 0.90), 0.048, 0.014, 0.036],
+		[3, Vector3(-0.40, 0.42, -0.81), 0.048, 0.014, 0.036],
+		[0, Vector3(0.30, 0.92, 0.24), 0.046, 0.020, 0.036],
+		[4, Vector3(-0.55, 0.45, 0.70), 0.044, 0.016, 0.034]]
 	for spec in leaf_specs:
-		var lobe: Array = lobes[int(spec[0])]
+		var li := int(spec[0])
+		var lobe: Array = lobes[li]
 		var center: Vector3 = lobe[0]
 		var radii: Vector3 = lobe[1]
 		var d: Vector3 = (spec[1] as Vector3).normalized()
-		var surf := _blob_point(center, radii, d, 0.9 + 1.3 * float(int(spec[0])), bump)
-		var root := center + (surf - center) * 0.80
+		var surf := _blob_point(center, radii, d, float(lobe[6]), float(lobe[5]))
+		var root := center + (surf - center) * 0.84
 		var tip := surf + d * float(spec[2]) + Vector3.UP * float(spec[3])
-		_diamond_leaf(b, root, tip, 0.060, 0.020, leaf_low, leaf_high,
+		_diamond_leaf(b, root, tip, spec[4], 0.014, leaf_low, leaf_high,
 			(Vector3.UP + d * 0.45).normalized())
-	return _finish_colored(b)
-
-
-## Гранёный речной валун с двумя сколами-спутниками, ~1.03 × 0.36 м,
-## 168 треугольников; плоские грани, серый гранит.
-static func make_rock_mesh() -> ArrayMesh:
-	var b := ColorBuilder.new()
-	_faceted_stone(b, Vector3.ZERO, Vector3(1.0, 1.0, 0.86),
-		[Vector2(0.34, 0.0), Vector2(0.44, 0.07), Vector2(0.46, 0.19), Vector2(0.33, 0.30)],
-		Vector3(0.05, 0.36, -0.03), 12, Color(0.56, 0.53, 0.47), 0.6)
-	_faceted_stone(b, Vector3(0.38, 0.0, 0.16), Vector3(1.0, 1.0, 0.90),
-		[Vector2(0.13, 0.0), Vector2(0.175, 0.055), Vector2(0.11, 0.115)],
-		Vector3(0.02, 0.15, 0.01), 8, Color(0.60, 0.57, 0.50), 2.3)
-	_faceted_stone(b, Vector3(-0.34, 0.0, 0.16), Vector3(1.0, 1.0, 0.90),
-		[Vector2(0.085, 0.0), Vector2(0.08, 0.055)],
-		Vector3(0.0, 0.09, 0.0), 6, Color(0.52, 0.50, 0.45), 4.1)
-	return _finish_colored(b)
-
-
-## Кустик лесных ягод: четыре округлые доли листвы и пять алых ягод,
-## вросших в поверхность. ~0.64 × 0.45 м, 256 треугольников; 1 материал.
-static func make_berry_bush_mesh() -> ArrayMesh:
-	var b := ColorBuilder.new()
-	var deep := Color(0.10, 0.22, 0.10)
-	var mid := Color(0.22, 0.38, 0.16)
-	var fresh := Color(0.42, 0.59, 0.25)
-	var bump := 0.07
-	# [центр, радиусы, сегменты, кольца, тон]
-	var lobes: Array = [
-		[Vector3(0.0, 0.245, -0.03), Vector3(0.24, 0.20, 0.21), 10, 2, 0.62],
-		[Vector3(-0.17, 0.165, 0.055), Vector3(0.165, 0.155, 0.165), 8, 2, 0.32],
-		[Vector3(0.185, 0.16, 0.05), Vector3(0.16, 0.155, 0.16), 8, 2, 0.42],
-		[Vector3(0.02, 0.14, 0.145), Vector3(0.16, 0.14, 0.14), 8, 2, 0.36]]
-	for i in lobes.size():
-		var spec: Array = lobes[i]
-		var center: Vector3 = spec[0]
-		var radii: Vector3 = spec[1]
-		var tone: float = spec[4]
-		_smooth_blob(b, center, radii, int(spec[2]), int(spec[3]),
-			deep.lerp(mid, tone * 0.6), mid.lerp(fresh, 0.25 + tone * 0.7),
-			1.4 + 1.1 * float(i), bump, 0.0)
-	# Ягоды: тёмно-бордовый низ -> алый верх.
-	var berry_low := Color(0.42, 0.04, 0.08)
-	var berry_high := Color(0.92, 0.24, 0.20)
+	# Четыре ягоды-бусины, вросшие в листву спереди и сбоку.
+	var berry_low := Color(0.34, 0.05, 0.06)
+	var berry_mid := Color(0.56, 0.12, 0.10)
+	var berry_high := Color(0.72, 0.20, 0.13)
 	var berries: Array = [
-		[0, Vector3(0.30, 0.80, 0.40), 0.050], [0, Vector3(-0.45, 0.72, 0.35), 0.046],
-		[1, Vector3(-0.55, 0.40, 0.70), 0.048], [2, Vector3(0.60, 0.36, 0.62), 0.052],
-		[3, Vector3(0.12, 0.42, 0.90), 0.047]]
+		[4, Vector3(0.34, 0.22, 0.91), 0.030], [2, Vector3(0.86, 0.16, 0.48), 0.028],
+		[1, Vector3(-0.82, 0.20, 0.54), 0.028], [0, Vector3(0.10, 0.30, 0.95), 0.026]]
 	for spec in berries:
 		var li := int(spec[0])
 		var lobe: Array = lobes[li]
 		var center: Vector3 = lobe[0]
 		var radii: Vector3 = lobe[1]
 		var d: Vector3 = (spec[1] as Vector3).normalized()
-		var surf := _blob_point(center, radii, d, 1.4 + 1.1 * float(li), bump)
+		var surf := _blob_point(center, radii, d, float(lobe[6]), float(lobe[5]))
 		var pos := center + (surf - center) * 0.93
 		var br: float = spec[2]
-		_smooth_blob(b, pos, Vector3.ONE * br, 6, 2, berry_low, berry_high,
-			0.9 * float(li) + 0.4, 0.0)
+		_loft_c(b, Transform3D(Basis(), pos),
+			[Vector3(0.0, -br, 0.0), Vector3.ZERO, Vector3(0.0, br, 0.0)],
+			[0.0, br, 0.0], 6, [berry_low, berry_mid, berry_high])
 	return _finish_colored(b)
 
 
-## Гриб: ножка с комельком и раструбом-юбочкой, округлая шляпка с тёмным
-## исподом-пластинками. seg — сегменты; колец ножки 3 (с юбочкой) или 2.
+## Гранёный речной валун: округлая глыба-ядро на широком основании,
+## боковой скол-выступ пониже, задний уступ и передняя ступенька-обломок.
+## ~1.05 × 0.70 м, 240 треугольников; тёплый серый камень, не белый.
+static func make_rock_mesh() -> ArrayMesh:
+	var b := ColorBuilder.new()
+	# Ядро: полное пузо и скошенная макушка вбок, а не низкая лепёшка.
+	_faceted_stone(b, Vector3.ZERO, Vector3(1.0, 1.0, 0.86),
+		[Vector2(0.30, 0.0), Vector2(0.41, 0.11), Vector2(0.43, 0.32),
+			Vector2(0.35, 0.52), Vector2(0.19, 0.64)],
+		Vector3(0.05, 0.70, -0.03), 11, Color(0.36, 0.34, 0.31), 0.6)
+	# Боковой выступ-скол справа, своей вершиной пониже ядра.
+	_faceted_stone(b, Vector3(0.38, 0.0, 0.08), Vector3(1.0, 1.0, 0.92),
+		[Vector2(0.21, 0.0), Vector2(0.25, 0.12), Vector2(0.20, 0.30), Vector2(0.10, 0.40)],
+		Vector3(0.02, 0.44, 0.0), 8, Color(0.34, 0.322, 0.29), 2.3)
+	# Задний-левый уступ у земли.
+	_faceted_stone(b, Vector3(-0.33, 0.0, -0.10), Vector3(1.0, 1.0, 0.90),
+		[Vector2(0.17, 0.0), Vector2(0.19, 0.09), Vector2(0.13, 0.20)],
+		Vector3(0.0, 0.24, 0.0), 7, Color(0.32, 0.305, 0.28), 4.1)
+	# Передняя низкая ступенька-обломок, вросшая в основание ядра.
+	_faceted_stone(b, Vector3(0.06, 0.0, 0.32), Vector3(1.0, 1.0, 0.90),
+		[Vector2(0.14, 0.0), Vector2(0.12, 0.10)],
+		Vector3(0.01, 0.17, 0.0), 6, Color(0.38, 0.355, 0.31), 5.4)
+	return _finish_colored(b)
+
+
+## Кустик лесных ягод: пять округлых подушек листвы на коротком стволике с
+## веточками, десять круглых малиновых ягод, вросших в подушки, и три
+## листка-вихра. ~0.80 × 0.55 м, ~350 треугольников; 1 материал.
+static func make_berry_bush_mesh() -> ArrayMesh:
+	var b := ColorBuilder.new()
+	var deep := Color(0.05, 0.125, 0.05)
+	var mid := Color(0.105, 0.215, 0.08)
+	var fresh := Color(0.20, 0.31, 0.115)
+	# [центр, радиусы, сегменты, кольца, тон, бугра, фаза] — как у n_bush, но
+	# куст чуть компактнее и приземистее, чтобы ягоды сидели на виду.
+	var lobes: Array = [
+		[Vector3(0.0, 0.36, -0.02), Vector3(0.25, 0.19, 0.23), 8, 3, 0.66, 0.09, 0.9],
+		[Vector3(-0.22, 0.235, 0.04), Vector3(0.185, 0.165, 0.175), 7, 2, 0.34, 0.12, 2.2],
+		[Vector3(0.23, 0.23, 0.03), Vector3(0.18, 0.16, 0.175), 7, 2, 0.46, 0.10, 3.4],
+		[Vector3(0.02, 0.19, 0.16), Vector3(0.175, 0.14, 0.15), 7, 2, 0.30, 0.13, 4.7],
+		[Vector3(0.02, 0.215, -0.17), Vector3(0.185, 0.155, 0.155), 7, 2, 0.40, 0.12, 1.6]]
+	for i in lobes.size():
+		var spec: Array = lobes[i]
+		var tone: float = spec[4]
+		_smooth_blob(b, spec[0], spec[1], int(spec[2]), int(spec[3]),
+			deep.lerp(mid, tone * 0.55), mid.lerp(fresh, 0.15 + tone * 0.60),
+			float(spec[6]), float(spec[5]), 0.0)
+	# Короткий стволик с комельком и веточки в подушки листвы.
+	var bark_low := Color(0.13, 0.085, 0.05)
+	var bark_high := Color(0.25, 0.17, 0.095)
+	var bark_cols: Array = [bark_low, bark_low.lerp(bark_high, 0.5), bark_high]
+	_loft_c(b, Transform3D.IDENTITY,
+		[Vector3(0.0, 0.0, 0.01), Vector3(0.004, 0.06, 0.0), Vector3(0.01, 0.15, -0.01)],
+		[0.046, 0.033, 0.027], 4, bark_cols)
+	var twigs: Array = [
+		[Vector3(0.005, 0.09, 0.0), Vector3(-0.09, 0.18, 0.02), Vector3(-0.21, 0.25, 0.04)],
+		[Vector3(0.008, 0.09, 0.0), Vector3(0.11, 0.17, 0.01), Vector3(0.22, 0.24, 0.03)],
+		[Vector3(0.006, 0.10, -0.01), Vector3(0.02, 0.16, 0.09), Vector3(0.02, 0.21, 0.15)]]
+	for twig in twigs:
+		_loft_c(b, Transform3D.IDENTITY, twig, [0.022, 0.017, 0.010], 3, bark_cols)
+	# Ягоды: тёмный бордовый низ -> спелая малина сверху; круглые, сидят в листве.
+	var berry_low := Color(0.19, 0.02, 0.04)
+	var berry_mid := Color(0.35, 0.045, 0.075)
+	var berry_high := Color(0.48, 0.08, 0.115)
+	# [подушка, направление, радиус] — восемь ягод на верхних и боковых скатах.
+	var berries: Array = [
+		[2, Vector3(0.60, 0.44, 0.66), 0.046], [1, Vector3(-0.78, 0.36, 0.50), 0.043],
+		[3, Vector3(0.20, 0.52, 0.83), 0.048], [3, Vector3(-0.46, 0.26, 0.85), 0.041],
+		[0, Vector3(0.32, 0.80, 0.34), 0.044], [0, Vector3(-0.44, 0.76, 0.28), 0.041],
+		[4, Vector3(0.46, 0.36, -0.81), 0.043], [4, Vector3(-0.42, 0.32, -0.85), 0.041]]
+	for spec in berries:
+		var li := int(spec[0])
+		var lobe: Array = lobes[li]
+		var center: Vector3 = lobe[0]
+		var radii: Vector3 = lobe[1]
+		var d: Vector3 = (spec[1] as Vector3).normalized()
+		var surf := _blob_point(center, radii, d, float(lobe[6]), float(lobe[5]))
+		var pos := center + (surf - center) * 0.93
+		var br: float = spec[2]
+		_smooth_blob(b, pos, Vector3(br, br * 0.94, br), 6, 2,
+			berry_low, berry_mid.lerp(berry_high, 0.35 + 0.25 * float(li % 2)),
+			1.1 * float(li) + 0.6, 0.0)
+	# Три листка-вихра на верхних подушках.
+	var leaf_low := mid.lerp(fresh, 0.25)
+	var leaf_high := mid.lerp(fresh, 0.55)
+	var leaf_specs: Array = [
+		[0, Vector3(-0.20, 0.90, -0.38), 0.048, 0.020, 0.036],
+		[2, Vector3(0.95, 0.24, 0.22), 0.048, 0.010, 0.036],
+		[4, Vector3(0.30, 0.30, 0.90), 0.046, 0.014, 0.034]]
+	for spec in leaf_specs:
+		var lobe: Array = lobes[int(spec[0])]
+		var center: Vector3 = lobe[0]
+		var radii: Vector3 = lobe[1]
+		var d: Vector3 = (spec[1] as Vector3).normalized()
+		var surf := _blob_point(center, radii, d, float(lobe[6]), float(lobe[5]))
+		var leaf_root := center + (surf - center) * 0.84
+		var leaf_tip := surf + d * float(spec[2]) + Vector3.UP * float(spec[3])
+		_diamond_leaf(b, leaf_root, leaf_tip, spec[4], 0.014, leaf_low, leaf_high,
+			(Vector3.UP + d * 0.45).normalized())
+	return _finish_colored(b)
+
+
+## Гриб: ровная ножка с комельком (светло-бежевая), округлый купол-шляпка
+## с валиком-краем и тёмным исподом-пластинками, плотно сидящий на ножке.
+## seg — сегменты; stem_rings — колец ножки (2–4).
 static func _mushroom_c(b: ColorBuilder, base: Vector3, axis: Vector3, height: float,
 		stem_r: float, cap_r: float, cap_h: float, seg: int, stem_rings: int,
 		stem_low: Color, stem_high: Color, cap_edge: Color, cap_top: Color) -> void:
-	# Ножка растёт вертикально с лёгким изгибом, шляпка наклонена по axis.
-	var bend := 0.06 * height
+	var up := axis.normalized()
+	var bend := Vector3(0.08 * height * up.x, 0.0, 0.08 * height * up.z)
 	var centers: Array = []
 	var radii: Array = []
 	var cols: Array = []
-	if stem_rings >= 3:
-		# Комель, раструб-юбочка и тонкая шейка под шляпкой.
-		centers = [Vector3.ZERO, Vector3(bend * 0.64, height * 0.80, 0.0),
-			Vector3(bend, height, 0.0)]
-		radii = [stem_r * 1.35, stem_r * 1.65, stem_r * 0.70]
-		cols = [stem_low, stem_high.lightened(0.06), stem_high]
+	if stem_rings >= 4:
+		centers = [Vector3.ZERO, Vector3(bend.x * 0.12, height * 0.09, bend.z * 0.12),
+			Vector3(bend.x * 0.65, height * 0.58, bend.z * 0.65), Vector3(bend.x, height, bend.z)]
+		radii = [stem_r * 1.38, stem_r * 1.22, stem_r * 1.02, stem_r * 0.94]
+		cols = [stem_low, stem_low, stem_low.lerp(stem_high, 0.6), stem_high]
+	elif stem_rings == 3:
+		centers = [Vector3.ZERO, Vector3(bend.x * 0.6, height * 0.55, bend.z * 0.6),
+			Vector3(bend.x, height, bend.z)]
+		radii = [stem_r * 1.35, stem_r * 1.04, stem_r * 0.94]
+		cols = [stem_low, stem_low.lerp(stem_high, 0.55), stem_high]
 	else:
-		centers = [Vector3.ZERO, Vector3(bend, height, 0.0)]
-		radii = [stem_r * 1.30, stem_r * 0.80]
+		centers = [Vector3.ZERO, Vector3(bend.x, height, bend.z)]
+		radii = [stem_r * 1.32, stem_r * 0.94]
 		cols = [stem_low, stem_high]
-	_loft_c(b, Transform3D(Basis(), base), centers, radii, seg, cols, 0.05)
-	# Шляпка: выпуклый купол с валиком-ободом; ось наклонена по axis.
-	var cap_xf := Transform3D(_basis_up(axis), base + Vector3(bend, height, 0.0))
-	var rim_y := -0.05 * cap_h
-	if seg >= 6:
-		_loft_c(b, cap_xf, [Vector3(0.0, rim_y, 0.0), Vector3(0.05 * cap_r, 0.28 * cap_h, 0.0),
-			Vector3(0.08 * cap_r, 0.68 * cap_h, 0.0), Vector3(0.10 * cap_r, 0.98 * cap_h, 0.0)],
-			[cap_r, cap_r * 0.93, cap_r * 0.70, 0.0], seg,
-			[cap_edge, cap_edge.lerp(cap_top, 0.25), cap_edge.lerp(cap_top, 0.70), cap_top], 0.06)
-	else:
-		_loft_c(b, cap_xf, [Vector3(0.0, rim_y, 0.0), Vector3(0.07 * cap_r, 0.42 * cap_h, 0.0),
-			Vector3(0.10 * cap_r, 0.95 * cap_h, 0.0)],
-			[cap_r, cap_r * 0.86, 0.0], seg,
-			[cap_edge, cap_edge.lerp(cap_top, 0.55), cap_top], 0.06)
-	# Испод: воронка-диск от центра к ободу, лучи-пластинки чередуют тон.
-	var under := cap_edge.darkened(0.32)
-	_loft_c(b, cap_xf, [Vector3(0.0, rim_y + 0.03 * cap_h, 0.0), Vector3(0.0, rim_y, 0.0)],
-		[0.0, cap_r], seg, [under, under.lightened(0.08)], 0.0, 0.55)
+	_loft_c(b, Transform3D(Basis(), base), centers, radii, seg, cols, 0.04)
+	# Шляпка сидит на верхушке ножки: край-валик свисает ниже стыка.
+	var cap_xf := Transform3D(_basis_up(up), base + Vector3(bend.x, height, bend.z) - up * (0.12 * cap_h))
+	_loft_c(b, cap_xf,
+		[Vector3(0.0, -0.14 * cap_h, 0.0), Vector3(0.0, 0.04 * cap_h, 0.0),
+			Vector3(0.0, 0.56 * cap_h, 0.0), Vector3(0.0, 0.88 * cap_h, 0.0),
+			Vector3(0.0, 1.0 * cap_h, 0.0)],
+		[cap_r * 0.86, cap_r, cap_r * 0.83, cap_r * 0.46, 0.0], seg,
+		[cap_edge, cap_edge, cap_edge.lerp(cap_top, 0.35), cap_edge.lerp(cap_top, 0.78), cap_top],
+		0.05)
+	# Испод-воронка с радиальными пластинками: лучи чередуют тёмный и светлый тон.
+	var under := cap_edge.darkened(0.38)
+	_loft_c(b, cap_xf,
+		[Vector3(0.0, -0.05 * cap_h, 0.0), Vector3(0.0, -0.13 * cap_h, 0.0)],
+		[0.0, cap_r * 0.84], seg, [under.lightened(0.22), under], 0.0, 0.5)
 
 
-## Россыпь из трёх грибов: [основание, ось, высота, ножка, шляпка, высота шляпки,
-## сегменты, колец ножки]. У большого и среднего есть юбочка. ~0.5 м, 160 треугольников.
+## Россыпь из трёх грибов разного размера (большой, средний, малыш) с
+## коричнево-рыжими шляпками в светлых крапинках и бежевыми ножками.
+## ~0.46 м, ~300 треугольников.
 static func make_mushroom_clump_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var stem_low := Color(0.64, 0.55, 0.40)
-	var stem_high := Color(0.90, 0.83, 0.66)
-	var brown_edge := Color(0.45, 0.22, 0.10)
-	var brown_top := Color(0.74, 0.40, 0.18)
-	var red_edge := Color(0.52, 0.12, 0.10)
-	var red_top := Color(0.76, 0.24, 0.17)
-	# Главный гриб.
-	_mushroom_c(b, Vector3(0.0, 0.0, 0.0), Vector3(0.04, 1.0, 0.03), 0.20, 0.052, 0.155, 0.145,
-		7, 3, stem_low, stem_high, brown_edge, brown_top)
-	# Средний, наклонённый вправо, с красной шляпкой и юбочкой.
-	_mushroom_c(b, Vector3(0.17, 0.0, 0.07), Vector3(0.30, 1.0, 0.16), 0.135, 0.040, 0.115,
-		0.105, 6, 3, stem_low, stem_high, red_edge, red_top)
-	# Малый, наклонённый влево-вперёд.
-	_mushroom_c(b, Vector3(-0.15, 0.0, 0.07), Vector3(-0.30, 1.0, 0.18), 0.10, 0.032,
-		0.088, 0.082, 5, 2, stem_low, stem_high, brown_edge, brown_top)
+	var stem_low := Color(0.50, 0.42, 0.29)
+	var stem_high := Color(0.74, 0.66, 0.50)
+	var brown_edge := Color(0.28, 0.15, 0.06)
+	var brown_top := Color(0.54, 0.29, 0.11)
+	var rust_edge := Color(0.33, 0.13, 0.06)
+	var rust_top := Color(0.62, 0.27, 0.10)
+	var tan_edge := Color(0.34, 0.20, 0.09)
+	var tan_top := Color(0.60, 0.38, 0.16)
+	# [основание, ось, высота, ножка, шляпка, высота шляпки, сегменты, колец].
+	var shrooms: Array = [
+		[Vector3(0.0, 0.0, 0.0), Vector3(0.04, 1.0, 0.03), 0.21, 0.050, 0.150, 0.125, 9, 4,
+			brown_edge, brown_top],
+		[Vector3(0.165, 0.0, 0.065), Vector3(0.28, 1.0, 0.14), 0.135, 0.038, 0.108, 0.095, 7, 3,
+			rust_edge, rust_top],
+		[Vector3(-0.145, 0.0, 0.065), Vector3(-0.30, 1.0, 0.16), 0.095, 0.030, 0.082, 0.075, 6, 2,
+			tan_edge, tan_top]]
+	for spec in shrooms:
+		_mushroom_c(b, spec[0], spec[1], spec[2], spec[3], spec[4], spec[5], spec[6], spec[7],
+			stem_low, stem_high, spec[8], spec[9])
+	# Светлые крапинки-нашлёпки на шляпках большого и среднего гриба.
+	var spot_edge := Color(0.60, 0.50, 0.34)
+	var spot_top := Color(0.72, 0.63, 0.46)
+	var spots: Array = [[0, 0.5, 0.60, 0.017], [0, 2.1, 0.48, 0.014], [0, 3.7, 0.64, 0.016],
+		[0, 5.2, 0.46, 0.013], [1, 1.2, 0.56, 0.013], [1, 4.1, 0.50, 0.012]]
+	for sp in spots:
+		var sh: Array = shrooms[int(sp[0])]
+		var base: Vector3 = sh[0]
+		var up: Vector3 = (sh[1] as Vector3).normalized()
+		var h: float = sh[2]
+		var cr: float = sh[4]
+		var ch: float = sh[5]
+		var az: float = sp[1]
+		var lat: float = sp[2]
+		var d := Vector3(sin(az) * cos(lat), sin(lat), cos(az) * cos(lat))
+		var basis := _basis_up(up)
+		var bend := Vector3(0.08 * h * up.x, 0.0, 0.08 * h * up.z)
+		var orig := base + Vector3(bend.x, h, bend.z) - up * (0.12 * ch)
+		var local := Vector3(d.x * cr * 0.91, 0.04 * ch + d.y * ch * 0.93, d.z * cr * 0.91) - d * 0.001
+		_dome(b, orig + basis * local, (basis * d).normalized(), sp[3], 0.004, 5, spot_edge, spot_top)
 	return _finish_colored(b)
 
 
-## Пучок диких трав: шесть изумрудных лент-листьев и три зонтика-соцветия
-## (два фиолетовых, один жёлтый) на тонких изогнутых стеблях. ~0.55 м, 212 треугольников.
+## Пряный пучок: три ребристых стебля с компактными зонтиками-«шапками» из
+## мелких цветочков (сиренево-розовый, жёлтый, кремовый — по 7 бугорков-бусин
+## в шапке) и узкие оливковые листья дугой. ~0.54 м, ~335 треугольников.
 static func make_herb_clump_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var root := Color(0.07, 0.26, 0.13)
-	var mid := Color(0.14, 0.50, 0.28)
-	var tip := Color(0.34, 0.74, 0.40)
-	# Листья: [азимут, высота, вынос, полуширина], изгиб лентой в 3 сегмента.
-	var blades: Array[Vector4] = [
-		Vector4(0.15, 0.46, 0.15, 0.017), Vector4(1.05, 0.40, 0.19, 0.016),
-		Vector4(2.00, 0.34, 0.16, 0.015), Vector4(3.00, 0.43, 0.20, 0.016),
-		Vector4(4.00, 0.39, 0.17, 0.016), Vector4(5.10, 0.45, 0.16, 0.017)]
-	# Два широких прикорневых листа.
-	for i in 2:
-		var a := 2.5 + 2.9 * float(i)
-		var out := Vector3(sin(a), 0.0, cos(a))
-		_diamond_leaf(b, out * 0.01 + Vector3(0.0, 0.010, 0.0),
-			out * 0.15 + Vector3(0.0, 0.085, 0.0), 0.034, 0.022, root.lerp(mid, 0.4), mid.lerp(tip, 0.6),
-			(Vector3.UP + out * 0.4).normalized())
-	for i in blades.size():
-		var spec := blades[i]
-		var out := Vector3(sin(spec.x), 0.0, cos(spec.x))
-		var side := Vector3(out.z, 0.0, -out.x)
-		var h := spec.y
-		var lean := spec.z
-		var w := spec.w
-		var base := out * 0.026
-		var p1 := base + out * lean * 0.14 + side * (0.022 * sin(float(i) * 1.9)) + Vector3.UP * (h * 0.38)
-		var p2 := base + out * lean * 0.52 + side * (0.034 * sin(float(i) * 1.9)) + Vector3.UP * (h * 0.74)
-		var p3 := base + out * lean * 1.12 + Vector3.UP * h
-		var n := (Vector3.UP + out * 0.40).normalized()
-		var c0 := _shade(root, 0.95 + 0.08 * sin(float(i) * 1.3))
-		var c1 := root.lerp(mid, 0.55)
-		var c2 := mid.lerp(tip, 0.5)
-		b.leaf(base - side * w * 0.62, base + side * w * 0.62, p1 + side * w, n, c0, c0, c1)
-		b.leaf(base - side * w * 0.62, p1 + side * w, p1 - side * w, n, c0, c1, c1)
-		b.leaf(p1 - side * w, p1 + side * w, p2 + side * w * 0.78, n, c1, c1, c2)
-		b.leaf(p1 - side * w, p2 + side * w * 0.78, p2 - side * w * 0.78, n, c1, c2, c2)
-		b.leaf(p2 - side * w * 0.78, p2 + side * w * 0.78, p3, n, c2, c2, tip)
-	# Зонтики-соцветия: [вершина стебля, тёмный тон, светлый тон].
-	var purple_dark := Color(0.28, 0.11, 0.40)
-	var purple_light := Color(0.66, 0.38, 0.80)
-	var yellow_dark := Color(0.66, 0.54, 0.10)
-	var yellow_light := Color(0.96, 0.86, 0.30)
+	var leaf_low := Color(0.05, 0.095, 0.022)
+	var leaf_mid := Color(0.10, 0.19, 0.04)
+	var leaf_tip := Color(0.17, 0.27, 0.065)
+	var stem_low := Color(0.06, 0.10, 0.04)
+	var stem_mid := Color(0.10, 0.16, 0.06)
+	var stem_high := Color(0.15, 0.22, 0.08)
+	# Зонтики: [вершина, радиус кольца цветочков, радиус цветочка, тёмный, средний, светлый, фаза].
 	var umbels: Array = [
-		[Vector3(0.10, 0.49, 0.04), purple_dark, purple_light],
-		[Vector3(-0.085, 0.525, -0.065), purple_dark, purple_light],
-		[Vector3(-0.015, 0.44, 0.115), yellow_dark, yellow_light]]
+		[Vector3(0.085, 0.50, 0.03), 0.036, 0.021,
+			Color(0.30, 0.16, 0.30), Color(0.46, 0.30, 0.44), Color(0.58, 0.42, 0.55), 0.4],
+		[Vector3(-0.085, 0.47, -0.055), 0.033, 0.019,
+			Color(0.38, 0.30, 0.08), Color(0.52, 0.44, 0.14), Color(0.64, 0.56, 0.24), 2.1],
+		[Vector3(0.005, 0.42, 0.105), 0.030, 0.018,
+			Color(0.38, 0.35, 0.27), Color(0.52, 0.49, 0.38), Color(0.62, 0.58, 0.46), 4.3]]
 	for ui in umbels.size():
-		var top: Vector3 = umbels[ui][0]
-		var dark: Color = umbels[ui][1]
-		var light: Color = umbels[ui][2]
-		var base_pt := Vector3(top.x * 0.14, 0.004, top.z * 0.14)
-		var bend_pt := base_pt.lerp(top, 0.55) + Vector3(-top.z * 0.35, 0.0, top.x * 0.35)
-		_loft_c(b, Transform3D.IDENTITY, [base_pt, bend_pt, top - Vector3(0.0, 0.004, 0.0)],
-			[0.010, 0.008, 0.0065], 3, [root.lerp(mid, 0.5), mid, mid.lerp(tip, 0.5)])
-		var up_u := (Vector3.UP + Vector3(top.x, 0.0, top.z) * 0.8).normalized()
-		var rays := 6
-		for r in rays:
-			var a := TAU * float(r) / float(rays) + 0.35 * float(ui)
-			var radial := _radial(up_u, a)
-			var tangent := radial.cross(up_u).normalized()
-			var reach := 0.056 + 0.008 * sin(float(r) * 2.1 + float(ui) * 1.7)
-			var floret := top + radial * reach + up_u * (0.006 + 0.004 * float(r % 2))
-			# Тонкий луч-цветоножка.
-			b.leaf(top - tangent * 0.005, top + tangent * 0.005, floret, up_u,
-				dark.darkened(0.15), dark.darkened(0.15), dark)
-			# Сам цветочек — ромбик, поднятый над лучом.
-			_diamond_leaf(b, floret - radial * 0.016, floret + radial * 0.017 + up_u * 0.006,
-				0.014, 0.005, dark, light, (up_u + radial * 0.3).normalized())
+		var uspec: Array = umbels[ui]
+		var top: Vector3 = uspec[0]
+		var rr: float = uspec[1]
+		var fr_r: float = uspec[2]
+		var dark: Color = uspec[3]
+		var midc: Color = uspec[4]
+		var light: Color = uspec[5]
+		var phase: float = uspec[6]
+		# Стебель: три кольца, лёгкая дуга к зонтику.
+		var foot := Vector3(top.x * 0.12, 0.0, top.z * 0.12)
+		var bow := Vector3(-top.z * 0.45, 0.0, top.x * 0.45)
+		var lift := Vector3(0.0, 0.006, 0.0)
+		_loft_c(b, Transform3D.IDENTITY,
+			[foot, foot.lerp(top, 0.52) + bow, top - lift],
+			[0.0085, 0.0065, 0.0050], 3, [stem_low, stem_mid, stem_high])
+		# Зонтик: ложе и венок из пяти цветочков-бусин + шестой сверху.
+		var top_c := top + Vector3(0.0, 0.004, 0.0)
+		_smooth_blob(b, top_c, Vector3(rr * 0.80, rr * 0.35, rr * 0.80), 5, 1,
+			dark, midc, phase, 0.10, -1000.0)
+		for k in 5:
+			var az := TAU * float(k) / 5.0 + phase
+			var fr := fr_r * (0.94 + 0.16 * sin(float(k) * 1.7 + phase))
+			var fc := top_c + Vector3(sin(az) * rr,
+				0.010 + 0.004 * sin(float(k) * 2.3 + phase), cos(az) * rr)
+			var shade := float(k % 3) / 2.0
+			var c_lo := dark.lerp(midc, 0.25 + 0.5 * shade)
+			var c_hi := midc.lerp(light, 0.25 + 0.6 * shade)
+			_smooth_blob(b, fc, Vector3(fr, fr * 0.82, fr), 5, 1, c_lo, c_hi,
+				1.1 + 0.9 * float(k) + phase, 0.16, -1000.0)
+		_smooth_blob(b, top_c + Vector3(0.0, 0.016, 0.0),
+			Vector3(fr_r * 1.08, fr_r * 0.85, fr_r * 1.08), 5, 1,
+			midc, light, phase + 0.8, 0.16, -1000.0)
+	# Узкие листья дугой: [комель, азимут, длина, вынос, полуширина].
+	var leaves: Array = [
+		[Vector3(0.010, 0.008, 0.012), 0.60, 0.200, 0.105, 0.013],
+		[Vector3(-0.010, 0.008, -0.012), 2.60, 0.180, 0.125, 0.012],
+		[Vector3(0.004, 0.008, -0.006), 4.40, 0.160, 0.095, 0.012],
+		[Vector3(0.032, 0.175, 0.016), 1.55, 0.150, 0.090, 0.011],
+		[Vector3(-0.036, 0.190, -0.022), 4.05, 0.140, 0.080, 0.011],
+		[Vector3(0.004, 0.125, 0.040), 0.15, 0.130, 0.080, 0.010],
+		[Vector3(0.050, 0.300, 0.018), 1.40, 0.120, 0.075, 0.010],
+		[Vector3(-0.056, 0.290, -0.037), 4.20, 0.115, 0.070, 0.010],
+		[Vector3(0.003, 0.260, 0.070), 0.45, 0.110, 0.065, 0.009]]
+	for i in leaves.size():
+		var lspec: Array = leaves[i]
+		var a: float = lspec[1]
+		var out := Vector3(sin(a), 0.0, cos(a))
+		var side_a := a + 0.6 * sin(float(i) * 1.9 + 0.5)
+		var side := Vector3(sin(side_a), 0.0, cos(side_a))
+		var length: float = lspec[2]
+		var tone := 0.93 + 0.10 * sin(float(i) * 1.7 + 0.3)
+		_blade_c(b, lspec[0], out, side, length * 0.85, lspec[3], length * 0.22, lspec[4],
+			_shade(leaf_low, tone), _shade(leaf_mid, tone), _shade(leaf_tip, tone))
 	return _finish_colored(b)
 
 
@@ -1731,85 +1900,114 @@ static func make_pine_tree_mesh() -> ArrayMesh:
 	return _finish_colored(b)
 
 
-## Берёза: изогнутый белый ствол с тёмными чёрточками, три ветви в крону и
-## шесть пушистых округлых кластеров листвы. ~6.65 м, 442 треугольника.
+## Берёза: белёсый ствол с чёрными поясами-чечевичками и тёмным комлем,
+## развилка на три ветви и воздушная крона из одиннадцати небольших
+## оливково-золотистых кластеров с просветами и свисающими веточками.
+## ~6.5 м, ~540 треугольников.
 static func make_birch_tree_mesh() -> ArrayMesh:
 	var b := ColorBuilder.new()
-	var white := Color(0.90, 0.87, 0.78)
-	var cream := Color(0.79, 0.76, 0.68)
-	var mark := Color(0.23, 0.20, 0.18)
-	# Ствол: плавная S-образная дуга, комель с расширением, вершина в кроне.
-	var ys: Array[float] = [0.0, 0.30, 0.95, 1.65, 2.35, 3.05, 3.75, 4.45, 4.85]
-	var radii: Array[float] = [0.235, 0.175, 0.150, 0.135, 0.120, 0.105, 0.090, 0.075, 0.0]
+	var bark_light := Color(0.57, 0.55, 0.49)
+	var bark_cream := Color(0.48, 0.46, 0.40)
+	var bark_dark := Color(0.09, 0.08, 0.075)
+	var bark_mid := Color(0.27, 0.24, 0.20)
+	# Ствол: лёгкая S-дуга, тёмный комель, вершина теряется в кроне.
+	var ys: Array[float] = [0.0, 0.22, 0.70, 1.25, 1.80, 2.35, 2.85, 3.32]
+	var radii: Array[float] = [0.235, 0.175, 0.142, 0.128, 0.114, 0.100, 0.084, 0.0]
 	var centers: Array[Vector3] = []
-	var cols: Array[Color] = []
-	for i in ys.size():
-		var y := ys[i]
-		centers.append(Vector3(0.17 * sin(y * 0.62), y, 0.05 * sin(y * 0.8)))
-		if i == 0:
-			cols.append(mark.lerp(cream, 0.25))
-		elif i == ys.size() - 1:
-			cols.append(white)
-		else:
-			cols.append(white if i % 2 == 1 else cream.lerp(white, 0.55))
-	_loft_c(b, Transform3D.IDENTITY, centers, radii, 8, cols, 0.06)
-	# Чёрточки: косые тёмные штрихи-линзы, облегающие кору.
-	var dashes: Array[Vector3] = [
-		Vector3(0.55, 0.6, 0.40), Vector3(0.86, 2.9, 0.30), Vector3(1.22, 4.5, 0.48),
-		Vector3(1.62, 1.5, 0.34), Vector3(1.98, 3.6, 0.44), Vector3(2.42, 5.4, 0.30),
-		Vector3(2.78, 0.9, 0.42), Vector3(3.14, 2.35, 0.38), Vector3(3.50, 4.7, 0.46),
-		Vector3(3.86, 1.15, 0.34), Vector3(4.16, 3.3, 0.38)]
+	for y in ys:
+		centers.append(Vector3(0.15 * sin(y * 0.62), y, 0.05 * sin(y * 0.8)))
+	_loft_c(b, Transform3D.IDENTITY, centers, radii, 8,
+		[bark_dark, bark_mid, bark_cream, bark_light, bark_cream, bark_light,
+			bark_cream, bark_light], 0.07)
+	# Радиус ствола на высоте y: (x центра, z центра, радиус).
+	var trunk_at := func(y: float) -> Vector3:
+		for i in ys.size() - 1:
+			if y >= ys[i] and y <= ys[i + 1]:
+				var r := lerpf(radii[i], radii[i + 1], (y - ys[i]) / (ys[i + 1] - ys[i]))
+				return Vector3(0.15 * sin(y * 0.62), 0.05 * sin(y * 0.8), r)
+		return Vector3(0.15 * sin(y * 0.62), 0.05 * sin(y * 0.8), 0.0)
+	# Чёрные пояса коры: кольца-«чулки» вокруг ствола разной толщины.
+	var bands: Array[Vector2] = [Vector2(0.46, 0.070), Vector2(0.92, 0.036),
+		Vector2(1.42, 0.080), Vector2(2.02, 0.042), Vector2(2.52, 0.064),
+		Vector2(2.98, 0.048)]
+	for bi in bands.size():
+		var by := bands[bi].x
+		var bh := bands[bi].y
+		var lo: Vector3 = trunk_at.call(by - bh)
+		var hi: Vector3 = trunk_at.call(by + bh)
+		var col := _shade(bark_dark, 0.9 + 0.22 * _hash01(bi, 7))
+		_loft_c(b, Transform3D.IDENTITY,
+			[Vector3(lo.x, by - bh, lo.y), Vector3(hi.x, by + bh, hi.y)],
+			[lo.z + 0.011, hi.z + 0.011], 7, [col, col])
+	# Чечевички: косые тёмные штрихи-линзы, облегающие кору.
+	var dashes: Array[Vector3] = [Vector3(0.62, 0.55, 0.42), Vector3(1.12, 2.90, 0.34),
+		Vector3(1.68, 4.50, 0.40), Vector3(2.25, 1.50, 0.44), Vector3(2.72, 3.60, 0.36),
+		Vector3(3.02, 5.40, 0.30), Vector3(1.22, 0.20, 0.36), Vector3(2.55, 4.90, 0.40)]
 	for di in dashes.size():
 		var dash := dashes[di]
 		var y := dash.x
-		var r := 0.0
-		for i in ys.size() - 1:
-			if y >= ys[i] and y <= ys[i + 1]:
-				r = lerpf(radii[i], radii[i + 1], (y - ys[i]) / (ys[i + 1] - ys[i]))
-				break
-		r += 0.007
-		var cx := 0.17 * sin(y * 0.62)
-		var cz := 0.05 * sin(y * 0.8)
+		var tr: Vector3 = trunk_at.call(y)
+		var r := tr.z + 0.009
 		var az := dash.y
 		var half := dash.z
-		var half_h := 0.024 + 0.010 * sin(float(di) * 1.7)
-		var col := _shade(mark, 0.88 + 0.22 * sin(float(di) * 2.3))
+		var half_h := 0.020 + 0.010 * absf(sin(float(di) * 1.7))
+		var col := _shade(bark_dark, 0.9 + 0.22 * _hash01(di, 13))
 		var corners: Array[Vector3] = []
 		var norms: Array[Vector3] = []
 		for corner in [[-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0], [1.0, -1.0]]:
 			var da: float = float(corner[0]) * half
 			var a := az + da
 			var cy: float = y + da * half * 0.55 + float(corner[1]) * half_h
-			corners.append(Vector3(cx + sin(a) * r, cy, cz + cos(a) * r))
+			corners.append(Vector3(tr.x + sin(a) * r, cy, tr.y + cos(a) * r))
 			norms.append(Vector3(sin(a), 0.0, cos(a)))
 		var outv: Vector3 = norms[0] + norms[2]
 		b.tri(corners[0], corners[1], corners[2], outv, norms[0], norms[1], norms[2], col, col, col)
 		b.tri(corners[0], corners[2], corners[3], outv, norms[0], norms[2], norms[3], col, col, col)
-	# Три ветви: из ствола в глубь кроны (концы скрыты в кластерах листвы).
-	var branch_cols: Array[Color] = [cream.darkened(0.38), cream.darkened(0.12), cream]
+	# Три ветви: развилка из ствола, концы теряются в кластерах листвы.
+	var branch_cols: Array[Color] = [bark_cream.darkened(0.18), bark_cream, bark_light]
 	var branches: Array = [
-		[Vector3(0.166, 2.85, 0.038), Vector3(0.42, 3.72, 0.14), Vector3(0.88, 4.74, 0.26)],
-		[Vector3(0.158, 3.15, 0.029), Vector3(-0.25, 3.98, -0.08), Vector3(-0.82, 4.92, -0.15)],
-		[Vector3(0.145, 3.42, 0.020), Vector3(0.26, 4.16, -0.32), Vector3(0.18, 4.92, -0.68)]]
+		[Vector3(0.14, 2.60, 0.04), Vector3(0.42, 3.75, 0.14), Vector3(0.92, 4.78, 0.26)],
+		[Vector3(0.16, 2.84, 0.04), Vector3(-0.30, 4.00, -0.08), Vector3(-0.86, 4.96, -0.16)],
+		[Vector3(0.15, 3.00, 0.03), Vector3(0.28, 4.22, -0.24), Vector3(0.22, 5.05, -0.54)]]
 	for br in branches:
-		_loft_c(b, Transform3D.IDENTITY, [br[0], br[1], br[2]], [0.066, 0.048, 0.028], 5,
-			branch_cols, 0.05)
-	# Крона: [центр, радиусы, сегменты, кольца, тон] — округлые пушистые кластеры.
-	# Сегментов 6: кластеры перекрывают друг друга, грани силуэта не читаются.
+		_loft_c(b, Transform3D.IDENTITY, [br[0], br[1], br[2]], [0.070, 0.042, 0.0], 5,
+			[branch_cols[0], branch_cols[1], branch_cols[2]], 0.06)
+	# Крона: одиннадцать небольших кластеров с просветами — от тёмной оливы
+	# в тени до тёплой золотистой листвы на макушке; не белые.
+	var crown_low := Color(0.085, 0.115, 0.04)
+	var crown_mid := Color(0.24, 0.285, 0.085)
+	var crown_hi := Color(0.44, 0.42, 0.125)
+	# [центр, радиусы, сегменты, кольца, тон].
 	var lobes: Array = [
-		[Vector3(0.05, 5.15, 0.0), Vector3(1.22, 0.98, 1.16), 6, 3, Color(0.50, 0.54, 0.20)],
-		[Vector3(0.12, 5.86, -0.06), Vector3(0.92, 0.81, 0.88), 6, 3, Color(0.72, 0.64, 0.23)],
-		[Vector3(1.05, 4.98, 0.20), Vector3(0.92, 0.80, 0.88), 6, 3, Color(0.66, 0.59, 0.19)],
-		[Vector3(-0.98, 5.10, -0.15), Vector3(0.95, 0.84, 0.90), 6, 2, Color(0.48, 0.53, 0.20)],
-		[Vector3(0.10, 4.55, -0.78), Vector3(0.90, 0.72, 0.84), 6, 2, Color(0.43, 0.48, 0.18)],
-		[Vector3(-0.10, 4.40, 0.70), Vector3(0.88, 0.68, 0.82), 6, 2, Color(0.62, 0.55, 0.18)]]
+		[Vector3(0.04, 6.02, 0.00), Vector3(0.66, 0.52, 0.62), 6, 2, 0.92],
+		[Vector3(0.78, 5.38, 0.22), Vector3(0.56, 0.44, 0.52), 5, 2, 0.72],
+		[Vector3(-0.80, 5.46, -0.16), Vector3(0.58, 0.46, 0.54), 5, 2, 0.64],
+		[Vector3(0.10, 5.18, 0.72), Vector3(0.54, 0.42, 0.50), 5, 2, 0.84],
+		[Vector3(-0.10, 5.10, -0.74), Vector3(0.56, 0.42, 0.50), 5, 2, 0.58],
+		[Vector3(1.28, 4.88, -0.06), Vector3(0.44, 0.34, 0.40), 5, 2, 0.60],
+		[Vector3(-1.26, 4.96, 0.08), Vector3(0.44, 0.35, 0.40), 5, 2, 0.70],
+		[Vector3(0.62, 5.02, -0.60), Vector3(0.46, 0.36, 0.42), 5, 2, 0.50],
+		[Vector3(-0.58, 5.04, 0.56), Vector3(0.46, 0.36, 0.42), 5, 2, 0.78],
+		[Vector3(0.24, 5.52, -0.42), Vector3(0.42, 0.34, 0.38), 5, 2, 0.66],
+		[Vector3(-0.34, 5.60, 0.40), Vector3(0.44, 0.34, 0.40), 5, 2, 0.88]]
 	for i in lobes.size():
 		var spec: Array = lobes[i]
-		var center: Vector3 = spec[0]
-		var radii_l: Vector3 = spec[1]
-		var tone: Color = spec[4]
-		_smooth_blob(b, center, radii_l, int(spec[2]), int(spec[3]),
-			tone.darkened(0.30), tone.lightened(0.15), 0.7 + 1.1 * float(i), 0.09)
+		var tone: float = spec[4]
+		_smooth_blob(b, spec[0], spec[1], int(spec[2]), int(spec[3]),
+			crown_low.lerp(crown_mid, tone * 0.5), crown_mid.lerp(crown_hi, 0.15 + tone * 0.72),
+			0.7 + 1.1 * float(i), 0.14, 0.0)
+	# Свисающие веточки-серёжки под кластерами: тонкий прутик с листком на конце.
+	var strands: Array = [
+		[Vector3(0.36, 5.18, 0.46), Vector3(0.40, 4.98, 0.50), Vector3(0.46, 4.76, 0.52)],
+		[Vector3(-0.52, 5.10, -0.44), Vector3(-0.57, 4.90, -0.47), Vector3(-0.63, 4.68, -0.49)],
+		[Vector3(1.06, 4.74, 0.22), Vector3(1.12, 4.54, 0.26), Vector3(1.19, 4.32, 0.28)]]
+	for st in strands:
+		var tip: Vector3 = st[2]
+		_loft_c(b, Transform3D.IDENTITY, [st[0], st[1], tip], [0.016, 0.011, 0.0], 3,
+			[crown_mid, crown_mid.lerp(crown_hi, 0.4), crown_hi])
+		var side := Vector3(1.0, 0.0, 0.0) + Vector3(0.0, 0.0, 0.6 if tip.x > 0.0 else -0.6)
+		_diamond_leaf(b, tip, tip + Vector3(side.x * 0.045, -0.085, side.z * 0.045), 0.022, 0.0,
+			crown_mid.lerp(crown_hi, 0.35), crown_hi, Vector3.UP)
 	return _finish_colored(b)
 
 
@@ -1832,74 +2030,111 @@ static func _ridge(a: float, count: int, phase: float, power: float) -> float:
 	return pow(1.0 - absf(sin(a * float(count) * 0.5 + phase)), power)
 
 
-## Цвет грани: узкая хвойная кромка -> три тона сланца -> молочный снег.
-## side — разворот грани вдоль хребта (-1..1), height и snow_line — в метрах.
+## Цвет грани хребта: тёмная сине-зелёная тайга у подошвы -> серо-каменные
+## склоны -> холодный снег (серо-голубой, не кипенно-белый).
+## height и snow_line — в метрах, side — разворот грани вдоль хребта (-1..1),
+## noise — разнобой 0..1.
 static func _mountain_color(height: float, side: float, snow_line: float, noise: float) -> Color:
 	if height > snow_line:
 		if side < -0.25:
-			return Color(0.76, 0.81, 0.89)
-		return Color(0.95, 0.96, 0.97) if noise > 0.3 else Color(0.87, 0.90, 0.94)
-	if height < 8.5 + 1.5 * (noise - 0.5):
-		return Color(0.20, 0.29, 0.21) if noise < 0.6 else Color(0.34, 0.32, 0.27)
+			return Color(0.33, 0.40, 0.56)
+		if side > 0.25 and noise > 0.45:
+			return Color(0.60, 0.65, 0.74)
+		return Color(0.48, 0.55, 0.68) if noise > 0.4 else Color(0.40, 0.47, 0.62)
+	if height < 9.0 + 2.0 * (noise - 0.5):
+		return Color(0.11, 0.19, 0.15) if noise < 0.62 else Color(0.20, 0.20, 0.18)
 	var tone := side + 0.7 * (noise - 0.5)
-	if tone < -0.18:
-		return Color(0.29, 0.32, 0.37)
-	if tone > 0.22:
-		return Color(0.60, 0.61, 0.63)
-	return Color(0.43, 0.45, 0.49)
+	if tone < -0.20:
+		return Color(0.15, 0.19, 0.25)
+	if tone > 0.24:
+		return Color(0.36, 0.38, 0.42)
+	return Color(0.24, 0.27, 0.32)
 
 
-## Замкнутый скалистый хребет со снежными пиками вокруг начала координат,
-## 2160 треугольников. radius — расстояние до гребня; подножие на y = -3,
-## гребень от ~25 м, пики до ~62 м (высоты масштабируются вместе с radius).
+## Замкнутый горный массив вокруг долины в три яруса: передний невысокий
+## хребет, главный снежный хребет с пиками и седловинами и задний хребет;
+## у склонов есть толщина и внешний спуск, а не бумажная стенка.
+## 3600 треугольников. radius — расстояние до гребня главного хребта;
+## подножия на y = -3, передний гребень от ~12 м, главный от ~25 м,
+## пики до ~60 м (высоты масштабируются вместе с radius).
 ## recesses: [{angle, half_angle, push}] — локально отодвинуть склон от порталов.
 static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = []) -> ArrayMesh:
 	var b := ColorBuilder.new()
 	var segments := 120
 	var scale := radius / 115.0
 	var step := TAU / float(segments)
-	# Ряды от долины наружу: (смещение от гребня в долях radius, доля высоты гребня).
-	var rows: Array[Vector2] = [Vector2(-0.200, 0.0), Vector2(-0.166, 0.12),
-		Vector2(-0.132, 0.20), Vector2(-0.102, 0.37), Vector2(-0.070, 0.46),
-		Vector2(-0.042, 0.70), Vector2(-0.018, 0.77), Vector2(0.006, 1.0),
-		Vector2(0.062, 0.56), Vector2(0.130, 0.0)]
-	var summit_row := 7
-	# Главные пики: (номер сегмента, высота над хребтом, полуширина в сегментах).
-	var peaks: Array[Vector3] = [Vector3(7, 25.0, 9.0), Vector3(14, 13.0, 6.0),
+	# Ряды поперёк кольца: смещение от главного гребня в долях radius.
+	# Гребни: передний (-0.075), главный (+0.004), задний (+0.078).
+	var offs: Array[float] = [-0.200, -0.176, -0.148, -0.118, -0.094, -0.075, -0.046,
+		-0.020, 0.004, 0.026, 0.044, 0.062, 0.078, 0.102, 0.124, 0.150]
+	var row_count := offs.size()
+	var front_row := 5
+	var main_row := 8
+	var back_row := 12
+	# Полуширины скатов хребтов в долях radius: соседние хребты сходятся в седловинах.
+	var front_w := 0.095
+	var main_w := 0.070
+	var back_w := 0.066
+	# Пики: (номер сегмента, высота над хребтом, полуширина в сегментах).
+	var main_peaks: Array[Vector3] = [Vector3(7, 25.0, 9.0), Vector3(14, 13.0, 6.0),
 		Vector3(27, 17.0, 7.0), Vector3(43, 29.0, 11.0), Vector3(50, 16.0, 6.0),
 		Vector3(61, 21.0, 8.0), Vector3(76, 27.0, 10.0), Vector3(89, 14.0, 6.0),
 		Vector3(99, 30.0, 10.0), Vector3(111, 18.0, 7.0)]
+	# Передний хребет: свои невысокие вершины, не совпадающие с главными пиками.
+	var front_peaks: Array[Vector3] = [Vector3(4, 8.0, 5.0), Vector3(21, 6.0, 4.0),
+		Vector3(35, 10.0, 6.0), Vector3(56, 7.0, 5.0), Vector3(70, 11.0, 6.0),
+		Vector3(84, 7.0, 4.0), Vector3(104, 9.0, 5.0), Vector3(116, 8.0, 5.0)]
+	# Задний хребет: выше переднего, но ниже главных пиков.
+	var back_peaks: Array[Vector3] = [Vector3(11, 15.0, 7.0), Vector3(24, 10.0, 5.0),
+		Vector3(39, 14.0, 6.0), Vector3(52, 19.0, 8.0), Vector3(66, 12.0, 6.0),
+		Vector3(82, 15.0, 6.0), Vector3(95, 10.0, 5.0), Vector3(108, 17.0, 7.0)]
+	var peak_sum := func(a: float, peaks: Array) -> float:
+		var total := 0.0
+		for peak in peaks:
+			var distance := absf(angle_difference(a, step * peak.x))
+			var near := maxf(0.0, 1.0 - distance / (step * peak.z))
+			total = maxf(total, float(peak.y) * pow(near, 1.5))
+		return total
 	var grid: Array = []
 	var crests := PackedFloat32Array()
 	for i in segments:
 		var a := step * float(i)
-		var crest := 24.0 + 2.5 * sin(3.0 * a + 1.3) + 7.0 * _ridge(a, 13, 0.4, 1.5) \
-			+ 4.5 * _ridge(a, 29, 1.7, 1.2) + 4.0 * (_hash01(i, 41) - 0.5)
-		var summit := 0.0
-		for peak in peaks:
-			var distance := absf(angle_difference(a, step * peak.x))
-			var near := maxf(0.0, 1.0 - distance / (step * peak.z))
-			summit = maxf(summit, peak.y * pow(near, 1.5))
-		crest = (crest + summit) * scale
-		crests.append(crest)
+		var h_front := ((11.5 + 2.0 * sin(4.0 * a + 0.9) + 4.0 * _ridge(a, 9, 0.8, 1.4) \
+			+ 2.5 * _ridge(a, 21, 2.3, 1.1) + 2.5 * (_hash01(i, 31) - 0.5)) \
+			+ float(peak_sum.call(a, front_peaks))) * scale
+		var h_main := ((24.0 + 2.5 * sin(3.0 * a + 1.3) + 7.0 * _ridge(a, 13, 0.4, 1.5) \
+			+ 4.5 * _ridge(a, 29, 1.7, 1.2) + 4.0 * (_hash01(i, 41) - 0.5)) \
+			+ float(peak_sum.call(a, main_peaks))) * scale
+		var h_back := ((17.0 + 2.5 * sin(5.0 * a + 2.4) + 5.0 * _ridge(a, 11, 1.6, 1.5) \
+			+ 3.0 * _ridge(a, 23, 0.4, 1.2) + 3.0 * (_hash01(i, 53) - 0.5)) \
+			+ float(peak_sum.call(a, back_peaks))) * scale
+		crests.append(maxf(h_main, maxf(h_front, h_back)) / scale)
 		var column: Array[Vector3] = []
-		for r in rows.size():
-			var offset := rows[r].x * radius
+		for r in row_count:
+			var offset := offs[r] * radius
 			var angle := a
 			var y := -3.0
-			if r > 0 and r < rows.size() - 1:
-				# Косые контрфорсы и кулуары: выступ к долине и по высоте.
-				var spur := _ridge(a, 17, float(r) * 0.33, 1.3)
-				y = crest * rows[r].y
-				if r != summit_row:
+			if r > 0 and r < row_count - 1:
+				# Высота — верх огибающей трёх хребтов: между ними седловины.
+				var tf := maxf(0.0, 1.0 - absf(offs[r] + 0.075) / front_w)
+				var tm := maxf(0.0, 1.0 - absf(offs[r] - 0.004) / main_w)
+				var tb := maxf(0.0, 1.0 - absf(offs[r] - 0.078) / back_w)
+				y = maxf(h_front * tf, maxf(h_main * tm, h_back * tb))
+				if r != front_row and r != main_row and r != back_row:
+					# Косые контрфорсы и кулуары: выступ к долине и по высоте.
+					var spur := _ridge(a, 17, float(r) * 0.33, 1.3)
 					angle += step * 0.7 * (_hash01(i, r + 5) - 0.5)
 					offset += radius * (0.009 * (_hash01(i, r) - 0.5) - 0.020 * spur)
-					y *= 0.86 + 0.34 * spur + 0.16 * (_hash01(i, r + 11) - 0.5)
+					y *= 0.84 + 0.34 * spur + 0.18 * (_hash01(i, r + 11) - 0.5)
+				else:
+					# Гребни чуть пилят по высоте и уходят вбок, чтобы не быть линейкой.
+					angle += step * 0.22 * (_hash01(i, r + 9) - 0.5)
+					y *= 0.95 + 0.10 * _hash01(i, r + 3)
 			column.append(Vector3(sin(angle) * (radius + offset), y,
 				cos(angle) * (radius + offset)))
 		grid.append(column)
 	# Локальные выемки у порталов: нижние и средние ряды отодвигаются по
-	# радиусу, чтобы склон не влезал в тоннель; гребень и высоты не трогаем.
+	# радиусу, чтобы склон не влезал в тоннель; гребни и высоты не трогаем.
 	for i in segments:
 		var a := step * float(i)
 		for recess in recesses:
@@ -1913,39 +2148,37 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 			# all_rows — подвинуть весь столбец (включая подошвы): нужно, чтобы
 			# увести подножие хребта от города, а не только средние ряды склона.
 			var all_rows := bool(recess.get("all_rows", false))
-			for r in range(0 if all_rows else 1, rows.size() if all_rows else rows.size() - 1):
+			for r in range(0 if all_rows else 1, row_count if all_rows else row_count - 1):
 				var v: Vector3 = grid[i][r]
 				grid[i][r] = v + dir * push
 	for i in segments:
 		var next := (i + 1) % segments
 		var a := step * (float(i) + 0.5)
-		var radial := Vector3(sin(a), 0.0, cos(a))
 		var tangent := Vector3(cos(a), 0.0, -sin(a))
-		var crest := (crests[i] + crests[next]) * 0.5
-		for r in rows.size() - 1:
+		var local_crest: float = (crests[i] + crests[next]) * 0.5
+		for r in row_count - 1:
 			var p: Vector3 = grid[i][r]
 			var q: Vector3 = grid[next][r]
 			var u: Vector3 = grid[next][r + 1]
 			var v: Vector3 = grid[i][r + 1]
 			var faces: Array = [[p, q, u], [p, u, v]] if (i + r) % 2 == 0 else [[p, q, v], [q, u, v]]
-			var outward := Vector3.UP + radial * (-0.8 if r < summit_row else 0.8)
 			for f in 2:
 				var face: Array = faces[f]
 				var p0: Vector3 = face[0]
 				var p1: Vector3 = face[1]
 				var p2: Vector3 = face[2]
 				var n := (p1 - p0).cross(p2 - p0).normalized()
-				if n.dot(outward) < 0.0:
+				if n.y < 0.0:
 					n = -n
 				var height := (p0.y + p1.y + p2.y) / 3.0
 				var noise := _hash01(i * 2 + f, r + 23)
-				# Снег: выше рваной границы, на высоких пиках спускается по склону.
-				var snow_line := clampf(crest * 0.64, 23.0 * scale, 33.0 * scale) \
-					+ 7.0 * scale * (_hash01(i * 2 + f, r + 57) - 0.5)
+				# Снег: выше рваной границы; на высоких пиках граница поднимается.
+				var snow_line := clampf(local_crest * 0.66, 21.0, 35.0) \
+					+ 6.0 * (_hash01(i * 2 + f, r + 57) - 0.5)
 				var color := _mountain_color(height / scale, n.dot(tangent),
-					snow_line / scale, noise) * (0.95 + 0.08 * noise)
+					snow_line, noise) * (0.94 + 0.10 * noise)
 				color.a = 1.0
-				_flat_tri(b, p0, p1, p2, outward, color, color, color)
+				_flat_tri(b, p0, p1, p2, n, color, color, color)
 	return _finish_colored(b)
 
 
@@ -1968,32 +2201,30 @@ static func _merge_colored(builder: Builder) -> ArrayMesh:
 	return _finish_colored(merged)
 
 
-## Колодец ~1.9 × 2.35 × 1.4 м: каменный сруб, двускатный козырёк, ворот и ведро.
-## Тот же силуэт, но с гладкой сегментацией: кольцо сруба — 32 сегмента, стойки и
-## ворот — тела вращения, кровля — черепица, ведро — 24 сегмента с трубой-дужкой.
+## Колодец ~1.9 × 2.35 × 1.4 м: деревянный сруб в три венца, дубовый обод, двускатный
+## козырёк с терракотовой черепицей, ворот в железных обручах и ведро с дужкой.
 static func build_well() -> Node3D:
 	var b := Builder.new()
-	var seg := 32
-	var turn := Vector3(0.0, 180.0 / float(seg), 0.0)
-	# Кладка: полое кольцо сруба с лёгким пузом, фасками и скруглённой кромкой.
-	b.lathe("steel", Vector3.ZERO, [
-		Vector2(0.615, 0.0), Vector2(0.635, 0.055), Vector2(0.625, 0.200),
-		Vector2(0.605, 0.500), Vector2(0.585, 0.635), Vector2(0.565, 0.660),
-		Vector2(0.475, 0.660), Vector2(0.448, 0.648), Vector2(0.440, 0.600),
-		Vector2(0.440, 0.300),
-	], seg, turn, false, false)
-	# Светлый валик-венец сверху сруба (округлый профиль).
-	b.lathe("linen", Vector3.ZERO, [
-		Vector2(0.648, 0.635), Vector2(0.660, 0.660), Vector2(0.655, 0.730),
-		Vector2(0.635, 0.775), Vector2(0.600, 0.785), Vector2(0.480, 0.785),
-		Vector2(0.440, 0.778), Vector2(0.422, 0.755), Vector2(0.425, 0.705),
-		Vector2(0.432, 0.660),
-	], seg, turn, false, false)
+	var seg := 16
+	# Сруб: тёмная основа, три венца брёвен (тёплое дерево) и дубовый обод сверху.
+	b.lathe("dark", Vector3.ZERO, [
+		Vector2(0.600, 0.0), Vector2(0.585, 0.40), Vector2(0.565, 0.76),
+		Vector2(0.500, 0.785), Vector2(0.475, 0.770), Vector2(0.465, 0.40),
+	], seg, Vector3.ZERO, false, false)
+	for i in 3:
+		b.lathe("oak" if i % 2 == 0 else "pine", Vector3(0.0, 0.015 + 0.245 * float(i), 0.0), [
+			Vector2(0.590, 0.0), Vector2(0.625, 0.045), Vector2(0.635, 0.110),
+			Vector2(0.625, 0.175), Vector2(0.590, 0.220),
+		], seg, Vector3.ZERO, false, false)
+	b.lathe("oak", Vector3(0.0, 0.735, 0.0), [
+		Vector2(0.655, 0.0), Vector2(0.665, 0.025), Vector2(0.650, 0.055),
+		Vector2(0.500, 0.062), Vector2(0.462, 0.050), Vector2(0.462, 0.0),
+	], seg, Vector3.ZERO, false, false)
 	# Тёмная вода: несколько концентрических колец для плотной сетки.
 	b.lathe("blue", Vector3(0.0, 0.40, 0.0), [
-		Vector2(0.452, 0.0), Vector2(0.34, 0.0), Vector2(0.22, 0.0),
+		Vector2(0.470, 0.0), Vector2(0.34, 0.0), Vector2(0.22, 0.0),
 		Vector2(0.11, 0.0), Vector2(0.0, 0.001),
-	], seg, turn, false, false)
+	], seg, Vector3.ZERO, false, false)
 
 	# Стойки — круглые точеные столбы с утолщением у основания и под кровлей.
 	for x: float in [-0.70, 0.70]:
@@ -2002,82 +2233,80 @@ static func build_well() -> Node3D:
 			Vector2(0.055, 0.600), Vector2(0.060, 1.200), Vector2(0.055, 1.800),
 			Vector2(0.062, 2.100), Vector2(0.074, 2.190), Vector2(0.068, 2.280),
 			Vector2(0.0, 2.290),
-		], 16, Vector3.ZERO, true, false)
+		], 12, Vector3.ZERO, true, false)
 	# Верхняя круглая связь между стойками.
-	b.cyl("oak", Vector3(0.0, 1.86, 0.0), 0.050, 0.050, 1.52, 16, Vector3(0.0, 0.0, 90.0))
+	b.cyl("oak", Vector3(0.0, 1.86, 0.0), 0.050, 0.050, 1.52, 12, Vector3(0.0, 0.0, 90.0))
 	for x: float in [-0.76, 0.76]:
-		b.ball("oak", Vector3(x, 1.86, 0.0), Vector3(0.058, 0.058, 0.058), 12, 6)
+		b.ball("oak", Vector3(x, 1.86, 0.0), Vector3(0.058, 0.058, 0.058), 8, 4)
 
-	# Двускатная крыша: плиты, ряд черепицы поверх и светлые причелины.
+	# Двускатная крыша: тёмные плиты, дранка тёплым дубом и дубовые причелины.
 	var pitch := 34.0
-	var cols := 9
+	var cols := 7
 	var rows := 3
 	var tile_w := 1.78 / float(cols)
 	for side: float in [-1.0, 1.0]:
 		var tilt := side * pitch
 		var tilt_basis := Basis.from_euler(Vector3(deg_to_rad(tilt), 0.0, 0.0))
 		var slab_center := Vector3(0.0, 2.08, side * 0.36)
-		b.box("red", slab_center, Vector3(1.82, 0.07, 0.90), Vector3(tilt, 0.0, 0.0))
+		b.box("dark", slab_center, Vector3(1.82, 0.07, 0.90), Vector3(tilt, 0.0, 0.0))
 		for row in rows:
-			var lz := -0.28 + float(row) * 0.28
+			var lz := -0.30 + float(row) * 0.29
 			for col in cols:
 				var lx := -0.89 + (float(col) + 0.5) * tile_w
-				var tile_center: Vector3 = slab_center + tilt_basis * Vector3(lx, 0.043, lz)
-				b.box("red", tile_center, Vector3(tile_w - 0.008, 0.016, 0.265),
+				var tile_center: Vector3 = slab_center + tilt_basis * Vector3(lx, 0.045, lz)
+				b.box("oak", tile_center, Vector3(tile_w - 0.012, 0.02, 0.275),
 					Vector3(tilt, 0.0, 0.0))
-		b.box("birch", Vector3(0.0, 1.83, side * 0.73), Vector3(1.86, 0.08, 0.05),
+		b.box("oak", Vector3(0.0, 1.83, side * 0.73), Vector3(1.86, 0.08, 0.05),
 			Vector3(tilt, 0.0, 0.0))
 	# Круглый конёк-бревно с шарами на концах.
-	b.cyl("dark", Vector3(0.0, 2.34, 0.0), 0.060, 0.060, 1.90, 16, Vector3(0.0, 0.0, 90.0))
+	b.cyl("dark", Vector3(0.0, 2.34, 0.0), 0.060, 0.060, 1.90, 12, Vector3(0.0, 0.0, 90.0))
 	for x: float in [-0.96, 0.96]:
-		b.ball("dark", Vector3(x, 2.34, 0.0), Vector3(0.064, 0.064, 0.064), 12, 6)
+		b.ball("dark", Vector3(x, 2.34, 0.0), Vector3(0.064, 0.064, 0.064), 8, 4)
 
 	# Ворот: точёное бревно с железными обручами и намоткой верёвки.
 	b.lathe("pine", Vector3(0.0, 1.38, 0.0), [
 		Vector2(0.075, -0.65), Vector2(0.090, -0.60), Vector2(0.086, -0.56),
 		Vector2(0.086, 0.56), Vector2(0.090, 0.60), Vector2(0.075, 0.65),
-	], 20, Vector3(0.0, 0.0, 90.0), true, true)
+	], 14, Vector3(0.0, 0.0, 90.0), true, true)
 	for x: float in [-0.56, 0.56]:
-		b.cyl("iron", Vector3(x, 1.38, 0.0), 0.094, 0.094, 0.045, 20, Vector3(0.0, 0.0, 90.0))
-	for i in 5:
-		b.cyl("linen", Vector3(-0.070 + float(i) * 0.026, 1.38, 0.0),
-			0.0915, 0.0915, 0.016, 20, Vector3(0.0, 0.0, 90.0))
-	# Кованая ручка: ось, рычаг, круглая рукоять.
-	b.cyl("iron", Vector3(0.78, 1.38, 0.0), 0.022, 0.022, 0.28, 14, Vector3(0.0, 0.0, 90.0))
-	b.cyl("iron", Vector3(0.88, 1.27, 0.0), 0.020, 0.020, 0.26, 14, Vector3.ZERO)
-	b.ball("iron", Vector3(0.88, 1.14, 0.0), Vector3(0.034, 0.034, 0.034), 12, 6)
-	b.cyl("oak", Vector3(0.95, 1.16, 0.0), 0.028, 0.028, 0.16, 14, Vector3(0.0, 0.0, 90.0))
+		b.cyl("iron", Vector3(x, 1.38, 0.0), 0.094, 0.094, 0.045, 14, Vector3(0.0, 0.0, 90.0))
+	for i in 4:
+		b.cyl("linen", Vector3(-0.040 + float(i) * 0.027, 1.38, 0.0),
+			0.0915, 0.0915, 0.016, 14, Vector3(0.0, 0.0, 90.0))
+	# Кованая ручка: ось, рычаг подлиннее, круглая рукоять.
+	b.cyl("iron", Vector3(0.78, 1.38, 0.0), 0.022, 0.022, 0.28, 10, Vector3(0.0, 0.0, 90.0))
+	b.cyl("iron", Vector3(0.88, 1.23, 0.0), 0.020, 0.020, 0.30, 10, Vector3.ZERO)
+	b.ball("iron", Vector3(0.88, 1.08, 0.0), Vector3(0.034, 0.034, 0.034), 8, 4)
+	b.cyl("oak", Vector3(0.96, 1.10, 0.0), 0.028, 0.028, 0.16, 10, Vector3(0.0, 0.0, 90.0))
 
 	# Верёвка-трос от ворота к ведру и узел.
 	b.tube("linen", [
 		Vector3(0.0, 1.38, 0.086), Vector3(0.0, 1.31, 0.083),
 		Vector3(0.0, 1.23, 0.081), Vector3(0.0, 1.15, 0.080),
-	], 0.010, 8)
-	b.ball("linen", Vector3(0.0, 1.145, 0.080), Vector3(0.020, 0.020, 0.020), 10, 5)
+	], 0.010, 6)
+	b.ball("linen", Vector3(0.0, 1.145, 0.080), Vector3(0.020, 0.020, 0.020), 6, 3)
 
-	# Ведёрко: 24 сегмента, скруглённое дно и венец, железный обруч и дужка-труба.
+	# Ведёрко: 16 сегментов, скруглённое дно и венец, железный обруч и дужка-труба.
 	var bucket := Vector3(0.0, 0.84, 0.08)
 	b.lathe("oak", bucket, [
 		Vector2(0.090, 0.0), Vector2(0.105, 0.012), Vector2(0.118, 0.085),
 		Vector2(0.130, 0.185), Vector2(0.133, 0.200), Vector2(0.122, 0.200),
 		Vector2(0.113, 0.190), Vector2(0.097, 0.060), Vector2(0.084, 0.042),
 		Vector2(0.0, 0.042),
-	], 24, Vector3.ZERO, true, false)
+	], 16, Vector3.ZERO, true, false)
 	b.lathe("iron", bucket + Vector3(0.0, 0.05, 0.0), [
 		Vector2(0.118, 0.0), Vector2(0.128, 0.010), Vector2(0.128, 0.035),
 		Vector2(0.119, 0.048),
-	], 24, Vector3.ZERO, false, false)
+	], 16, Vector3.ZERO, false, false)
 	var handle_points: Array[Vector3] = []
 	var arc: Array[Vector3] = [
-		Vector3(-0.131, 0.186, 0.0), Vector3(-0.122, 0.228, 0.0),
-		Vector3(-0.098, 0.270, 0.0), Vector3(-0.060, 0.300, 0.0),
-		Vector3(0.0, 0.312, 0.0), Vector3(0.060, 0.300, 0.0),
-		Vector3(0.098, 0.270, 0.0), Vector3(0.122, 0.228, 0.0),
-		Vector3(0.131, 0.186, 0.0),
+		Vector3(-0.131, 0.186, 0.0), Vector3(-0.118, 0.238, 0.0),
+		Vector3(-0.080, 0.285, 0.0), Vector3(0.0, 0.312, 0.0), Vector3(0.080, 0.285, 0.0),
+		Vector3(0.118, 0.238, 0.0), Vector3(0.131, 0.186, 0.0),
 	]
 	for p in arc:
 		handle_points.append(bucket + p)
-	b.tube("iron", handle_points, 0.0095, 8)
+	b.tube("iron", handle_points, 0.0095, 6)
 
 	var root := Node3D.new()
 	root.name = "Well"
