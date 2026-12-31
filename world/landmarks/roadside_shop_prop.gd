@@ -87,11 +87,13 @@ func _build_visual() -> void:
 	_sign.name = "Sign"
 	_sign.text = "СВОЯ ЛАВКА"
 	_sign.font_size = 56
-	_sign.pixel_size = 0.0032
+	_sign.pixel_size = 0.0056
 	_sign.modulate = Color(1.0, 0.94, 0.78)
 	_sign.outline_size = 10
 	_sign.outline_modulate = Color(0.12, 0.08, 0.05)
-	_sign.position = Vector3(0.0, 2.44, 0.89)
+	# Корень лавки повёрнут на 180° к дороге (+Z мира), поэтому вывеска смотрит туда же.
+	_sign.position = Vector3(0.0, 2.44, 0.895)
+	_sign.rotation_degrees.y = 180.0
 	_built.add_child(_sign)
 
 

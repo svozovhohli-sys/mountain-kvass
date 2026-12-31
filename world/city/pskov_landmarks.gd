@@ -72,11 +72,15 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, "stone_dark", Vector3(125.4, 0.15, 52.7), Vector3(3.7, 0.3, 1.5))
 	Kit.box(geo, "plaster_white", Vector3(125.4, 1.25, 52.65), Vector3(3.4, 1.9, 1.3))
 	Kit.put(geo, "wood_dark", Vector3(125.4, 1.05, 53.32), Vector3(1.2, 1.9, 0.08), Vector3.ZERO, "box")
-	Kit.put(geo, "wood_dark", Vector3(125.4, 2.05, 53.32), Vector3(0.6, 0.45, 0.08), Vector3.ZERO, "ball")
+	# Арочное завершение двери: веер полотна + клинчатый архивольт (был шар-«ядро»).
+	Kit.arch_fan(geo, "wood_dark", 125.4, 2.0, 53.38, 1.0, 0.6, 0.45, 7)
+	Kit.arch_voussoirs(geo, "white_trim", 125.4, 2.0, 53.33, 1.0, 0.62, 0.45, 0.15, 0.15, 5, true)
 	Kit.prism(geo, "roof_green", Vector3(125.4, 2.9, 52.75), Vector3(3.9, 1.4, 2.2))
 	# Белый щипец с окошком — на передней грани кровли (раньше был утоплен внутрь ската).
 	Kit.prism(geo, "plaster_white", Vector3(125.4, 2.80, 53.86), Vector3(3.3, 1.2, 0.08))
-	Kit.put(geo, "wood_dark", Vector3(125.4, 2.98, 53.92), Vector3(0.36, 0.44, 0.08), Vector3.ZERO, "ball")
+	# Окошко в щипце: белая рамка + тёмное стекло (был коричневый шар-«дыра»).
+	Kit.box(geo, "white_trim", Vector3(125.4, 2.98, 53.91), Vector3(0.46, 0.54, 0.06))
+	Kit.box(geo, "glass", Vector3(125.4, 2.98, 53.95), Vector3(0.28, 0.36, 0.03))
 	Kit.box(geo, "stone", Vector3(125.4, 0.07, 53.5), Vector3(2.4, 0.14, 0.5))
 	return {"name": "Pogankiny", "pos": Vector3(129.0, 5.3, 47.6), "size": Vector3(15.4, 10.6, 11.6)}
 
@@ -101,7 +105,7 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 	# Арочный проём ворот: дубовое полотно-веер и белый клинчатый архивольт.
 	Kit.box(geo, "wood_dark", Vector3(251.8, 1.20, 47.37), Vector3(1.7, 2.2, 0.10))
 	Kit.arch_fan(geo, "wood_dark", 251.8, 2.30, 47.42, 1.0, 0.85, 0.52, 8)
-	Kit.arch_voussoirs(geo, "plaster_white", 251.8, 2.30, 47.35, 1.0, 0.87, 0.52, 0.18, 0.16, 7, true)
+	Kit.arch_voussoirs(geo, "white_trim", 251.8, 2.30, 47.38, 1.0, 0.87, 0.52, 0.20, 0.16, 7, true)
 	# Окна северных фасадов.
 	P.rows(geo, [244.4, 246.6, 248.8], [1.85, 4.85], 47.0, 1.0, 0.75, 1.0, "cream")
 	P.rows(geo, [254.0, 256.0], [2.0, 5.2], 47.0, 1.0, 0.7, 0.9, "cream")
@@ -155,11 +159,12 @@ static func _vasily_church(geo: Dictionary) -> Dictionary:
 	P.rows(geo, [174.6, 178.4], [4.1], 49.0, 1.0, 0.5, 1.4, "cream")
 	Kit.box(geo, "wood_dark", Vector3(176.5, 1.10, 49.04), Vector3(1.0, 2.0, 0.10))
 	Kit.arch_fan(geo, "wood_dark", 176.5, 2.10, 49.09, 1.0, 0.5, 0.34, 6)
-	Kit.arch_voussoirs(geo, "cream", 176.5, 2.10, 49.0, 1.0, 0.52, 0.34, 0.15, 0.15, 5, true)
+	Kit.arch_voussoirs(geo, "white_trim", 176.5, 2.10, 49.03, 1.0, 0.52, 0.34, 0.15, 0.15, 5, true)
 	# Крыльцо на северном фасаде: столбы подведены под скаты навеса.
 	Kit.box(geo, "stone", Vector3(176.5, 0.2, 49.6), Vector3(2.8, 0.4, 1.5))
 	for px: float in [175.1, 177.9]:
-		Kit.box(geo, "wood", Vector3(px, 1.645, 50.2), Vector3(0.12, 2.50, 0.12))
+		Kit.box(geo, "stone_dark", Vector3(px, 0.51, 50.2), Vector3(0.28, 0.22, 0.28))
+		Kit.box(geo, "wood", Vector3(px, 1.70, 50.2), Vector3(0.17, 2.40, 0.17))
 	Kit.prism(geo, "roof_slate", Vector3(176.5, 3.25, 49.55), Vector3(3.1, 0.9, 1.8))
 	return {"name": "VasilyChurch", "pos": Vector3(175.95, 6.8, 46.75), "size": Vector3(9.9, 13.6, 7.7)}
 

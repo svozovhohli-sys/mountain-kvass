@@ -1152,11 +1152,11 @@ func _build_signs() -> void:
 	var holder := Node3D.new()
 	holder.name = "PskovSigns"
 	add_child(holder)
-	_sign(holder, "PogankinySign", "ПОГАНКИНЫ ПАЛАТЫ", Vector3(128.8, 6.55, 52.24), 0.0, 0.0030)
-	_sign(holder, "PostnikovSign", "ДВОР ПОСТНИКОВА", Vector3(247.0, 6.05, 47.08), 0.0, 0.0027)
-	_sign(holder, "PskovGUSign", "ПСКОВГУ", Vector3(217.0, 15.55, 35.14), 0.0, 0.0085)
-	_sign(holder, "SovetovSign", "ДОМ СОВЕТОВ", Vector3(247.0, 11.35, 70.31), 180.0, 0.0038)
-	_sign(holder, "BannerSign", "ОКТЯБРЬСКИЙ ПРОСПЕКТ", Vector3(195.93, 3.68, 59.0), -90.0, 0.0026)
+	_sign(holder, "PogankinySign", "ПОГАНКИНЫ ПАЛАТЫ", Vector3(128.8, 6.55, 52.14), 0.0, 0.0058)
+	_sign(holder, "PostnikovSign", "ДВОР ПОСТНИКОВА", Vector3(247.3, 6.05, 47.14), 0.0, 0.0054)
+	_sign(holder, "PskovGUSign", "ПСКОВГУ", Vector3(217.0, 15.95, 35.14), 0.0, 0.0085)
+	_sign(holder, "SovetovSign", "ДОМ СОВЕТОВ", Vector3(247.0, 11.45, 70.31), 180.0, 0.0066)
+	_sign(holder, "BannerSign", "ОКТЯБРЬСКИЙ ПРОСПЕКТ", Vector3(195.93, 3.68, 59.0), -90.0, 0.0042)
 
 
 func _sign(holder: Node3D, node_name: String, text: String, pos: Vector3, rot_y: float,

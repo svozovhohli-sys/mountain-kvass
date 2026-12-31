@@ -348,12 +348,16 @@ static func hip_roof(geo: Dictionary, mat: String, x: float, z: float, w: float,
 	var tmp := SurfaceTool.new()
 	tmp.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for tri in [[a, b, apex], [b, c, apex], [c, e, apex], [e, a, apex]]:
-		tmp.add_vertex(tri[0])
-		tmp.add_vertex(tri[1])
-		tmp.add_vertex(tri[2])
+		for v: Vector3 in tri:
+			# UV обязателен: иначе формат вершин не совпадает с примитивами
+			# SurfaceTool, и append_from молча теряет крышу (плавающий барабан).
+			tmp.set_uv(Vector2(v.x, v.z))
+			tmp.add_vertex(v)
 	tmp.generate_normals()
 	var mesh := tmp.commit()
-	_tool(geo, mat).append_from(mesh, 0, Transform3D.IDENTITY)
+	# Отдельный доп-меш: append_from нестандартной сетки в общий SurfaceTool
+	# после примитивов молча теряет крышу (проверено в редакторе моделей).
+	(geo["extra"] as Array).append({"mesh": mesh, "mat": mat})
 
 
 ## Печная труба: кирпичный столб с каменной шапкой.
@@ -448,11 +452,16 @@ static func arch_fan(geo: Dictionary, mat: String, x: float, cy: float, z: float
 		var a1 := PI * float(i + 1) / float(segments)
 		var p0 := Vector3(x + cos(a0) * half_w, cy + sin(a0) * rise, z)
 		var p1 := Vector3(x + cos(a1) * half_w, cy + sin(a1) * rise, z)
-		for v: Vector3 in [c, p0, p1]:
+		# Лицевая сторона (front > 0) смотрит в +Z: для неё порядок вершин обратный.
+		var tri: Array = [c, p0, p1] if front < 0.0 else [c, p1, p0]
+		for v: Vector3 in tri:
 			tmp.set_normal(n)
 			tmp.set_uv(Vector2((v.x - x) / maxf(half_w, 0.001), (v.y - cy) / maxf(rise, 0.001)))
 			tmp.add_vertex(v)
-	_tool(geo, mat).append_from(tmp.commit(), 0, Transform3D.IDENTITY)
+	var mesh := tmp.commit()
+	# Отдельным доп-мешем: append_from нестандартной сетки в общий SurfaceTool
+	# после примитивов не рисуется (проверено в редакторе: веер арки пропадал).
+	(geo["extra"] as Array).append({"mesh": mesh, "mat": mat})
 
 
 ## Дверь на фасаде: полотно, косяки, порог-ступень, ручка; canopy — козырёк.
@@ -566,4 +575,12 @@ static func finish(geo: Dictionary, parent: Node, node_name: String) -> Node3D:
 		instance.name = String(key).to_pascal_case()
 		instance.mesh = tool.commit()
 		holder.add_child(instance)
+	var index := 0
+	for extra: Dictionary in geo["extra"]:
+		index += 1
+		var mi := MeshInstance3D.new()
+		mi.name = "Extra%02d" % index
+		mi.mesh = extra["mesh"]
+		mi.material_override = mats[extra["mat"]]
+		holder.add_child(mi)
 	return holder

@@ -90,7 +90,7 @@ const REVIVAL_COLLIDERS: Array = [
 	["b", 188.2, 46.2, 3.3, 2.1, 0.0, 0.6],
 	["b", 207.6, 48.3, 2.3, 2.3, 0.0, 2.1],
 	["b", 207.4, 51.1, 2.3, 2.3, 0.0, 2.1],
-	["c", 217.5, 35.6, 0.5, 0.5, 0.0, 1.0],
+	["c", 207.6, 39.6, 0.5, 0.5, 0.0, 1.0],
 	["b", 166.0, 81.0, 1.9, 0.66, 0.0, 1.0],
 	["b", 322.5, 52.4, 1.9, 0.66, 0.0, 1.0],
 	["b", 288.6, 78.6, 0.16, 0.16, 0.0, 2.3], ["b", 292.4, 78.6, 0.16, 0.16, 0.0, 2.3],
@@ -318,7 +318,7 @@ static func _revival(geo: Dictionary) -> void:
 	_crate(geo, 190.6, 49.2, 0.5, 0.0, 0.2)
 	_barrel(geo, 199.8, 48.3)
 	# ПсковГУ: флагшток с клумбой.
-	_flagpole(geo, 217.5, 35.6)
+	_flagpole(geo, 207.6, 39.6)
 	# Дворы: бельё на верёвках, поленницы, корыта.
 	_clothesline(geo, 150.2, 154.2, 81.6)
 	_clothesline(geo, 205.8, 209.8, 81.4)
@@ -397,8 +397,11 @@ static func _carousel(geo: Dictionary, x: float, z: float) -> void:
 static func _park_swing(geo: Dictionary, x: float, z: float) -> void:
 	for sx in [x - 1.2, x + 1.2]:
 		for sz in [z - 0.45, z + 0.45]:
-			Kit.box(geo, "metal", Vector3(sx, 1.02, sz), Vector3(0.08, 2.04, 0.08),
-				Vector3(0.25 if sz > z else -0.25, 0.0, 0.0))
+			# Верх ноги сходится к оси качелей (z), а не расходится: иначе
+			# A-образные стойки не достают до перекладины.
+			var lean := atan(0.45 / 2.04) * (-1.0 if sz > z else 1.0)
+			Kit.box(geo, "metal", Vector3(sx, 1.02, (z * 2.0 + sz) * 0.5), Vector3(0.08, 2.04, 0.08),
+				Vector3(lean, 0.0, 0.0))
 	Kit.cyl(geo, "metal", Vector3(x, 2.06, z), 0.055, 2.6, Vector3(0.0, 0.0, PI * 0.5))
 	for rx in [x - 0.45, x + 0.45]:
 		Kit.box(geo, "iron", Vector3(rx, 1.3, z), Vector3(0.03, 1.4, 0.03))
@@ -479,8 +482,10 @@ static func _flagpole(geo: Dictionary, x: float, z: float) -> void:
 	Kit.cyl(geo, "metal", Vector3(x, 3.4, z), 0.055, 6.2)
 	Kit.ball(geo, "brass", Vector3(x, 6.56, z), Vector3(0.13, 0.13, 0.13))
 	Kit.box(geo, "cloth_blue", Vector3(x + 0.65, 6.0, z), Vector3(1.2, 0.72, 0.03))
-	Kit.box(geo, "cloth_cream", Vector3(x + 0.65, 6.0, z - 0.02), Vector3(0.55, 0.14, 0.03))
-	Kit.box(geo, "cloth_red", Vector3(x + 0.65, 6.0, z - 0.025), Vector3(0.12, 0.5, 0.03))
+	# Рисунок на обеих сторонах полотнища: иначе с +Z флаг был просто синим.
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, "cloth_cream", Vector3(x + 0.65, 6.0, z + side * 0.02), Vector3(0.55, 0.14, 0.03))
+		Kit.box(geo, "cloth_red", Vector3(x + 0.65, 6.0, z + side * 0.024), Vector3(0.12, 0.5, 0.03))
 	for i in 6:
 		var a := TAU * float(i) / 6.0
 		Kit.cyl(geo, "soil", Vector3(x + cos(a) * 0.85, 0.15, z + sin(a) * 0.85), 0.42, 0.3)
@@ -541,7 +546,8 @@ static func _chess_table(geo: Dictionary, x: float, z: float) -> void:
 	Kit.cyl(geo, "wood_light", Vector3(x, 0.78, z), 0.42, 0.06)
 	for i in 4:
 		for j in 4:
-			Kit.box(geo, "cream" if (i + j) % 2 == 0 else "paint",
+			# Тёмные клетки — wood_dark: «paint» и «cream» оба светлые, доска слепнет.
+			Kit.box(geo, "cream" if (i + j) % 2 == 0 else "wood_dark",
 				Vector3(x - 0.21 + 0.14 * float(i), 0.815, z - 0.21 + 0.14 * float(j)),
 				Vector3(0.14, 0.02, 0.14))
 	Kit.box(geo, "paint", Vector3(x - 0.15, 0.84, z - 0.1), Vector3(0.05, 0.05, 0.05))
