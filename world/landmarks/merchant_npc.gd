@@ -1,8 +1,8 @@
 extends InteractableBase
 ## Купец Аркадий Лыков (Акт III, «Холодные ветра»): стоит у дороги в долине,
 ## пока открыт Акт II (лесопилка) и не закрыт его последний заказ. Заказы —
-## 4 подряд (StoryQuests.MERCHANT_ORDERS): игрок приносит бутылки кваса, [E]
-## отдаёт их, получает деньги; после слепой пробы санатория Лыков уезжает
+## 4 подряд (StoryQuests.MERCHANT_ORDERS): игрок приносит партии кваса, [E]
+## отдаёт их, получает деньги; после четвёртого заказа Лыков уезжает
 ## (`merchant_rival_done`).
 
 const StoryQuestsScript := preload("res://core/story_quests.gd")
@@ -75,7 +75,7 @@ func interact(player: Node) -> void:
 		if bool(result.get("ok", false)):
 			lines.append("Лыков: «%s» — «Принято! Держи %d ₽»." % [title, int(result.get("reward", 0))])
 			if StoryQuestsScript.merchant_stage() >= StoryQuestsScript.MERCHANT_ORDERS.size():
-				lines.append("Лыков: «Твой квас и правда лучше. Уезжаю — оставляю визитку: „Передумаете — найдите“».")
+				lines.append("Лыков: «Все заказы закрыты — с твоим квасом мне тут ловить нечего. Уезжаю, оставляю визитку: „Передумаете — найдите“».")
 			else:
 				var next_order: Dictionary = StoryQuestsScript.merchant_order()
 				lines.append("Следующий заказ — «%s»: %s" % [

@@ -104,7 +104,10 @@ func _test_scene() -> void:
 	]
 	for node_name in expected_nodes:
 		_check(_node("Stations/%s" % node_name) != null, "узел Stations/%s" % node_name)
-	_check(_node("Stations/Shop") == null, "лавки у дороги в долине больше нет")
+	_check(_node("Stations/Shop") == null, "старого узла Shop в долине нет")
+	var valley_shop := _node("Stations/ValleyShop")
+	_check(valley_shop != null and String(valley_shop.get("mode")) == "valley",
+		"лавка долины — Stations/ValleyShop с mode valley")
 
 	for index in range(1, 7):
 		var plot := _node("Stations/Plot%02d" % index)
@@ -321,12 +324,16 @@ func _test_sawmill() -> void:
 		_check_eq(float(truck.call("drive_min_x")), -226.0,
 			"после расчистки пикап едет до двора лесопилки (-226)")
 		_world.quest_flags.erase("sawmill_cleared")
+		_world.quest_flags["sawmill_unlocked"] = true
+		_check_eq(float(truck.call("drive_min_x")), -134.0,
+			"с sawmill_unlocked (50k) пикап едет до завала (-134)")
+		_world.quest_flags.erase("sawmill_unlocked")
 		_world.quest_flags["act2_done"] = true
 		_check_eq(float(truck.call("drive_min_x")), -134.0,
-			"с act2_done пикап едет до завала (-134)")
+			"старый сейв с act2_done: пикап тоже едет до завала (-134)")
 		_world.quest_flags.erase("act2_done")
 		_check_eq(float(truck.call("drive_min_x")), -62.0,
-			"без act2_done пикап не едет западнее -62")
+			"без открытых ворот пикап не едет западнее -62")
 		_check(is_equal_approx(float(truck.call("_ground_height", -160.0, 59.0)), 0.0),
 			"земля лесопилки под колёсами пикапа плоская (0)")
 	_world.quest_flags.erase("sawmill_cleared")
@@ -1201,6 +1208,8 @@ func _test_cycle() -> void:
 	_check(_stow_hands_to_cart(), "первая бутылка убрана в кузов")
 
 	# Меньше 6 бутылок Степан не берёт: напоминание, деньги и флаг не меняются.
+	# Партию привозят к Степану (тачка в радиусе приёма), иначе он её не видит.
+	_park_cart_at(stepan)
 	_stand_at(stepan.global_position)
 	var money_before_refusal := int(_world.money)
 	stepan.call("interact", _player)
@@ -1221,6 +1230,7 @@ func _test_cycle() -> void:
 	_check_eq(_cart_count("bottle_kvass_classic"), 6, "в кузове партия из 6 бутылок классики")
 
 	# Степан покупает первую партию по цене лавки: 6 × price_for(batch_quality).
+	_park_cart_at(stepan)
 	_stand_at(stepan.global_position)
 	var money_before_batch := int(_world.money)
 	stepan.call("interact", _player)

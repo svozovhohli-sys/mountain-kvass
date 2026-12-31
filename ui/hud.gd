@@ -21,6 +21,7 @@ const IntroOverlayScript := preload("res://ui/intro_overlay.gd")
 const MinimapScript := preload("res://ui/minimap.gd")
 const DebtUiScript := preload("res://ui/debt_ui.gd")
 const JournalUiScript := preload("res://ui/journal_ui.gd")
+const Minigame3dOverlayScript := preload("res://ui/minigame3d_overlay.gd")
 
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
@@ -67,6 +68,12 @@ func _ready() -> void:
 
 	_throw_charge_bar = _build_throw_charge_bar()
 	$Root.add_child(_throw_charge_bar)
+
+	# Полоса/бирки 3D-процессов: под затемнением сна, но поверх мира и HUD.
+	var overlay_3d := Minigame3dOverlayScript.new() as Control
+	overlay_3d.name = "Minigame3DOverlay"
+	$Root.add_child(overlay_3d)
+	$Root.move_child(overlay_3d, fade_rect.get_index())
 
 	EventBus.notification.connect(_on_notification)
 	EventBus.quest_updated.connect(_on_quest_updated)
@@ -283,7 +290,13 @@ func _update_crosshair() -> void:
 	if _crosshair == null:
 		return
 	var tree := get_tree()
-	_crosshair.visible = not tree.paused and not MinigameBase.any_overlay_open(tree)
+	var active := Minigame3DBase.active()
+	# 3D-процесс — не 2D-окно: прицел остаётся, пока идёт процесс.
+	_crosshair.visible = not tree.paused and (active != null or not MinigameBase.any_overlay_open(tree))
+	if active != null and not active.aimed_id.is_empty():
+		_crosshair.color = Color(1.0, 0.80, 0.36, 0.95)
+	else:
+		_crosshair.color = Color(1.0, 0.98, 0.9, 0.75)
 
 
 ## Замах броска ПКМ: полоска видна только пока игрок реально держит замах.
@@ -303,6 +316,13 @@ func _update_interaction_prompts() -> void:
 	var player := _player()
 	if player == null or bool(player.get("input_locked")):
 		prompt_label.text = ""
+		alt_prompt_label.text = ""
+		return
+
+	# У активного 3D-процесса подсказка зависит от того, на что наведён прицел.
+	var active_3d := Minigame3DBase.active()
+	if active_3d != null and active_3d.is_player_near():
+		prompt_label.text = active_3d.prompt_text()
 		alt_prompt_label.text = ""
 		return
 

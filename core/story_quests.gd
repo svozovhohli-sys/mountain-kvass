@@ -17,8 +17,9 @@ const ItemAccessScript := preload("res://core/item_access.gd")
 ## Утепление мастерской: 4 доски + 2 ткани + 2 верёвки.
 const COLD_COST := {"boards": 4, "cloth": 2, "rope": 2}
 
-## Купец Аркадий Лыков: 4 заказа подряд. Победа в слепой пробе закрывает
-## `merchant_rival_done` — Лыков уезжает.
+## Купец Аркадий Лыков: 4 заказа подряд — игрок приносит партии кваса, Лыков
+## платит по уговору. После четвёртого заказа `merchant_rival_done` — Лыков
+## уезжает. Никаких суда и дегустации не обещаем: заказ есть заказ.
 const MERCHANT_ORDERS: Array = [
 	{
 		"title": "Чайная на тракте",
@@ -40,7 +41,7 @@ const MERCHANT_ORDERS: Array = [
 	},
 	{
 		"title": "Зимний стол санатория",
-		"request": "Слепая проба: санаторий берёт 6 классики и 6 травяного, если судьи не отличили твой квас от порошка Лыкова.",
+		"request": "Санаторий к зимнему столу берёт партию: 6 классики и 6 травяного. Принеси — приму по уговору.",
 		"items": {"bottle_kvass_classic": 6, "bottle_kvass_herbal": 6},
 		"reward": 9000,
 	},
@@ -64,28 +65,29 @@ const IGNAT_COST := {"fine_boards": 4, "scrap_metal": 6, "rope": 2}
 # Акт IV: «Ярмарка на перевале»
 # ---------------------------------------------------------------------------
 
-## Три ярмарки: судьи называют запрос, игрок сдаёт партию из трёх сортов.
+## Три ярмарки: игрок приносит конкурсный набор из трёх сортов к стенду ярмарки.
+## Итог фиксированный (место/знак) — без имитации судейской дегустации.
 const FAIR_STAGES: Array = [
 	{
 		"title": "Весенняя ярмарка",
-		"request": "Судьи просят квас «к жаре»: 4 окрошечного, 4 ягодного и 2 классики.",
+		"request": "Конкурсный набор «к жаре»: 4 окрошечного, 4 ягодного и 2 классики.",
 		"items": {"bottle_kvass_okroshka": 4, "bottle_kvass_berry": 4, "bottle_kvass_classic": 2},
 		"reward": 8000,
-		"result": "Весенняя ярмарка: второе место! Судьи отметили окрошечный и ягодный.",
+		"result": "Весенняя ярмарка: набор принят, занял второе место.",
 	},
 	{
 		"title": "Летняя ярмарка",
-		"request": "Судьи просят квас «к мясу»: 4 классики, 4 травяного и 4 ягодного.",
+		"request": "Конкурсный набор «к мясу»: 4 классики, 4 травяного и 4 ягодного.",
 		"items": {"bottle_kvass_classic": 4, "bottle_kvass_herbal": 4, "bottle_kvass_berry": 4},
 		"reward": 15000,
-		"result": "Летняя ярмарка: первое место! Открыт рецепт «Легенды долины» — он продаётся в магазине города.",
+		"result": "Летняя ярмарка: набор принят, занял первое место. Открыт рецепт «Легенды долины» — он продаётся в магазине города.",
 	},
 	{
 		"title": "Осенняя ярмарка",
-		"request": "Судьи просят квас «детям»: 6 ягодного, 4 окрошечного и 4 травяного.",
+		"request": "Конкурсный набор «детям»: 6 ягодного, 4 окрошечного и 4 травяного.",
 		"items": {"bottle_kvass_berry": 6, "bottle_kvass_okroshka": 4, "bottle_kvass_herbal": 4},
 		"reward": 25000,
-		"result": "Осенняя ярмарка: золотой знак качества! Квас теперь продаётся на 20% дороже.",
+		"result": "Осенняя ярмарка: набор принят, золотой знак качества! Квас теперь продаётся на 20% дороже.",
 	},
 ]
 
@@ -190,15 +192,21 @@ static func consume_items(tree: SceneTree, origin: Vector3, req: Dictionary) -> 
 # Акт III: холод
 # ---------------------------------------------------------------------------
 
-## Акт III идёт (лесопилка открыта), а мастерская ещё не утеплена.
+## Холод приходит, когда завал на лесопилке разобран (снег с перевала тянет в
+## долину), а мастерская ещё не утеплена. Утепление — часть условий закрытия
+## Акта II (act2_done), поэтому не зависит от самого act2_done.
+static func cold_prep_available() -> bool:
+	return _flag("sawmill_cleared") and not _flag("freeplay")
+
+
 static func cold_season() -> bool:
-	return _flag("act2_done") and not _flag("cold_prep_done") and not _flag("freeplay")
+	return cold_prep_available() and not _flag("cold_prep_done")
 
 
 static func insulate(tree: SceneTree, origin: Vector3) -> Dictionary:
 	if _flag("cold_prep_done"):
 		return {"ok": false, "error": "already"}
-	if not _flag("act2_done"):
+	if not cold_prep_available():
 		return {"ok": false, "error": "not_cold"}
 	if not consume_items(tree, origin, COLD_COST):
 		return {"ok": false, "error": "not_enough"}

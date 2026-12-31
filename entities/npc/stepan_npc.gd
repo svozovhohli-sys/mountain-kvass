@@ -157,7 +157,11 @@ func interact(player: Node) -> void:
 		_grant_reward()
 		node = "reward"
 	elif bool(WorldState.quest_flags.get(Story.FLAG_NOTEBOOK_FOUND, false)) \
+			and bool(WorldState.quest_flags.get(FLAG_FIRST_SALE, false)) \
+			and bool(WorldState.quest_flags.get(FLAG_REWARD, false)) \
 			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT1_DONE, false)):
+		# Страница, найденная до продажи партии и награды, Акт I не открывает:
+		# сначала первая партия Степану и награда, потом разговор о тетради.
 		WorldState.quest_flags[Story.FLAG_ACT1_DONE] = true
 		# Личный квест Степана (stepan_quest_done) теперь закрывается в Акте III
 		# («Колодец и колесо»), а не тетрадью.
@@ -179,7 +183,6 @@ func interact(player: Node) -> void:
 		lines = sold
 		node = "first_batch" if not sold.is_empty() else "reminder"
 	elif bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)) \
-			and not bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)) \
 			and not bool(WorldState.quest_flags.get(FLAG_SAWMILL_GREETED, false)):
 		WorldState.quest_flags[FLAG_SAWMILL_GREETED] = true
 		node = "sawmill_cleared"
@@ -376,7 +379,9 @@ func _ground_height(x: float, z: float) -> float:
 ## партии не хватило, разговор идёт по REMINDER_LINES.
 func _try_sell_first_batch() -> Array:
 	var tree := get_tree()
-	if ItemAccess.count_near(tree, global_position, FIRST_BATCH_ITEM, FIRST_BATCH_SIZE) < FIRST_BATCH_SIZE:
+	# 4-й аргумент count_near — радиус (REACH по умолчанию), а не количество:
+	# раньше сюда передавался FIRST_BATCH_SIZE и партия искалась только в 6 м.
+	if ItemAccess.count_near(tree, global_position, FIRST_BATCH_ITEM) < FIRST_BATCH_SIZE:
 		return []
 	if ItemAccess.consume_near(tree, global_position, FIRST_BATCH_ITEM, FIRST_BATCH_SIZE) < FIRST_BATCH_SIZE:
 		return []

@@ -2076,9 +2076,13 @@ static func _mountain_color(height: float, side: float, snow_line: float, noise:
 ## Замкнутый горный массив вокруг долины в три яруса: передний невысокий
 ## хребет, главный снежный хребет с пиками и седловинами и задний хребет;
 ## у склонов есть толщина и внешний спуск, а не бумажная стенка.
-## 3600 треугольников. radius — расстояние до гребня главного хребта;
-## подножия на y = -3, передний гребень от ~12 м, главный от ~25 м,
-## пики до ~60 м (высоты масштабируются вместе с radius).
+## 3600 треугольников. radius — расстояние до гребня главного хребта.
+## Внутренняя юбка (ряды 0–1, r 92 и 97.8 м) утоплена под землю (y -9 и -4.5:
+## террейн у края долины не ниже -0.7 м), видимый склон начинается с ~101 м —
+## за границей газона (86 м) и подножия-коллайдера (92 м), поэтому снег и
+## скалы не вылезают из-под травы. Передний хребет — низкое предгорье (~6–12 м),
+## главный от ~25 м, пики до ~60 м; снег только на главном и заднем хребтах
+## (выше ~33 м). Высоты масштабируются вместе с radius.
 ## recesses: [{angle, half_angle, push}] — локально отодвинуть склон от порталов.
 static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = []) -> ArrayMesh:
 	var b := ColorBuilder.new()
@@ -2086,15 +2090,16 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 	var scale := radius / 115.0
 	var step := TAU / float(segments)
 	# Ряды поперёк кольца: смещение от главного гребня в долях radius.
-	# Гребни: передний (-0.075), главный (+0.004), задний (+0.078).
-	var offs: Array[float] = [-0.200, -0.176, -0.148, -0.118, -0.094, -0.075, -0.046,
-		-0.020, 0.004, 0.026, 0.044, 0.062, 0.078, 0.102, 0.124, 0.150]
+	# Гребни: передний (-0.054), главный (+0.004), задний (+0.078).
+	# Ряды 0–1 — утопленная юбка, 2–5 — подножие и предгорье, 6–7 — седло.
+	var offs: Array[float] = [-0.200, -0.150, -0.118, -0.096, -0.074, -0.054, -0.034,
+		-0.016, 0.004, 0.026, 0.044, 0.062, 0.078, 0.102, 0.124, 0.150]
 	var row_count := offs.size()
 	var front_row := 5
 	var main_row := 8
 	var back_row := 12
 	# Полуширины скатов хребтов в долях radius: соседние хребты сходятся в седловинах.
-	var front_w := 0.095
+	var front_w := 0.064
 	var main_w := 0.070
 	var back_w := 0.066
 	# Пики: (номер сегмента, высота над хребтом, полуширина в сегментах).
@@ -2103,9 +2108,9 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 		Vector3(61, 21.0, 8.0), Vector3(76, 27.0, 10.0), Vector3(89, 14.0, 6.0),
 		Vector3(99, 30.0, 10.0), Vector3(111, 18.0, 7.0)]
 	# Передний хребет: свои невысокие вершины, не совпадающие с главными пиками.
-	var front_peaks: Array[Vector3] = [Vector3(4, 8.0, 5.0), Vector3(21, 6.0, 4.0),
-		Vector3(35, 10.0, 6.0), Vector3(56, 7.0, 5.0), Vector3(70, 11.0, 6.0),
-		Vector3(84, 7.0, 4.0), Vector3(104, 9.0, 5.0), Vector3(116, 8.0, 5.0)]
+	var front_peaks: Array[Vector3] = [Vector3(4, 5.0, 5.0), Vector3(21, 4.0, 4.0),
+		Vector3(35, 6.5, 6.0), Vector3(56, 4.5, 5.0), Vector3(70, 6.0, 6.0),
+		Vector3(84, 4.5, 4.0), Vector3(104, 5.5, 5.0), Vector3(116, 5.0, 5.0)]
 	# Задний хребет: выше переднего, но ниже главных пиков.
 	var back_peaks: Array[Vector3] = [Vector3(11, 15.0, 7.0), Vector3(24, 10.0, 5.0),
 		Vector3(39, 14.0, 6.0), Vector3(52, 19.0, 8.0), Vector3(66, 12.0, 6.0),
@@ -2121,8 +2126,8 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 	var crests := PackedFloat32Array()
 	for i in segments:
 		var a := step * float(i)
-		var h_front := ((11.5 + 2.0 * sin(4.0 * a + 0.9) + 4.0 * _ridge(a, 9, 0.8, 1.4) \
-			+ 2.5 * _ridge(a, 21, 2.3, 1.1) + 2.5 * (_hash01(i, 31) - 0.5)) \
+		var h_front := ((8.0 + 1.5 * sin(4.0 * a + 0.9) + 3.0 * _ridge(a, 9, 0.8, 1.4) \
+			+ 1.8 * _ridge(a, 21, 2.3, 1.1) + 1.8 * (_hash01(i, 31) - 0.5)) \
 			+ float(peak_sum.call(a, front_peaks))) * scale
 		var h_main := ((24.0 + 2.5 * sin(3.0 * a + 1.3) + 7.0 * _ridge(a, 13, 0.4, 1.5) \
 			+ 4.5 * _ridge(a, 29, 1.7, 1.2) + 4.0 * (_hash01(i, 41) - 0.5)) \
@@ -2136,12 +2141,23 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 			var offset := offs[r] * radius
 			var angle := a
 			var y := -3.0
-			if r > 0 and r < row_count - 1:
+			if r == 0:
+				# Внутренняя юбка: с запасом ниже самой низкой точки земли у края
+				# долины (террейн там не ниже -0.7 м), чтобы не торчать из травы.
+				y = -9.0
+			elif r == 1:
+				y = -4.5
+			elif r < row_count - 1:
 				# Высота — верх огибающей трёх хребтов: между ними седловины.
-				var tf := maxf(0.0, 1.0 - absf(offs[r] + 0.075) / front_w)
+				var tf := maxf(0.0, 1.0 - absf(offs[r] + 0.054) / front_w)
 				var tm := maxf(0.0, 1.0 - absf(offs[r] - 0.004) / main_w)
 				var tb := maxf(0.0, 1.0 - absf(offs[r] - 0.078) / back_w)
-				y = maxf(h_front * tf, maxf(h_main * tm, h_back * tb))
+				if r <= front_row:
+					# Предгорье — только передний хребет, без подпора главного;
+					# подножие (r2) уходит на 1.5 м в грунт, склон выходит из земли.
+					y = h_front * tf - (1.5 if r < front_row else 0.0)
+				else:
+					y = maxf(h_front * tf, maxf(h_main * tm, h_back * tb))
 				if r != front_row and r != main_row and r != back_row:
 					# Косые контрфорсы и кулуары: выступ к долине и по высоте.
 					var spur := _ridge(a, 17, float(r) * 0.33, 1.3)
@@ -2189,14 +2205,22 @@ static func make_mountain_ring_mesh(radius: float = 115.0, recesses: Array = [])
 				var p0: Vector3 = face[0]
 				var p1: Vector3 = face[1]
 				var p2: Vector3 = face[2]
+				# Лицо смотрит наружу от тела горы: у внутреннего склона — к долине
+				# (−радиал), у внешнего — от кольца; с подъёмом вверх. Раньше нормаль
+				# разворачивали по n.y > 0: у наклонных граней главного хребта, где
+				# ряд заходит вперёд (контрфорс), грань отсекалась как изнанка — в
+				# стене появлялась треугольная дыра цвета неба (бело-голубой лист).
+				var out_ref := Vector3(sin(a), 0.0, cos(a)) \
+					* (1.0 if r >= main_row else -1.0) + Vector3.UP * 0.5
 				var n := (p1 - p0).cross(p2 - p0).normalized()
-				if n.y < 0.0:
+				if n.dot(out_ref) < 0.0:
 					n = -n
 				var height := (p0.y + p1.y + p2.y) / 3.0
 				var noise := _hash01(i * 2 + f, r + 23)
-				# Снег: выше рваной границы; на высоких пиках граница поднимается.
-				var snow_line := clampf(local_crest * 0.66, 21.0, 35.0) \
-					+ 6.0 * (_hash01(i * 2 + f, r + 57) - 0.5)
+				# Снег: только шапки главного и заднего хребтов (выше ~33 м); передний
+				# хребет-предгорье (до ~22 м) остаётся скально-зелёным.
+				var snow_line := clampf(local_crest * 0.70, 34.0, 40.0) \
+					+ 4.0 * (_hash01(i * 2 + f, r + 57) - 0.5)
 				var color := _mountain_color(height / scale, n.dot(tangent),
 					snow_line, noise) * (0.94 + 0.10 * noise)
 				color.a = 1.0

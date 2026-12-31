@@ -54,6 +54,13 @@ var _title_label: Label
 var _hint_label: Label
 var _status_label: Label
 var _content: VBoxContainer
+## Кегли и кнопка отмены: наследник может переопределить их в `_init()` (например,
+## крупная сцена выпечки), не меняя вид остальных тёплых мини-игр.
+var title_font_size: int = TITLE_FONT_SIZE
+var hint_font_size: int = HINT_FONT_SIZE
+var status_font_size: int = STATUS_FONT_SIZE
+var button_font_size: int = BUTTON_FONT_SIZE
+var cancel_button_size: Vector2 = CANCEL_BUTTON_SIZE
 ## Созданные наследником холсты, кнопки и полоски — их масштабирует `_apply_ui_scale`.
 var _canvases: Array[Control] = []
 var _scaled_buttons: Array[Button] = []
@@ -135,11 +142,11 @@ func _apply_scaled_layout() -> void:
 	if _content != null:
 		_content.add_theme_constant_override("separation", _scaled_int(CONTENT_SEPARATION))
 	if _title_label != null:
-		_title_label.add_theme_font_size_override("font_size", _scaled_int(TITLE_FONT_SIZE))
+		_title_label.add_theme_font_size_override("font_size", _scaled_int(title_font_size))
 	if _hint_label != null:
-		_hint_label.add_theme_font_size_override("font_size", _scaled_int(HINT_FONT_SIZE))
+		_hint_label.add_theme_font_size_override("font_size", _scaled_int(hint_font_size))
 	if _status_label != null:
-		_status_label.add_theme_font_size_override("font_size", _scaled_int(STATUS_FONT_SIZE))
+		_status_label.add_theme_font_size_override("font_size", _scaled_int(status_font_size))
 	for button in _scaled_buttons:
 		_scale_button(button)
 	for bar in _scaled_bars:
@@ -247,12 +254,12 @@ func _make_button(text: String, min_size: Vector2 = Vector2(150, 40)) -> Button:
 func _scale_button(button: Button) -> void:
 	var min_size: Vector2 = button.get_meta("base_size", Vector2(150, 40))
 	button.custom_minimum_size = min_size * ui_scale
-	button.add_theme_font_size_override("font_size", _scaled_int(BUTTON_FONT_SIZE))
-	button.add_theme_stylebox_override("normal", _button_style(Color(0.93, 0.82, 0.58)))
-	button.add_theme_stylebox_override("hover", _button_style(Color(0.98, 0.88, 0.64)))
-	button.add_theme_stylebox_override("pressed", _button_style(Color(0.82, 0.60, 0.32)))
-	button.add_theme_stylebox_override("disabled", _button_style(Color(0.80, 0.77, 0.71)))
-	button.add_theme_stylebox_override("focus", _button_style(Color(0.93, 0.82, 0.58)))
+	button.add_theme_font_size_override("font_size", _scaled_int(button_font_size))
+	button.add_theme_stylebox_override("normal", _button_style(Color(0.95, 0.84, 0.60)))
+	button.add_theme_stylebox_override("hover", _button_style(Color(0.99, 0.90, 0.68)))
+	button.add_theme_stylebox_override("pressed", _button_style(Color(0.84, 0.62, 0.34), false))
+	button.add_theme_stylebox_override("disabled", _button_style(Color(0.80, 0.77, 0.71), false))
+	button.add_theme_stylebox_override("focus", _button_style(Color(0.95, 0.84, 0.60)))
 
 
 ## Полоска прогресса в тёплых тонах.
@@ -330,7 +337,7 @@ func _build_frame() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_box.add_child(row)
 
-	var cancel_button := _make_button("Отмена (Esc)", CANCEL_BUTTON_SIZE)
+	var cancel_button := _make_button("Отмена (Esc)", cancel_button_size)
 	cancel_button.pressed.connect(cancel)
 	row.add_child(cancel_button)
 
@@ -346,7 +353,7 @@ func _panel_style() -> StyleBoxFlat:
 	return style
 
 
-func _button_style(color: Color) -> StyleBoxFlat:
+func _button_style(color: Color, raised: bool = true) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
 	style.border_color = COL_BORDER
@@ -356,4 +363,9 @@ func _button_style(color: Color) -> StyleBoxFlat:
 	style.content_margin_right = _scaled(BUTTON_PADDING_X)
 	style.content_margin_top = _scaled(BUTTON_PADDING_Y)
 	style.content_margin_bottom = _scaled(BUTTON_PADDING_Y)
+	if raised:
+		# Мягкая тень-подъём: кнопка читается как объёмная, а не как плоская плашка.
+		style.shadow_color = Color(0.25, 0.15, 0.06, 0.30)
+		style.shadow_size = _scaled_int(3)
+		style.shadow_offset = Vector2(0.0, _scaled(2.0))
 	return style

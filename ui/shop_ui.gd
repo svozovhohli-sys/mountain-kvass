@@ -12,8 +12,9 @@ extends MinigameBase
 ## итоговая выручка приходит из его finished(result), а списание бутылки и
 ## деньги остаются здесь, в одном месте.
 ##
-## Разделы открываются по сюжету (решение в `_rebuild`):
-##   - «Заказы» — после первой продажи (`first_sale_done`);
+## Разделы открываются по сюжету (решение в `_rebuild`) и есть только в лавке
+## долины (`mode == "valley"`, в мире — `Stations/ValleyShop`):
+##   - «Заказы» — после первой продажи Степану (`first_sale_done`);
 ##   - «Скупка лесных даров» — после знакомства с Ниной (`Story.FLAG_NINA_MET`);
 ##   - «Настои» и «Оборудование лавки» — после `Story.FLAG_ACT2_DONE`;
 ##   - карточки сортов кваса: классика — всегда, окрошечный — после
@@ -441,7 +442,7 @@ func sell_bottle() -> void:
 	var deal := _sale_with_aged(_sale_price(bottle_price(), BOTTLE), BOTTLE)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("Продано за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -457,7 +458,7 @@ func sell_okroshka() -> void:
 	var deal := _sale_with_aged(_sale_price(okroshka_price(), OKROSHKA_BOTTLE), OKROSHKA_BOTTLE)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("Окрошечный продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -490,7 +491,7 @@ func sell_berry() -> void:
 	var deal := _sale_with_aged(_sale_price(berry_price(), BERRY_BOTTLE), BERRY_BOTTLE)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("Ягодный продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -505,7 +506,7 @@ func sell_herbal() -> void:
 	var deal := _sale_with_aged(_sale_price(herbal_price(), HERBAL_BOTTLE), HERBAL_BOTTLE)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("Травяной продан за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -520,7 +521,7 @@ func sell_legend() -> void:
 	var deal := _sale_with_aged(legend_price(), LEGEND_BOTTLE)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("«Легенда долины» продана за %s ₽%s" % [format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -535,7 +536,7 @@ func _sell_new_sort(item_id: String, base: int, title: String, fail_text: String
 	var deal := _sale_with_aged(_sale_price(base, item_id), item_id)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("%s продан за %s ₽%s" % [title, format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 
@@ -586,7 +587,7 @@ func sell_wholesale(item_id: String) -> bool:
 	var deal := _sale_with_aged(_sale_price(_item_base_price(item_id), item_id), item_id)
 	var price := int(deal["price"])
 	WorldState.apply_intent({"action": "add_money", "amount": price})
-	_mark_first_sale()
+	_mark_shop_sale()
 	_set_status("%s продан за %s ₽%s" % [_item_name(item_id), format_money(price), _aged_suffix(bool(deal["aged"]))])
 	_rebuild()
 	return true
@@ -889,7 +890,7 @@ func _on_haggle_finished(result: Dictionary, item_id: String) -> void:
 	paid = int(deal["price"])
 	if paid > 0:
 		WorldState.apply_intent({"action": "add_money", "amount": paid})
-	_mark_first_sale()
+	_mark_shop_sale()
 	var aged_note := _aged_suffix(bool(deal["aged"]))
 	match zone:
 		"good":
@@ -922,12 +923,13 @@ func _drop_haggle() -> void:
 	_lock_player(true)
 
 
-func _mark_first_sale() -> void:
-	if bool(WorldState.quest_flags.get("first_sale_done", false)):
+## Продажа в лавку (город, долина, своя лавка) — НЕ первая партия Степану:
+## first_sale_done ставит только Степан за 6 бутылок классики, иначе он платил
+## бы награду и звал за тетрадью после одной бутылки, сбытой на стороне.
+func _mark_shop_sale() -> void:
+	if bool(WorldState.quest_flags.get("first_shop_sale_done", false)):
 		return
-	WorldState.quest_flags["first_sale_done"] = true
-	Story.set_step(Story.STEP_STEPAN_REWARD)
-	EventBus.notification.emit("Первая бутылка продана! Степан ждёт.")
+	WorldState.quest_flags["first_shop_sale_done"] = true
 
 
 ## Списание товара в счёт продажи/настоя: руки → ближайшая тачка → кузов

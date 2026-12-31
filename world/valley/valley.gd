@@ -64,9 +64,10 @@ const NOTEBOOK_PAGE_POSITION := Vector3(11.4, 0.0, -16.1)
 ## грядок, где раньше стоял парник.
 const HarvesterPropScript := preload("res://world/landmarks/harvester_prop.gd")
 const HARVESTER_POSITION := Vector3(-15.2, 0.0, 0.0)
-## Конвейер перед мастерской: лента вдоль +X, 8 м (14.6..22.6), z = 22.6.
+## Конвейер за мастерской: лента вдоль +X, 8 м (14.6..22.6), z = 27.6 (на 1.5 м
+## дальше задней стенки навеса, z = 26.1).
 const ConveyorScript := preload("res://world/valley/conveyor.gd")
-const CONVEYOR_POSITION := Vector3(14.6, 0.0, 22.6)
+const CONVEYOR_POSITION := Vector3(14.6, 0.0, 27.6)
 ## Кат-сцены этапов долга 250k/500k (50k — лесопилка, 1M — финал в EndingUi).
 const StoryCutscenesScript := preload("res://world/story_cutscenes.gd")
 ## Акт III–V (сюжет полностью): утепление мастерской, купец Лыков, редкие
@@ -89,6 +90,11 @@ const RoadsideShopPropScript := preload("res://world/landmarks/roadside_shop_pro
 const ROADSIDE_SHOP_POSITION := Vector3(36.0, 0.0, 53.0)
 const CreditorVisitorScript := preload("res://world/landmarks/creditor_visitor.gd")
 const CREDITOR_POSITION := Vector3(10.8, 0.0, 52.8)
+## Лавка долины у дороги в город (mode "valley"): заказы соседей, лесные дары,
+## настои и касса. Точка совпадает с ShopUi.SHOP_POINT — туда же подгоняют
+## пикап для [R]-сдачи груза.
+const ValleyShopScript := preload("res://world/landmarks/valley_shop.gd")
+const VALLEY_SHOP_POSITION := Vector3(55.0, 0.0, 54.5)
 ## Деревянная тачка: раньше «handcart» был только невидимым баффом скорости в
 ## player.gd, и после крафта в долине ничего не появлялось. Модель строит сам
 ## узел, а здесь — только точка спавна у открытого входа в сарай (SHED_CENTER =
@@ -148,9 +154,11 @@ const PickupTruckScript := preload("res://entities/vehicle/pickup_truck.gd")
 const PICKUP_TRUCK_POSITION := Vector3(7.6, 0.0, 10.4)
 const PICKUP_TRUCK_YAW_DEG := -92.0
 ## Стартовые пропы для наглядности: бутылка кваса и кучка сосновых брёвен.
+## Стоят на траве у восточного торца мастерской рядом со столом этикеток
+## (23.9, 23.5) — в радиусе REACH (8 м) для штампа, в стороне от двора Степана.
 const STARTER_PROPS := [
-	["bottle_kvass_classic", Vector3(17.5, 0.0, 22.0)],
-	["pine_wood", Vector3(19.5, 0.0, 22.0)],
+	["bottle_kvass_classic", Vector3(25.5, 0.0, 24.6)],
+	["pine_wood", Vector3(25.6, 0.0, 25.4)],
 ]
 ## Флаг «стартовые пропы уже разложены» в WorldState.quest_flags. Без него после
 ## перезапуска сцены пропы спавнились бы заново, даже если игрок их давно подобрал
@@ -376,6 +384,7 @@ func _ready() -> void:
 	_ensure_conveyor()
 	_ensure_story_cutscenes()
 	_ensure_late_story_props()
+	_ensure_valley_shop()
 	_ensure_sawmill()
 	_ensure_hutor()
 	_ensure_sawmill_gate()
@@ -718,6 +727,21 @@ func _ensure_late_story_props() -> void:
 		creditor.rotation_degrees.y = 180.0
 
 
+## Лавка долины у дороги (mode "valley"): без неё секции «Заказы», «Скупка
+## лесных даров», «Настои» и «Оборудование лавки» не открывались нигде в мире.
+## Идемпотентно по имени узла, как остальные поздние пропы.
+func _ensure_valley_shop() -> void:
+	if get_node_or_null("Stations/ValleyShop") != null:
+		return
+	var shop: Node3D = ValleyShopScript.new()
+	shop.name = "ValleyShop"
+	var holder := get_node_or_null("Stations")
+	if holder == null:
+		holder = self
+	shop.position = VALLEY_SHOP_POSITION
+	holder.add_child(shop)
+
+
 ## Лесопилка за западным порталом: земля, двор, пилорама, завал и штабель.
 ## Идемпотентна по имени узла (как City) — второй зоны не появится.
 func _ensure_sawmill() -> void:
@@ -1045,7 +1069,7 @@ func _play_sawmill_intro() -> void:
 
 
 func _on_state_changed_sawmill(topic: String) -> void:
-	if topic == Story.FLAG_ACT2_DONE:
+	if topic == Story.FLAG_SAWMILL_UNLOCKED or topic == Story.FLAG_ACT2_DONE:
 		_maybe_play_sawmill_intro()
 
 

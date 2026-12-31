@@ -19,8 +19,9 @@ extends StationInteractable
 ## Сбор первой ржи двигает сюжет (Story.on_rye_harvested): веха grow_rye
 ## закрывается, и маркер QuestGuide уезжает с грядки.
 ##
-## Визуал — один SurfaceTool-меш из 6 колосков на грядку: 6 draw calls на все
-## грядки, а не 36. Масштаб меша = growth, поэтому рост виден без пересборки.
+## Визуал — два SurfaceTool-меша на грядку (стебли 720 тр., колосья 672 тр.):
+## 16 кустов рядами по 4 на гребнях борозд, по 3 стебля. Масштаб по Y = growth,
+## поэтому рост виден без пересборки.
 ##
 ## Затаптывание: по растущей ржи нельзя бегать. Два прохода по грядке
 ## (с паузой не меньше TRAMPLE_COOLDOWN) или прыжок прямо на неё ломают рожь —
@@ -80,15 +81,27 @@ const STALK_HEIGHT := 0.8
 const STALK_COLOR := Color(0.66, 0.63, 0.28)
 ## Палитра ржи по стадиям: сочно-зелёные всходы → соломенные стебли → золотые колосья.
 const GROW_GREEN := Color(0.30, 0.55, 0.22)
-const GROW_STRAW := Color(0.62, 0.66, 0.30)
-const RIPE_STRAW := Color(0.82, 0.70, 0.34)
-const EAR_GREEN := Color(0.52, 0.66, 0.28)
-const EAR_GOLD := Color(0.88, 0.69, 0.25)
+const GROW_STRAW := Color(0.60, 0.62, 0.29)
+const RIPE_STRAW := Color(0.74, 0.62, 0.30)
+const EAR_GREEN := Color(0.50, 0.64, 0.27)
+const EAR_GOLD := Color(0.84, 0.67, 0.25)
 
-## Колыхание ржи: мягкий маятник по Z (и чуть по X), амплитуда ~3°. Дёшево —
-## только rotation у меша, ни скелетов, ни шейдеров, ни пересборки геометрии.
-const SWAY_AMPLITUDE := 0.055
+## Колыхание ржи: стебли неподвижны (пучок не уходит под грунт), плавно
+## покачиваются только колосья — ±1.7° вокруг точки на уровне почвы.
+const SWAY_AMPLITUDE := 0.03
 const SWAY_SPEED := 1.6
+
+## Посадка рядами по гребням борозд грядки (valley_builder._plot): 4 борозды-валика
+## вдоль длинной оси X на z = -0.51, -0.17, 0.17, 0.51, в каждой 4 куста.
+## Верх валика y = 0.26, склон опускается на 0.105 к полуширине 0.125.
+const ROW_Z: Array[float] = [-0.51, -0.17, 0.17, 0.51]
+const ROW_X: Array[float] = [-0.66, -0.22, 0.22, 0.66]
+const STALKS_PER_TUFT := 3
+const RIDGE_TOP_Y := 0.26
+const RIDGE_RISE := 0.105
+const RIDGE_HALF_W := 0.125
+## Заглубление основания стебля в валик, чтобы низ не парил над почвой.
+const STEM_EMBED := 0.015
 
 ## Затаптывание ржи.
 ## TRAMPLE_HITS проходов (каждый не раньше чем через TRAMPLE_COOLDOWN секунд)
@@ -132,12 +145,16 @@ func _ready() -> void:
 	# Свой сдвиг фазы у каждой грядки: шесть грядок не качаются синхронно.
 	_sway_time = float(absi(hash(plot_id)) % 628) * 0.01
 	EventBus.day_changed.connect(_on_day_changed)
+	# После загрузки сейва (F9/сон/меню) грядка сразу показывает сохранённую рожь.
+	EventBus.game_loaded.connect(_refresh_visual)
 	_refresh_visual()
 
 
 func _exit_tree() -> void:
 	if EventBus.day_changed.is_connected(_on_day_changed):
 		EventBus.day_changed.disconnect(_on_day_changed)
+	if EventBus.game_loaded.is_connected(_refresh_visual):
+		EventBus.game_loaded.disconnect(_refresh_visual)
 
 
 # ---------------------------------------------------------------------------
@@ -526,10 +543,10 @@ func _on_day_changed(_day: int, _time_of_day: float) -> void:
 # Визуал
 # ---------------------------------------------------------------------------
 
-## Рожь: объёмный куст из 16 стеблей с листьями и колосьями. Стебли и колосья —
-## два меша (2 draw calls на грядку): стебли зелёные в росте и соломенные к
-## спелости, колосья с зёрнами и остями появляются с середины роста, золотеют
-## и к 100% поникают.
+## Рожь: 16 кустов (4 ряда по 4 на гребнях борозд) по 3 стебля — 48 стеблей с
+## листьями и колосьями. Стебли и колосья — два меша (2 draw calls на грядку):
+## стебли зелёные в росте и соломенные к спелости, колосья появляются с
+## середины роста, золотеют и к 100% поникают.
 func _build_visual() -> void:
 	_soil_marker = Node3D.new()
 	_soil_marker.name = "RyeVisual"
@@ -547,8 +564,8 @@ func _build_visual() -> void:
 	_ear_material.albedo_color = EAR_GOLD
 	_ear_material.roughness = 0.88
 	_ear_material.metallic_specular = 0.12
-	_ear_mesh_up = _build_ear_mesh(16.0, 0.0)
-	_ear_mesh_droop = _build_ear_mesh(56.0, 0.12)
+	_ear_mesh_up = _build_ear_mesh(14.0, 0.0)
+	_ear_mesh_droop = _build_ear_mesh(44.0, 0.09)
 	_ears = MeshInstance3D.new()
 	_ears.name = "Ears"
 	_ears.mesh = _ear_mesh_up
@@ -557,22 +574,29 @@ func _build_visual() -> void:
 	_soil_marker.add_child(_ears)
 
 
+## 16 кустов (4 ряда × 4) на гребнях борозд по 3 стебля — 48 стеблей.
 func _stalk_count() -> int:
-	return 16
+	return ROW_Z.size() * ROW_X.size()
 
 
-## Детерминированное размещение стеблей (золотой угол) и их высоты.
+## Детерминированные точки посадки: ряд на каждой борозде, равный шаг по длине
+## и ширине, небольшие отклонения от seed (plot_id), чтобы ряды не были линейкой.
 func _stalk_layout() -> Array:
 	var out: Array = []
-	var count := _stalk_count()
 	var seed_v := float(absi(hash(plot_id)) % 997) * 0.01
-	for i in count:
-		var a := float(i) * 2.39996 + seed_v
-		var r := 0.16 + 0.46 * sqrt((float(i) + 0.5) / float(count))
-		var x := cos(a) * r * 1.08
-		var z := sin(a) * r * 0.92
-		var h := 0.78 + 0.16 * _rnd(seed_v, i * 7 + 1)
-		out.append({"x": x, "z": z, "h": h, "a": a, "seed": seed_v})
+	var i := 0
+	for rz in ROW_Z:
+		for rx in ROW_X:
+			out.append({
+				"x": rx + (_rnd(seed_v, i * 5 + 1) - 0.5) * 0.10,
+				"z": float(rz) + (_rnd(seed_v, i * 5 + 2) - 0.5) * 0.03,
+				"ridge_z": float(rz),
+				"h": 0.82 + 0.12 * _rnd(seed_v, i * 5 + 3),
+				"a": _rnd(seed_v, i * 5 + 4) * TAU,
+				"seed": seed_v,
+				"i": i,
+			})
+			i += 1
 	return out
 
 
@@ -581,40 +605,98 @@ func _rnd(seed_v: float, k: int) -> float:
 	return v - floor(v)
 
 
+## Локальная высота (от RyeVisual) поверхности валика под точкой z.
+func _ground_y(z: float, ridge_z: float) -> float:
+	var rise := clampf(absf(z - ridge_z) / RIDGE_HALF_W, 0.0, 1.0) * RIDGE_RISE
+	return RIDGE_TOP_Y - rise - _soil_marker.position.y - STEM_EMBED
+
+
+## 48 стеблей (16 кустов × 3): основание на валике, лёгкий наклон наружу от
+## центра куста. Общие данные для меша стеблей и колосьев, чтобы колосья
+## сидели ровно на макушках.
+func _stalk_positions() -> Array:
+	var out: Array = []
+	for raw in _stalk_layout():
+		var p: Dictionary = raw
+		var seed_v := float(p["seed"])
+		var i := int(p["i"])
+		for k in STALKS_PER_TUFT:
+			var f := i * 31 + k * 3
+			var ang := float(p["a"]) + TAU * float(k) / float(STALKS_PER_TUFT) \
+				+ (_rnd(seed_v, f) - 0.5) * 0.9
+			var r := 0.018 + 0.022 * _rnd(seed_v, f + 1)
+			var bx := float(p["x"]) + cos(ang) * r
+			var bz := float(p["z"]) + sin(ang) * r * 0.55
+			var h := float(p["h"]) * (0.78 + 0.24 * _rnd(seed_v, f + 2))
+			var lean := 0.05 + 0.07 * _rnd(seed_v, f + 2)
+			var lx := cos(ang) * lean + (0.5 - _rnd(seed_v, f + 4)) * 0.05
+			var lz := sin(ang) * lean * 0.7 + (0.5 - _rnd(seed_v, f + 5)) * 0.05
+			out.append({
+				"bx": bx, "bz": bz, "by": _ground_y(bz, float(p["ridge_z"])),
+				"tx": bx + lx, "tz": bz + lz, "h": h,
+				"cx": float(p["x"]), "cz": float(p["z"]),
+				"ang": ang, "seed": seed_v, "i": i, "k": k,
+			})
+	return out
+
+
 func _build_stalk_mesh() -> Mesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	tool.set_smooth_group(0)
-	var stem := CylinderMesh.new()
-	stem.top_radius = 0.011
-	stem.bottom_radius = 0.019
-	stem.height = 1.0
-	stem.radial_segments = 4
-	stem.rings = 1
+	# Без крышек: 6 тр. на сегмент при radial_segments = 3.
+	var seg_low := CylinderMesh.new()
+	seg_low.top_radius = 0.72
+	seg_low.bottom_radius = 1.0
+	seg_low.height = 1.0
+	seg_low.radial_segments = 3
+	seg_low.rings = 1
+	seg_low.cap_top = false
+	seg_low.cap_bottom = false
+	var seg_high := CylinderMesh.new()
+	seg_high.top_radius = 0.45
+	seg_high.bottom_radius = 1.0
+	seg_high.height = 1.0
+	seg_high.radial_segments = 3
+	seg_high.rings = 1
+	seg_high.cap_top = false
+	seg_high.cap_bottom = false
 	var leaf := CylinderMesh.new()
 	leaf.top_radius = 0.0
-	leaf.bottom_radius = 0.024
-	leaf.height = 0.34
+	leaf.bottom_radius = 1.0
+	leaf.height = 1.0
 	leaf.radial_segments = 3
 	leaf.rings = 1
-	for raw in _stalk_layout():
+	leaf.cap_top = false
+	leaf.cap_bottom = false
+	for raw in _stalk_positions():
 		var s: Dictionary = raw
-		var h := float(s["h"])
-		var bx := float(s["x"])
-		var bz := float(s["z"])
-		var lean_x := (_rnd(float(s["seed"]), int(s["h"] * 1000.0)) - 0.5) * 0.16
-		var lean_z := (_rnd(float(s["seed"]), int(s["h"] * 1000.0) + 1) - 0.5) * 0.16
-		var sb := Basis(Vector3.RIGHT, lean_x) * Basis(Vector3.BACK, lean_z)
-		tool.append_from(stem, 0, Transform3D(sb * Basis.from_scale(Vector3(1.0, h, 1.0)),
-			Vector3(bx, h * 0.5, bz)))
-		# Два узких листа в разные стороны на разной высоте.
-		for l in 2:
-			var la := float(s["a"]) + float(l) * PI + _rnd(float(s["seed"]), 50 + l) * 0.8
-			var ly := h * (0.30 + 0.24 * float(l))
-			var lb := Basis(Vector3.UP, la) * Basis(Vector3.RIGHT, 1.02)
-			var off := Vector3(cos(la), 0.0, -sin(la)) * 0.11
-			tool.append_from(leaf, 0, Transform3D(lb * Basis.from_scale(Vector3(1.0, 1.0, 0.42)),
-				Vector3(bx, ly, bz) + off + Vector3(0.0, 0.07, 0.0)))
+		var base := Vector3(float(s["bx"]), float(s["by"]), float(s["bz"]))
+		var tip := Vector3(float(s["tx"]), float(s["by"]) + float(s["h"]), float(s["tz"]))
+		var mid := base.lerp(tip, 0.52)
+		var d1 := mid - base
+		var r1 := 0.0135
+		tool.append_from(seg_low, 0, Transform3D(
+			_basis_from_y(d1) * Basis.from_scale(Vector3(r1, d1.length(), r1)),
+			base + d1 * 0.5))
+		var d2 := tip - mid
+		var r2 := r1 * 0.72
+		tool.append_from(seg_high, 0, Transform3D(
+			_basis_from_y(d2) * Basis.from_scale(Vector3(r2, d2.length(), r2)),
+			mid + d2 * 0.5))
+		# Один узкий лист-клин из нижней половины стебля, вверх и наружу от куста.
+		var seed_v := float(s["seed"])
+		var i := int(s["i"])
+		var k := int(s["k"])
+		var la := float(s["ang"]) + (float(k) - 0.5) * 1.1 \
+			+ (_rnd(seed_v, i * 17 + k * 5 + 40) - 0.5) * 0.6
+		var elev := 0.55 + 0.35 * _rnd(seed_v, i * 17 + k * 5 + 41)
+		var ldir := Vector3(cos(la) * cos(elev), sin(elev), sin(la) * cos(elev))
+		var llen := 0.24 + 0.12 * _rnd(seed_v, i * 17 + k * 5 + 42)
+		var lwid := 0.020 + 0.008 * _rnd(seed_v, i * 17 + k * 5 + 43)
+		var lb := _basis_from_y(ldir) \
+			* Basis.from_scale(Vector3(lwid, llen, lwid * 0.42))
+		tool.append_from(leaf, 0, Transform3D(lb, base + d1 * 0.55 + ldir * (llen * 0.45)))
 	return tool.commit()
 
 
@@ -627,56 +709,67 @@ func _stalk_material() -> StandardMaterial3D:
 	return material
 
 
-## Колосья: на каждом стебле — веретеновидный колос с зерном (два эллипсоида)
-## и 7 длинных остей. tilt_deg — наклон колоса от вертикали наружу (поникший
-## колос клонится сильнее), droop — насколько опустить его вдоль стебля.
+## Колосья: на каждом из 48 стеблей — веретеновидный колос (5 граней, 10 тр.)
+## и веер из 5 плоских остей (5 тр.). tilt_deg — наклон колоса от вертикали
+## наружу от куста, droop — насколько опустить его вдоль стебля.
 func _build_ear_mesh(tilt_deg: float, droop: float) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	tool.set_smooth_group(0)
-	var grain := SphereMesh.new()
-	grain.radius = 1.0
-	grain.height = 2.0
-	grain.radial_segments = 6
-	grain.rings = 4
-	var awn := CylinderMesh.new()
-	awn.top_radius = 0.0
-	awn.bottom_radius = 0.0055
-	awn.height = 1.0
-	awn.radial_segments = 3
-	awn.rings = 1
-	for raw in _stalk_layout():
+	for raw in _stalk_positions():
 		var s: Dictionary = raw
-		var h := float(s["h"])
-		var bx := float(s["x"])
-		var bz := float(s["z"])
 		var seed_v := float(s["seed"])
-		var out_dir := Vector2(bx, bz)
-		if out_dir.length() < 0.02:
-			out_dir = Vector2(0.01, 0.0)
+		var i := int(s["i"])
+		var k := int(s["k"])
+		# Наружу от центра куста (своим наклоном стебель уже сдвинут в tx/tz).
+		var out_dir := Vector2(float(s["bx"]) - float(s["cx"]), float(s["bz"]) - float(s["cz"]))
+		if out_dir.length() < 0.01:
+			out_dir = Vector2(cos(float(s["ang"])), sin(float(s["ang"])))
 		out_dir = out_dir.normalized()
-		var tilt := deg_to_rad(tilt_deg + (_rnd(seed_v, int(h * 1000.0) + 3) - 0.5) * 14.0)
-		# Ось колоса: наружу от куста + вверх; при поникании — сильнее вбок и вниз.
+		var tilt := deg_to_rad(tilt_deg + (_rnd(seed_v, i * 13 + k * 7 + 3) - 0.5) * 14.0)
 		var dir := Vector3(out_dir.x * sin(tilt), cos(tilt), out_dir.y * sin(tilt)).normalized()
-		var base := Vector3(bx, h - droop * 0.6, bz)
-		var eb := _basis_from_y(dir) * Basis.from_scale(Vector3(0.046, 0.125, 0.046))
-		tool.append_from(grain, 0, Transform3D(eb, base + dir * 0.09))
-		tool.append_from(grain, 0, Transform3D(eb * Basis.from_scale(Vector3(0.82, 0.9, 0.82)),
-			base + dir * 0.2))
-		# Ости: веером вокруг верхушки колоса, продолжают ось.
+		var tip := Vector3(float(s["tx"]), float(s["by"]) + float(s["h"]) - droop * 0.6, float(s["tz"]))
 		var side := dir.cross(Vector3.UP)
 		if side.length() < 0.05:
 			side = Vector3.RIGHT
 		side = side.normalized()
 		var up2 := side.cross(dir).normalized()
-		for k in 7:
-			var ang := TAU * float(k) / 7.0 + _rnd(seed_v, k + 11) * 0.5
-			var spread := 0.16 if k > 0 else 0.0
+		var elen := 0.10 + 0.03 * _rnd(seed_v, i * 13 + k * 7 + 4)
+		var rad := elen * 0.21
+		var b0 := tip - dir * 0.015
+		var bm := b0 + dir * (elen * 0.44)
+		var b1 := b0 + dir * elen
+		var ring: Array[Vector3] = []
+		for j in 5:
+			var a := TAU * float(j) / 5.0 + _rnd(seed_v, i * 13 + k * 7 + 5) * 0.5
+			ring.append(bm + (side * cos(a) + up2 * sin(a)) * rad)
+		for j in 5:
+			var p0 := ring[j]
+			var p1 := ring[(j + 1) % 5]
+			_add_tri(tool, b0, p0, p1)
+			_add_tri(tool, b1, p1, p0)
+		# Ости: узкие треугольники, продолжают ось колоса веером.
+		for j in 4:
+			var ang := TAU * float(j) / 4.0 + _rnd(seed_v, j + 11) * 0.5
+			var spread := 0.0 if j == 0 else 0.20
 			var ad := (dir + (side * cos(ang) + up2 * sin(ang)) * spread).normalized()
-			var alen := 0.14 + 0.06 * _rnd(seed_v, k + 21)
-			var ab := _basis_from_y(ad) * Basis.from_scale(Vector3(1.0, alen, 1.0))
-			tool.append_from(awn, 0, Transform3D(ab, base + dir * 0.26))
+			var alen := 0.055 + 0.035 * _rnd(seed_v, j + 21)
+			var rec := ad.cross(up2)
+			if rec.length() < 0.05:
+				rec = ad.cross(side)
+			rec = rec.normalized() * 0.004
+			var start := b1 - dir * 0.015
+			_add_tri(tool, start + rec, start - rec, start + ad * alen)
 	return tool.commit()
+
+
+func _add_tri(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var n := (b - a).cross(c - a).normalized()
+	tool.set_normal(n)
+	tool.add_vertex(a)
+	tool.set_normal(n)
+	tool.add_vertex(b)
+	tool.set_normal(n)
+	tool.add_vertex(c)
 
 
 func _basis_from_y(dir: Vector3) -> Basis:
@@ -699,8 +792,9 @@ func _refresh_visual() -> void:
 		return
 	var growth := clampf(float(plot.get("growth", 0.0)), GROWTH_START, 1.0)
 	var t := inverse_lerp(GROWTH_START, 1.0, growth)
-	# 0.2 роста — низкие всходы, 1.0 — высокий густой стеблестой.
-	var plant_scale := Vector3(lerpf(0.55, 1.0, t), lerpf(0.15, 1.0, t), lerpf(0.55, 1.0, t))
+	# 0.2 роста — низкие зелёные рядки, 1.0 — высокий стеблестой. XZ не
+	# масштабируем: ряды остаются на гребнях борозд, куст не расползается.
+	var plant_scale := Vector3(1.0, lerpf(0.28, 1.0, t), 1.0)
 	_visual.scale = plant_scale
 	var stem_col := GROW_GREEN.lerp(GROW_STRAW, smoothstep(0.45, 0.85, t))
 	stem_col = stem_col.lerp(RIPE_STRAW, smoothstep(0.85, 1.0, t))
@@ -713,22 +807,18 @@ func _refresh_visual() -> void:
 	_ears.visible = ear_t > 0.02
 	if not _ears.visible:
 		return
-	var es := lerpf(0.45, 1.0, ear_t)
-	_ears.scale = plant_scale * es
+	# Тот же масштаб, что у стеблей: колос сидит ровно на макушке стебля.
+	_ears.scale = plant_scale
 	var ear_col := EAR_GREEN.lerp(EAR_GOLD, smoothstep(0.5, 0.94, t))
 	_ear_material.albedo_color = ear_col
 	_ears.mesh = _ear_mesh_droop if growth >= RIPE_THRESHOLD else _ear_mesh_up
 
 
-## Маятник: колосья клонятся от корня (пивот меша — на уровне почвы).
+## Покачиваются только колосья, вокруг точки на уровне почвы: стебли
+## неподвижны, поэтому пучок никогда не уходит под грунт.
 func _animate_sway() -> void:
-	if _visual == null or not _visual.visible:
+	if _ears == null or not _ears.visible:
 		return
 	var phase := _sway_time * SWAY_SPEED
-	var rz := sin(phase) * SWAY_AMPLITUDE
-	var rx := sin(phase * 0.63 + 1.1) * SWAY_AMPLITUDE * 0.5
-	_visual.rotation.z = rz
-	_visual.rotation.x = rx
-	if _ears != null:
-		_ears.rotation.z = rz
-		_ears.rotation.x = rx
+	_ears.rotation.z = sin(phase) * SWAY_AMPLITUDE
+	_ears.rotation.x = sin(phase * 0.63 + 1.1) * SWAY_AMPLITUDE * 0.6

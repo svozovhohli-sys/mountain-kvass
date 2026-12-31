@@ -14,8 +14,9 @@ const MIGRATIONS: Dictionary = {}
 ## Физический мир сцены (пропы, руки, кузова) живёт в сцене, а не в WorldState,
 ## поэтому SaveManager добавляет его отдельной секцией поверх чистого сейва
 ## состояния: {"props": [...], "handcart": {...}, "truck": {...},
-## "carried": {...}}. Старые сейвы секции не имеют — тогда
-## текущее содержимое мира не трогаем (обратная совместимость).
+## "van": {...}, "carried": {...}}. Старые сейвы секции (или отдельного
+## "van") не имеют — тогда текущее содержимое мира не трогаем (обратная
+## совместимость).
 const PHYS_WORLD_KEY := "phys_world"
 
 ## Группы, по которым ищем физическое содержимое мира.
@@ -24,6 +25,8 @@ const PROP_GROUP := "phys_prop"
 const LEGACY_CRATE_GROUP := "carry" + "_crate"
 const HANDCART_GROUP := "handcart"
 const TRUCK_GROUP := "pickup_truck"
+## Кузов фургона на лесопилке (SawmillVan.VAN_GROUP).
+const VAN_GROUP := "van_storage"
 const PLAYER_GROUP := "player"
 ## Группы, которые узел ставит сам в _ready() — в сейв их не пишем.
 const AUTO_GROUPS: Array[String] = ["phys_prop", "interactable"]
@@ -225,6 +228,16 @@ func _capture_phys_world() -> Dictionary:
 			"rot": _vec3_to_array((truck as Node3D).global_rotation),
 		}
 
+	# Фургон на лесопилке: кузов на 48 мест и поза (грузится в сейв, иначе
+	# пережитый груз пропадал после загрузки).
+	var van := tree.get_first_node_in_group(VAN_GROUP)
+	if van is Node3D:
+		section["van"] = {
+			"items": _string_array(van.get("items")),
+			"pos": _vec3_to_array((van as Node3D).global_position),
+			"rot": _vec3_to_array((van as Node3D).global_rotation),
+		}
+
 	# Предмет в руках.
 	var carry := _find_carry(tree)
 	if carry != null and bool(carry.call("is_carrying")):
@@ -233,7 +246,8 @@ func _capture_phys_world() -> Dictionary:
 			section["carried"] = {"item_id": held}
 
 	if props.is_empty() and not section.has("handcart") \
-			and not section.has("truck") and not section.has("carried"):
+			and not section.has("truck") and not section.has("van") \
+			and not section.has("carried"):
 		return {}
 	return section
 
@@ -254,6 +268,10 @@ func _apply_phys_world(section: Dictionary) -> void:
 
 	if section.get("truck") is Dictionary:
 		_apply_container(tree.get_first_node_in_group(TRUCK_GROUP), section["truck"])
+
+	# Фургон: старый сейв без секции "van" оставляет кузов как есть.
+	if section.get("van") is Dictionary:
+		_apply_container(tree.get_first_node_in_group(VAN_GROUP), section["van"])
 
 	# Руки: предмет из сейва (или пусто).
 	var carry := _find_carry(tree)

@@ -166,6 +166,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _collapse_expanded_minimap():
 			# Сначала сворачиваем развёрнутую карту, паузу не открываем.
 			pass
+		elif Minigame3DBase.active() != null:
+			# 3D-процесс у станка: Esc отменяет его сам (событие не поглощаем).
+			# Вдали от станка — обычная пауза, процесс и таймер встают вместе с миром.
+			if Minigame3DBase.active().is_player_near():
+				return
+			open()
 		elif _overlay_blocks_game():
 			# Открыт верстак/лавка/диалог: Esc закрывает их самих, а не паузу.
 			# Событие не поглощаем — оверлей получит его следующим и закроется.
@@ -221,11 +227,23 @@ func _notification(what: int) -> void:
 
 
 ## Открыт чужой оверлей (верстак/лавка/диалог) или финальный экран.
+## 3D-процесс у станка сюда не входит: он не запирает игрока и ставится на
+## паузу вместе с миром (см. ветку Esc выше), поэтому не должен держать
+## блокировку игрока после закрытия паузы.
 func _overlay_blocks_game() -> bool:
 	var tree := get_tree()
 	if tree == null:
 		return false
-	if MinigameBase.any_overlay_open(tree):
+	if Minigame3DBase.active() != null:
+		for node in tree.get_nodes_in_group(MinigameBase.OVERLAY_GROUP):
+			if node is Minigame3DBase:
+				continue
+			if node is MinigameBase and (node as MinigameBase).is_open():
+				return true
+		for node in tree.get_nodes_in_group("dialog_player"):
+			if node is Node and bool(node.call("is_open")):
+				return true
+	elif MinigameBase.any_overlay_open(tree):
 		return true
 	return tree.get_first_node_in_group("ending_ui") != null
 

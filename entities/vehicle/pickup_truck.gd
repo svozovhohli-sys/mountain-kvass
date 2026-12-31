@@ -305,12 +305,14 @@ func drive_max_x() -> float:
 	return CITY_DRIVE_MAX_X if is_fueled() else DRIVE_MAX_X
 
 
-## Западная граница езды: долина → проём лесопилки после act2_done (до завала)
-## → весь двор лесопилки после расчистки завала (sawmill_cleared).
+## Западная граница езды: долина → проём лесопилки после 50 000 ₽ выплаты
+## (sawmill_unlocked, до завала; act2_done — старые сейвы) → весь двор
+## лесопилки после расчистки завала (sawmill_cleared).
 func drive_min_x() -> float:
 	if bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_CLEARED, false)):
 		return SAWMILL_DRIVE_MIN_X
-	if bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)):
+	if bool(WorldState.quest_flags.get(Story.FLAG_SAWMILL_UNLOCKED, false)) \
+			or bool(WorldState.quest_flags.get(Story.FLAG_ACT2_DONE, false)):
 		return SAWMILL_DRIVE_MIN_BLOCKED_X
 	return DRIVE_MIN_X
 
@@ -893,7 +895,7 @@ func deliver_to_shop() -> Dictionary:
 	WorldState.apply_intent({"action": "add_money", "amount": total})
 	WorldState.apply_intent({"action": "spend_time", "minutes": TRIP_MINUTES})
 	if bottles > 0:
-		_mark_first_sale()
+		_mark_shop_sale()
 
 	var message := "Рейс в лавку: продано %d шт. за %d ₽" % [units, total]
 	if bonus > 0:
@@ -1113,10 +1115,13 @@ func _remove_units(item_id: String, qty: int) -> void:
 			left -= 1
 
 
-func _mark_first_sale() -> void:
-	if bool(WorldState.quest_flags.get("first_sale_done", false)):
+## Рейс в лавку — это продажа в лавку, а не первая партия Степану: first_sale_done
+## ставит только он сам за 6 бутылок классики (иначе награда Степана падала бы
+## за одну бутылку, сбытую в городе).
+func _mark_shop_sale() -> void:
+	if bool(WorldState.quest_flags.get("first_shop_sale_done", false)):
 		return
-	WorldState.quest_flags["first_sale_done"] = true
+	WorldState.quest_flags["first_shop_sale_done"] = true
 	Story.set_step(Story.STEP_STEPAN_REWARD)
 	EventBus.notification.emit("Первая бутылка продана! Степан ждёт.")
 

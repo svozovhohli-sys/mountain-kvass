@@ -1,5 +1,6 @@
 extends RefCounted
-## Кат-сцена «Открытие лесопилки»: один раз после выплаты 50 000 ₽ (act2_done).
+## Кат-сцена «Открытие лесопилки»: один раз после выплаты 50 000 ₽ — ворота
+## открывает sawmill_unlocked (act2_done тоже считается: старые сейвы).
 ## Три плана: дорога на запад к тоннелю -> разобранный завал в проёме -> двор
 ## лесопилки. Флаг sawmill_intro_done ставится в конце сцены (включая пропуск
 ## по Esc/Space — CutscenePlayer и тогда зовёт on_done). В headless play()
@@ -14,10 +15,12 @@ const PORTAL_X := -70.0
 const FLAG_INTRO_DONE := "sawmill_intro_done"
 
 
-## Играть ли сцену: 50 000 ₽ выплачены (Акт II закрыт), а сцена ещё не была.
+## Играть ли сцену: 50 000 ₽ выплачены (ворота лесопилки открыты), а сцена
+## ещё не была.
 static func should_play() -> bool:
-	return bool(WorldState.quest_flags.get(StoryScript.FLAG_ACT2_DONE, false)) \
-		and not bool(WorldState.quest_flags.get(FLAG_INTRO_DONE, false))
+	var open := bool(WorldState.quest_flags.get(StoryScript.FLAG_SAWMILL_UNLOCKED, false)) \
+		or bool(WorldState.quest_flags.get(StoryScript.FLAG_ACT2_DONE, false))
+	return open and not bool(WorldState.quest_flags.get(FLAG_INTRO_DONE, false))
 
 
 ## Проигрывает сцену на переданной камере (она должна быть в дереве; плеер

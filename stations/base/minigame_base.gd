@@ -12,6 +12,9 @@ extends Control
 
 signal finished(result: Dictionary)
 signal cancelled()
+## Процесс сорван не игроком и не результатом (например, 3D-станок сгорел/взорвался):
+## finished/cancelled не приходят, станция сама списывает сырьё и помечает поломку.
+signal broken(info: Dictionary)
 
 ## Группа открытых оверлеев. PauseMenu по ней понимает, что Esc уже занят
 ## (верстак, лавка, диалог, платёж) и не должен открывать паузу поверх.
@@ -108,6 +111,15 @@ func cancel() -> void:
 	_resolved = true
 	close()
 	cancelled.emit()
+
+
+## Процесс сорван внештатно (поломка станка): результата нет, finished/cancelled молчат.
+func break_off(info: Dictionary = {}) -> void:
+	if _resolved:
+		return
+	_resolved = true
+	close()
+	broken.emit(info.duplicate(true))
 
 
 func _enter_tree() -> void:

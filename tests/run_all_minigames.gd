@@ -220,7 +220,7 @@ func _title_of(id: String) -> String:
 		"cooling": return "CoolingMinigame — охлаждение сусла"
 		"brewing": return "BrewingMinigame — варка сусла"
 		"timing": return "TimingMinigame — обжарка/кипячение/брожение/розлив"
-		"baking": return "BakingMinigame — выпечка сухарей"
+		"baking": return "BakingMinigame — выпечка сухарей (3D у печи)"
 		"fermenting": return "FermentingMinigame — брожение в бочке"
 		"packing": return "PackingDozenMinigame — ящик «Дюжина»"
 		"rubble": return "ClearingRubbleMinigame — завал"
@@ -1030,86 +1030,374 @@ func _test_timing() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Выпечка сухарей
+# Выпечка сухарей — 3D-пилот у печи (Minigame3DBase / BakingMinigame)
 # ---------------------------------------------------------------------------
+const BAKING_OVEN_PATH := "res://stations/milling/oven_station.gd"
+const BAKING_GAME_PATH := "res://ui/minigames/baking_minigame.gd"
+const BAKING_DT := 1.0 / 60.0
+const BAKING_PLAYER_HOME := Vector3(13.1, 0.0, 21.1)
 
-func _drag_bake_log(canvas: Control) -> void:
-	var from := _to_vp(canvas, Vector2(49.0, 90.0))
-	var to := _to_vp(canvas, Vector2(190.0, 128.0))
-	await _mouse_move(from)
-	await _mouse_down(from)
-	await _mouse_move(to)
-	await _mouse_up(to)
+var _b3_world: Node3D = null
+var _b3_layer: Node = null
+var _b3_player: Node3D = null
+var _b3_head: Node3D = null
+var _b3_station: Node3D = null
+var _b3_carry: Node = null
+var _b3_game = null
+var _b3_baking_script: Script = null
+var _b3_ia: Script = null
+var _b3_fin := 0
+var _b3_cancel := 0
+var _b3_broken := 0
+var _b3_results: Array = []
+var _b3_props_before: Array = []
+
+
+func _b3_on_finished(result: Dictionary) -> void:
+	_b3_fin += 1
+	_b3_results.append(result.duplicate(true))
+	_on_finished(result)
+
+
+func _b3_on_cancelled() -> void:
+	_b3_cancel += 1
+	_on_cancelled()
+
+
+func _b3_on_broken(_info: Dictionary) -> void:
+	_b3_broken += 1
+
+
+func _b3_boot() -> void:
+	_b3_baking_script = load(BAKING_GAME_PATH) as Script
+	var oven_script := load(BAKING_OVEN_PATH) as Script
+	_b3_ia = load("res://core/item_access.gd") as Script
+	_b3_world = Node3D.new()
+	_b3_world.name = "Baking3DTestWorld"
+	root.add_child(_b3_world)
+	_b3_layer = Node.new()
+	_b3_layer.name = "Baking3DTestLayer"
+	_b3_layer.add_to_group("minigame_layer")
+	root.add_child(_b3_layer)
+	_b3_player = Node3D.new()
+	_b3_player.name = "Baking3DTestPlayer"
+	_b3_player.add_to_group("player")
+	_b3_player.position = BAKING_PLAYER_HOME
+	_b3_carry = load("res://entities/player/carry_component.gd").new()
+	_b3_carry.name = "CarryComponent"
+	_b3_player.add_child(_b3_carry)
+	_b3_head = Node3D.new()
+	_b3_head.name = "Head"
+	_b3_head.position = Vector3(0.0, 1.65, 0.0)
+	_b3_player.add_child(_b3_head)
+	var cam := Camera3D.new()
+	cam.name = "Camera3D"
+	cam.current = true
+	cam.fov = 72.0
+	_b3_head.add_child(cam)
+	_b3_world.add_child(_b3_player)
+	_b3_station = oven_script.new() as Node3D
+	_b3_station.name = "OvenStation"
+	_b3_station.set("station_id", "stepan_oven_01")
+	_b3_station.set("station_name", "Печь и сухари")
+	_b3_station.position = Vector3(13.1, 0.0, 23.5)
+	_b3_station.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	_b3_world.add_child(_b3_station)
+	await process_frame
+	await process_frame
+	_b3_props_before = root.get_tree().get_nodes_in_group("phys_prop").duplicate()
+
+
+## Запуск процесса через обвязку станции (как StationInteractable.interact, но
+## без headless-ветки skip_in_headless — механика идёт по-настоящему).
+func _b3_start() -> bool:
+	await process_frame
+	if _b3_game != null and is_instance_valid(_b3_game):
+		if bool(_b3_game.call("is_open")):
+			_b3_game.call("cancel")
+		_b3_game.free()
+	_b3_game = null
+	_case_reset()
+	_b3_fin = 0
+	_b3_cancel = 0
+	_b3_broken = 0
+	_b3_results.clear()
+	_b3_player.global_position = BAKING_PLAYER_HOME
+	_b3_player.rotation = Vector3.ZERO
+	_b3_head.rotation = Vector3.ZERO
+	if bool(_b3_carry.call("is_carrying")):
+		_b3_carry.call("consume_carried")
+	if int(_b3_ia.count_near(self, _b3_station.global_position, "rye_grain")) == 0:
+		_b3_ia.give_near(self, _b3_station.global_position, "rye_grain", 1, true)
+	if not bool(_world.call("try_claim", "stepan_oven_01", 0)):
+		return false
+	var game = _b3_station.call("_build_minigame", _b3_player)
+	if game == null:
+		return false
+	game.finished.connect(_b3_on_finished)
+	game.cancelled.connect(_b3_on_cancelled)
+	game.broken.connect(_b3_on_broken)
+	game.finished.connect(Callable(_b3_station, "_on_minigame_finished"))
+	game.cancelled.connect(Callable(_b3_station, "_on_minigame_cancelled"))
+	game.broken.connect(Callable(_b3_station, "_on_minigame_broken"))
+	game.tree_exited.connect(Callable(_b3_station, "_on_minigame_tree_exited"))
+	_b3_station.set("_busy", true)
+	_b3_station.set("_minigame", game)
+	_b3_layer.add_child(game)
+	game.open(_b3_station.call("_make_context", _b3_player))
+	game.set_process(false)
+	_b3_game = game
+	return true
+
+
+func _b3_tick(dt: float = BAKING_DT) -> void:
+	if _b3_game == null or not is_instance_valid(_b3_game) or not bool(_b3_game.call("is_open")):
+		return
+	_sim += dt
+	_b3_game.call("_process", dt)
+
+
+func _b3_aim_local(local: Vector3) -> void:
+	var target: Vector3 = _b3_station.to_global(local)
+	var cam_pos := _b3_player.global_position + Vector3(0.0, 1.65, 0.0)
+	var d := target - cam_pos
+	_b3_player.rotation.y = atan2(-d.x, -d.z)
+	_b3_head.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+	_b3_tick(0.0001)
+
+
+func _b3_aim(id: String) -> void:
+	var consts: Dictionary = _b3_baking_script.get_script_constant_map()
+	match id:
+		"firebox":
+			_b3_aim_local(consts["FIREBOX"])
+		"rake":
+			_b3_aim_local(consts["RAKE_TARGET_CENTER"])
+		_:
+			if id.begins_with("log_"):
+				_b3_aim_local((consts["LOG_SLOTS"] as Array)[int(id.substr(4))])
+
+
+func _b3_mouse(button: int, pressed: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = pressed
+	ev.position = Vector2(640.0, 360.0)
+	ev.global_position = ev.position
+	_b3_game.call("_unhandled_input", ev)
+
+
+func _b3_click_left() -> void:
+	_b3_mouse(MOUSE_BUTTON_LEFT, true)
+	_b3_mouse(MOUSE_BUTTON_LEFT, false)
+
+
+func _b3_click_right() -> void:
+	_b3_mouse(MOUSE_BUTTON_RIGHT, true)
+	_b3_mouse(MOUSE_BUTTON_RIGHT, false)
+
+
+func _b3_escape() -> void:
+	for pressed: bool in [true, false]:
+		var ev := InputEventKey.new()
+		ev.keycode = KEY_ESCAPE
+		ev.physical_keycode = KEY_ESCAPE
+		ev.pressed = pressed
+		_b3_game.call("_unhandled_input", ev)
+
+
+func _b3_next_log() -> int:
+	var taken: Array = _b3_game.get("_log_taken")
+	var burned: Array = _b3_game.get("_log_burned")
+	for i in taken.size():
+		if not bool(taken[i]) and not bool(burned[i]) and i != int(_b3_game.get("_held_log")):
+			return i
+	return -1
+
+
+func _b3_throw_log(index: int) -> void:
+	_b3_aim("log_%d" % index)
+	_b3_click_left()
+	_b3_aim("firebox")
+	_b3_click_left()
+	for _i in 26:
+		_b3_tick()
+
+
+func _b3_cleanup() -> void:
+	if _b3_game != null and is_instance_valid(_b3_game):
+		if bool(_b3_game.call("is_open")):
+			_b3_game.call("cancel")
+		_b3_game.free()
+		_b3_game = null
+	for node in root.get_tree().get_nodes_in_group("phys_prop"):
+		if not _b3_props_before.has(node):
+			node.queue_free()
+	if _b3_world != null and is_instance_valid(_b3_world):
+		_b3_world.queue_free()
+	if _b3_layer != null and is_instance_valid(_b3_layer):
+		_b3_layer.queue_free()
+	_b3_world = null
+	_b3_layer = null
+	await process_frame
 
 
 func _test_baking() -> void:
-	var game = _spawn("baking")
-	await _open_game(game, {"title": "Выпечка сухарей"})
-	await _layout_check(game, "baking/ok")
-	var canvas: Control = game.get("_canvas")
+	var snap: Dictionary = _world.call("to_dict")
+	await _b3_boot()
+	var game = _b3_game
+	var started := await _b3_start()
+	_check(started, "baking: 3D-процесс открыт у печи через обвязку станции")
+	if not started:
+		await _b3_cleanup()
+		_world.call("from_dict", snap)
+		return
+	game = _b3_game
+	_check(Minigame3DBase.active() == game, "baking: Minigame3DBase.active() — открытая выпечка")
+	_check(_b3_player.get("input_locked") != true, "baking: 3D-режим не блокирует игрока")
+	await _layout_check_3d(game, "baking/3d")
 
-	# Успех: подкидываем поленья, держим жар в тёплой зоне, пока хлеб не пропечётся.
+	# 1) Успех: полено → топка, жар в «тепло», кочерга сбивает перегрев.
+	_throw_log_for_test()
 	var guard := 0
-	while _fin == 0 and guard < 5000:
-		if float(game.get("_stoke")) < 0.32 and int(game.get("_logs")) > 0:
-			await _drag_bake_log(canvas)
-		_tick(game)
+	var used_rake := false
+	while _b3_fin == 0 and guard < 6000:
 		guard += 1
+		if _b3_game == null or not is_instance_valid(_b3_game) or not bool(_b3_game.call("is_open")):
+			break
+		var heat := float(game.get("_heat"))
+		var stoke := float(game.get("_stoke"))
+		var rake_held := bool(game.get("_rake_held"))
+		if rake_held:
+			if heat <= 0.48:
+				_b3_click_right()
+			else:
+				_b3_aim("firebox")
+				_b3_mouse(MOUSE_BUTTON_LEFT, true)
+				for _k in 6:
+					_b3_tick()
+				_b3_mouse(MOUSE_BUTTON_LEFT, false)
+				used_rake = true
+		elif heat > 0.62 and stoke > 0.42:
+			_b3_aim("rake")
+			_b3_click_left()
+		elif stoke < 0.33 and int(game.get("_logs_left")) > 0 and int(game.get("_held_log")) < 0 \
+				and (game.get("_flying") as Array).is_empty():
+			var index := _b3_next_log()
+			if index >= 0:
+				_b3_throw_log(index)
+		_b3_tick()
 	_expect_value("ok", "baking/ok")
-	_check(float(_result_dict().get("bake", 0.0)) >= 100.0,
-		"baking/ok: выпечка дошла до 100%% (%.1f)" % float(_result_dict().get("bake", 0.0)))
-	_check(float(_result_dict().get("quality", 0.0)) >= 0.5,
-		"baking/ok: качество %.2f" % float(_result_dict().get("quality", 0.0)))
-	_note("выпечка: %.1f с игрового времени, поленьев осталось %d, результат %s" % [
-		_sim, int(game.get("_logs")), str(_results)])
-	await _free_game(game)
+	var result: Dictionary = _b3_results[0] if not _b3_results.is_empty() else {}
+	_check(float(result.get("bake", 0.0)) >= 100.0,
+		"baking/ok: выпечка дошла до 100%% (%.1f)" % float(result.get("bake", 0.0)))
+	_check(float(result.get("quality", 0.0)) >= 0.5,
+		"baking/ok: качество %.2f" % float(result.get("quality", 0.0)))
+	_check(result.has("logs_left") and used_rake, "baking/ok: logs_left в результате, кочерга применялась")
+	_note("выпечка 3D: %.1f с игрового времени, поленьев осталось %s, результат %s" % [
+		_sim, str(result.get("logs_left")), str(_b3_results)])
+	await process_frame
+	_check(String(_b3_carry.get("carried_item_id")) == "rye_rusks", "baking/ok: станция выдала сухари (ok→medium)")
+	if bool(_b3_carry.call("is_carrying")):
+		_b3_carry.call("consume_carried")
 
-	# Перегрев: три поленья разом, кочерга сбивает жар, затем дрова держат перегрев
-	# до полного ожога. (Сразу все 6 поленьев не годятся: жар догоняет «сток»
-	# только на 0.45 в секунду, а топливо выгорает быстрее — перегрев не наступает.)
-	game = _spawn("baking")
-	await _open_game(game, {"title": "Выпечка сухарей"})
-	canvas = game.get("_canvas")
-	for _i in 3:
-		await _drag_bake_log(canvas)
-	_check(int(game.get("_logs")) == 3, "baking/burn: 3 полена в топке, 3 в запасе (%d)" % int(game.get("_logs")))
-	_check(float(game.get("_stoke")) > 0.9,
-		"baking/burn: топка загружена (stoke=%.2f)" % float(game.get("_stoke")))
+	# 2) Таймер истёк у печи: продукт качества 0, печь цела.
+	started = await _b3_start()
+	game = _b3_game
+	for _i in int(ceil(45.5 / BAKING_DT)):
+		_b3_tick()
+		if _b3_fin > 0:
+			break
+	_expect_value("over", "baking/timeout-near")
+	result = _b3_results[0] if not _b3_results.is_empty() else {}
+	_check(float(result.get("quality", 1.0)) == 0.0, "baking/timeout-near: качество 0")
+	_check(_b3_broken == 0 and not bool(_b3_station.call("is_broken")),
+		"baking/timeout-near: станок цел (игрок был у печи)")
+	await process_frame
+	if bool(_b3_carry.call("is_carrying")):
+		_b3_carry.call("consume_carried")
 
-	var rake_from := _to_vp(canvas, Vector2(340.0, 36.0))
-	var rake_to := _to_vp(canvas, Vector2(228.0, 128.0))
-	await _mouse_move(rake_from)
-	await _mouse_down(rake_from)
-	await _mouse_move(rake_to)
-	var stoke_before := float(game.get("_stoke"))
-	_ticks(game, 30)
-	var stoke_after := float(game.get("_stoke"))
-	_check(stoke_after < stoke_before,
-		"baking/burn: кочерга в топке сбивает жар (%.2f → %.2f)" % [stoke_before, stoke_after],
-		"жар не снизился: %.2f → %.2f" % [stoke_before, stoke_after])
-	await _mouse_up(rake_to)
+	# 3) Игрок отошёл ≥4 м при качестве <20% → взрыв, сырьё сгорает, ремонт [E].
+	started = await _b3_start()
+	game = _b3_game
+	_b3_player.global_position = _b3_station.global_position + Vector3(0.0, 0.0, 6.0)
+	_b3_tick()
+	_b3_tick()
+	_check(_b3_broken == 1 and _b3_fin == 0 and _b3_cancel == 0,
+		"baking/explode: вдали при качестве <20%% — взрыв без finished/cancelled",
+		"broken=%d fin=%d cancel=%d" % [_b3_broken, _b3_fin, _b3_cancel])
+	_check(_b3_station.has_meta(Minigame3DBase.META_BROKEN), "baking/explode: визуал поломки (перекос/гарь/дым)")
+	_check(bool(_b3_station.call("is_broken")), "baking/explode: печь сломана в WorldState")
+	_check(String(_b3_station.call("world_pin_text")) == "Сломано: 1 доска, 1 ткань",
+		"baking/explode: бирка «Сломано: 1 доска, 1 ткань»")
+	_check(_b3_ia.count_near(self, _b3_station.global_position, "rye_grain") == 0,
+		"baking/explode: сырьё сгорело")
+	await process_frame
+	_check(String(_b3_station.call("get_prompt", _b3_player)).contains("Починить"),
+		"baking/explode: подсказка ремонта [E]")
+	_b3_ia.give_near(self, _b3_station.global_position, "boards", 1, true)
+	_b3_ia.give_near(self, _b3_station.global_position, "cloth", 1, true)
+	_b3_station.call("interact", _b3_player)
+	_check(not bool(_b3_station.call("is_broken")) and not _b3_station.has_meta(Minigame3DBase.META_BROKEN),
+		"baking/repair: [E] с 1 доской и 1 тканью мгновенно чинит печь")
+	await process_frame
+	if bool(_b3_carry.call("is_carrying")):
+		_b3_carry.call("consume_carried")
 
-	guard = 0
-	while _fin == 0 and guard < 5000:
-		if int(game.get("_logs")) > 0 and float(game.get("_stoke")) < 0.95:
-			await _drag_bake_log(canvas)
-		_tick(game)
-		guard += 1
-	_expect_value("over", "baking/burn")
-	_check(float(_result_dict().get("quality", 1.0)) <= 0.01,
-		"baking/burn: качество сгоревшего хлеба 0 (%.2f)" % float(_result_dict().get("quality", 1.0)))
-	_note("перегрев: %.1f с игрового времени, heat=%.2f, результат %s" % [
-		_sim, float(game.get("_heat")), str(_results)])
-	await _free_game(game)
-
-	# Отмена кнопкой.
-	game = _spawn("baking")
-	await _open_game(game, {"title": "Выпечка сухарей"})
-	await _click_button(game, "Отмен")
+	# 4) Отмена: Esc у печи отменяет, вдали — нет.
+	started = await _b3_start()
+	game = _b3_game
+	_b3_player.global_position = _b3_station.global_position + Vector3(0.0, 0.0, 6.0)
+	_b3_escape()
+	_check(_b3_cancel == 0 and Minigame3DBase.active() == game,
+		"baking/cancel-far: Esc вдали не отменяет процесс")
+	_b3_player.global_position = BAKING_PLAYER_HOME
+	_b3_tick()
+	_b3_escape()
 	_expect_cancelled("baking/cancel")
-	await _free_game(game)
+	await process_frame
+
+	# 5) Контракт headless: auto_result/skip_in_headless как у прежней выпечки.
+	var fresh = _b3_baking_script.new()
+	_check(bool(fresh.call("skip_in_headless")), "baking: skip_in_headless() = true")
+	var auto: Dictionary = fresh.call("auto_result")
+	_check(String(auto.get("value", "")) == "ok", "baking: auto_result value=ok")
+	fresh.free()
+
+	await _b3_cleanup()
+	_world.call("from_dict", snap)
 	_mark_done()
 
+
+## Успешный старт: берём полено, наведясь на верхнее в стопке.
+func _throw_log_for_test() -> void:
+	_b3_aim("log_5")
+	_throw_log(5)
+	_b3_aim("firebox")
+
+
+func _throw_log(index: int) -> void:
+	_b3_aim("log_%d" % index)
+	_b3_click_left()
+	_b3_aim("firebox")
+	_b3_click_left()
+	for _i in 26:
+		_b3_tick()
+
+
+## Для 3D-игры нет 2D-панели: проверяем, что она не рисует панель и живёт в мире.
+func _layout_check_3d(game, label: String) -> void:
+	_check(game is MinigameBase, "%s: BakingMinigame — MinigameBase" % label)
+	_check(game.is_in_group(MinigameBase.OVERLAY_GROUP), "%s: в группе ui_overlay" % label)
+	_check(game.get("_panel") == null, "%s: 2D-панели нет (действие в 3D-мире)" % label)
+	var root_3d: Node = _b3_station.get_node_or_null("Minigame3DWorld")
+	_check(root_3d != null, "%s: 3D-объекты выпечки на печи" % label)
+	var hud: Dictionary = game.call("hud_state")
+	_check(String(hud.get("title", "")) == "Выпечка сухарей" and (hud.get("bars") as Array).size() == 4,
+		"%s: HUD-полоса (название + 4 шкалы)" % label)
+	var pin: Dictionary = game.call("pin_state")
+	_check(String(pin.get("text", "")).contains("Выпечка"), "%s: 3D-бирка процесса" % label)
+	_check(String(game.get("station_id")) == "stepan_oven_01", "%s: привязана к печи stepan_oven_01" % label)
 
 # ---------------------------------------------------------------------------
 # Брожение в бочке

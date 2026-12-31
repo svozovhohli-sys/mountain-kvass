@@ -38,6 +38,11 @@ const RESULT_ROAST := {
 	"over": "dark",
 }
 
+## Поломка печи из-за перегрева/взрыва 3D-процесса (не шторм): чинится
+## 1 доской и 1 тканью. Хранится в payload станка рядом с broken.
+const BREAKDOWN_COST := {"boards": 1, "cloth": 1}
+const BREAKDOWN_REASON := "burnout"
+
 var _upgrade_visual: Node3D
 
 
@@ -47,6 +52,9 @@ func _ready() -> void:
 	add_child(KvassModels.build_oven())
 	_add_flue_and_smoke()
 	_setup_upgrade_visual()
+	EventBus.game_loaded.connect(_refresh_broken_visual)
+	EventBus.station_changed.connect(_on_station_changed)
+	_refresh_broken_visual()
 
 
 ## Труба печи в модели заканчивается на 2.3 м — под навесом мастерской. Добавляем
@@ -80,11 +88,77 @@ func _flue_mesh(height: float) -> Mesh:
 
 
 func get_prompt(_player: Node) -> String:
+	if _minigame is Minigame3DBase and _minigame.is_open():
+		return (_minigame as Minigame3DBase).prompt_text()
 	if is_broken():
 		return repair_prompt()
 	if not has_input(GRAIN, GRAIN_COST):
 		return "[E] Нужно зерно: %d (в руках или рядом)" % GRAIN_COST
 	return super.get_prompt(_player)
+
+
+## Печь сломана именно перегревом/взрывом процесса (ремонт: доска + ткань).
+func is_burnout_broken() -> bool:
+	if not is_broken() or not Ids.is_valid_id(station_id):
+		return false
+	var payload: Variant = WorldState.get_station(station_id).get("payload", {})
+	return payload is Dictionary and String((payload as Dictionary).get("broken_reason", "")) == BREAKDOWN_REASON
+
+
+func repair_cost_text() -> String:
+	if is_burnout_broken():
+		return "1 доска, 1 ткань"
+	return super.repair_cost_text()
+
+
+func repair_prompt() -> String:
+	if is_burnout_broken():
+		var missing := StoryQuestsScript.missing_text(_item_tree(), _item_origin(), BREAKDOWN_COST)
+		if missing.is_empty():
+			return "[E] Починить печь — 1 доска, 1 ткань"
+		return "[E] Починить печь (нужно: %s)" % missing
+	return super.repair_prompt()
+
+
+func repair_broken() -> bool:
+	if is_burnout_broken():
+		if not StoryQuestsScript.consume_items(_item_tree(), _item_origin(), BREAKDOWN_COST):
+			EventBus.notification.emit("Для починки печи не хватает: %s" % StoryQuestsScript.missing_text(
+				_item_tree(), _item_origin(), BREAKDOWN_COST))
+			return false
+		WorldState.apply_intent({
+			"action": "set_station",
+			"station_id": station_id,
+			"data": {"payload": {"broken": false, "broken_reason": ""}},
+		})
+		EventBus.notification.emit("Печь починена.")
+		StoryQuestsScript.check_storm_done()
+		return true
+	return super.repair_broken()
+
+
+## Процесс сорван взрывом: сырьё сгорает, печь ломается до ремонта доской и тканью.
+func _on_process_broken(_info: Dictionary) -> void:
+	take_input(GRAIN, GRAIN_COST)
+	WorldState.apply_intent({
+		"action": "set_station",
+		"station_id": station_id,
+		"data": {"payload": {"broken": true, "broken_reason": BREAKDOWN_REASON}},
+	})
+	EventBus.notification.emit("Печь сломалась! Починить: 1 доска, 1 ткань")
+
+
+func _on_station_changed(id: String) -> void:
+	if id == station_id:
+		_refresh_broken_visual()
+
+
+func _refresh_broken_visual() -> void:
+	Minigame3DBase.apply_broken_visual(self, is_broken())
+
+
+func world_pin_anchor() -> Vector3:
+	return to_global(Vector3(0.0, 2.35, 0.55))
 
 
 func _build_minigame(_player: Node) -> MinigameBase:
@@ -97,7 +171,9 @@ func _build_minigame(_player: Node) -> MinigameBase:
 func _make_context(player: Node) -> Dictionary:
 	var ctx := super._make_context(player)
 	ctx["title"] = "Выпечка сухарей"
-	ctx["hint"] = "[E] Печь: тащи поленья в топку, кочергой сбивай жар. Сухари — в золоте 45–75%."
+	ctx["station_name"] = station_name
+	ctx["hint"] = "[E] Печь: поленья в топку, кочергой сбивай жар. Сухари — в тепле 30–72%."
+	ctx["time_limit"] = BakingScript.TIME_LIMIT
 	return ctx
 
 

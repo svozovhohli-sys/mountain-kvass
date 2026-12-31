@@ -1,7 +1,9 @@
 extends Node3D
 ## Ворота лесопилки: проём в стене хребта у западного портала дороги (x -70,
-## z 59). Открываются после выплаты 50 000 ₽ (Story.FLAG_ACT2_DONE): коллизии
-## стены у проёма выключаются, тёмный задник и каменный завал скрываются.
+## z 59). Открываются после выплаты 50 000 ₽ (Story.FLAG_SAWMILL_UNLOCKED):
+## коллизии стены у проёма выключаются, тёмный задник и каменный завал
+## скрываются. act2_done тоже считается открытием — старые сейвы, где Акт II
+## закрылся сразу по деньгам, не остаются с запертым проёмом.
 ## Коллизии и задник передаёт ValleyBuilder; тест вызывает apply() без сцены.
 
 const StoryScript := preload("res://core/story.gd")
@@ -22,7 +24,8 @@ var rockfall: Node3D
 
 ## Открыт ли проход к лесопилке по флагам сюжета (выплачено 50 000 ₽).
 static func is_open(flags: Dictionary) -> bool:
-	return bool(flags.get(StoryScript.FLAG_ACT2_DONE, false))
+	return bool(flags.get(StoryScript.FLAG_SAWMILL_UNLOCKED, false)) \
+		or bool(flags.get(StoryScript.FLAG_ACT2_DONE, false))
 
 
 ## Привести проём к состоянию флага. Возвращает true, если проём открыт.

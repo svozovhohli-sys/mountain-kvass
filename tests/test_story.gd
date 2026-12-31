@@ -42,9 +42,11 @@ func _init() -> void:
 	_test_sawmill_intro()
 	_test_sawmill_road_corridor()
 	_test_acts_2_to_5()
+	_test_goals_and_guide()
 	await _test_act1_intro()
 	await _test_valley_flow()
 	await _test_acts_3_to_5_gameplay()
+	await _test_valley_shop_and_save()
 
 	print("\n--- итог: %d проверок, %d падений ---" % [_checks, _failures])
 	if _failures == 0:
@@ -99,6 +101,17 @@ func _test_act1() -> void:
 	_check(not bool(_world.quest_flags.get("stepan_sent_for_page", false)),
 		"без условий Степан не шлёт за страницей")
 
+	# Порядок: страница тетради не появляется и не подбирается до stepan_sent_for_page.
+	var page: Node = load("res://world/landmarks/notebook_page.gd").new()
+	root.add_child(page)
+	_check(not bool(page.get("visible")), "до stepan_sent_for_page страницы на камне нет")
+	_check(String(page.call("get_prompt", null)).is_empty(),
+		"до stepan_sent_for_page подсказки «Взять страницу» нет")
+	page.call("interact", null)
+	_check(not bool(_world.quest_flags.get("notebook_found", false)),
+		"до stepan_sent_for_page страница не подбирается")
+	page.free()
+
 	_world.apply_intent({"action": "add_money", "amount": 10_000})
 	_story.pay_debt(10_000)
 	_check(not bool(_world.quest_flags.get("notebook_found", false)),
@@ -106,7 +119,31 @@ func _test_act1() -> void:
 	_check(bool(_world.quest_flags.get("stepan_sent_for_page", false)),
 		"платёж 10 000 ₽ отправляет игрока за страницей")
 
+	# Страница тетради лежит в мире: только её подбор ставит notebook_found.
+	page = load("res://world/landmarks/notebook_page.gd").new()
+	root.add_child(page)
+	_check(bool(page.get("visible")), "после stepan_sent_for_page страница видна")
+	_check(String(page.call("get_prompt", null)).contains("страницу"),
+		"после stepan_sent_for_page есть подсказка «Взять страницу»")
+	page.call("interact", null)
+	_check(bool(_world.quest_flags.get("notebook_found", false)),
+		"подбор 3D-страницы ставит notebook_found")
+	_check(not bool(page.get("visible")), "подобранная страница исчезает с камня")
+	page.free()
+
+	# notebook_found не открывает Акт I раньше первой продажи и награды Степана.
 	_world.reset_new_game()
+	_world.quest_flags["stepan_intro_done"] = true
+	_world.quest_flags["notebook_found"] = true
+	var stepan: Node = load("res://entities/npc/stepan_npc.gd").new()
+	root.add_child(stepan)
+	stepan.call("interact", null)
+	_check(not bool(_world.quest_flags.get("act1_done", false)),
+		"notebook_found без первой продажи и награды Акт I не открывает")
+	stepan.call("_on_dialog_finished")
+	stepan.free()
+	_world.reset_new_game()
+
 	# Один заказ без первой продажи Акт I больше не открывает.
 	_world.quest_flags["contracts_completed"] = 1
 	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
@@ -121,17 +158,20 @@ func _test_act1() -> void:
 	_check(bool(_world.quest_flags.get("stepan_sent_for_page", false)),
 		"первая партия и станок отправляют за страницей")
 
-	# Страница тетради лежит в мире: только её подбор ставит notebook_found.
-	var page: Node = load("res://world/landmarks/notebook_page.gd").new()
+	# Награда Степана за первую партию тоже открывает страницу (без 10 000 ₽).
+	_world.reset_new_game()
+	_world.quest_flags["first_sale_done"] = true
+	_world.quest_flags["stepan_reward_paid"] = true
+	_story.refresh()
+	page = load("res://world/landmarks/notebook_page.gd").new()
 	root.add_child(page)
-	page.call("interact", null)
-	_check(bool(_world.quest_flags.get("notebook_found", false)),
-		"подбор 3D-страницы ставит notebook_found")
+	_check(bool(page.get("visible")), "после награды Степана страница тетради видна")
 	page.free()
 
-	var stepan: Node = load("res://entities/npc/stepan_npc.gd").new()
+	# Разговор со Степаном после награды и найденной страницы закрывает Акт I.
 	_world.quest_flags["stepan_intro_done"] = true
-	_world.quest_flags["stepan_reward_paid"] = true
+	_world.quest_flags["notebook_found"] = true
+	stepan = load("res://entities/npc/stepan_npc.gd").new()
 	root.add_child(stepan)
 	# Гейтованный чертёж (BlueprintPickup) всплывает по state_changed, а не
 	# только при загрузке сейва: Акт I обязан прислать этот сигнал.
@@ -409,10 +449,26 @@ func _test_debt_and_endings() -> void:
 		"суммарно 500 000 ₽ отмечает четвёртый порог")
 	_check_eq(int(_world.debt), 500_000, "после платежей осталось 500 000 ₽")
 
+	# Финал открывается только после закрытия Акта V: долг 0 + лавка + кредитор.
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["act2_done"] = true
+	_world.quest_flags["act3_done"] = true
+	_world.quest_flags["act4_done"] = true
 	_story.pay_debt(0)
 	_check_eq(int(_world.debt), 0, "последний платёж закрывает долг")
 	_check(bool(_world.quest_flags.get("debt_stage_1m", false)), "порог 1 000 000 ₽ отмечен")
-	_check(bool(_story.is_ending_ready()), "долг закрыт — финал ждёт выбора")
+	_check(not bool(_world.quest_flags.get("act5_done", false)),
+		"долг 0 без своей лавки и кредитора Акт V не закрывает")
+	_check(not bool(_story.is_ending_ready()), "долг 0 без Акта V финал не открывает")
+	_check(String(_world.quest_step) != "ending_choice", "веха финала ещё не поставлена")
+	_world.quest_flags["roadside_shop_open"] = true
+	_bus.emit_signal("state_changed", "roadside_shop_open")
+	_check(not bool(_story.is_ending_ready()), "лавка без визита кредитора финал не открывает")
+	_world.quest_flags["creditor_visit_done"] = true
+	_bus.emit_signal("state_changed", "creditor_visit_done")
+	_check(bool(_world.quest_flags.get("act5_done", false)),
+		"долг 0 + своя лавка + кредитор закрывают Акт V")
+	_check(bool(_story.is_ending_ready()), "Акт V закрыт — финал ждёт выбора")
 	_check_eq(String(_world.quest_step), "ending_choice", "веха финала ending_choice")
 	_check_eq(endings_seen.size(), 1, "сигнал ending_ready пришёл ровно один раз")
 
@@ -534,10 +590,32 @@ func _test_valley_flow() -> void:
 		debt_ui.call("cancel")
 		await process_frame
 
-	# Финальный платеж: HUD сам показывает экран двух концовок.
+	# Долг 0 без условий Акта V финальный экран HUD не открывает.
 	_world.reset_new_game()
 	_world.apply_intent({"action": "add_money", "amount": 1_000_000})
-	_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 7})
+	stepan.call("alt_interact", player)
+	await process_frame
+	debt_ui = layer.get_node_or_null("StepanDebtUi")
+	_check(debt_ui != null, "окно платежа открыто (долг без Акта V)")
+	if debt_ui != null:
+		debt_ui.call("pay", 0)
+	await process_frame
+	await process_frame
+	await process_frame
+	_check(hud.get_node_or_null("Root/EndingUi") == null,
+		"долг 0 без своей лавки и кредитора финал в HUD не открывает")
+
+	# Финальный платеж при закрытых условиях Акта V: HUD сам показывает экран.
+	# Флаги ставим без сигналов (сцена уже была бы в Акте V), деньги — прямо,
+	# чтобы state_changed до платежа не запустил этапные кат-сцены.
+	_world.reset_new_game()
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["act2_done"] = true
+	_world.quest_flags["act3_done"] = true
+	_world.quest_flags["act4_done"] = true
+	_world.quest_flags["roadside_shop_open"] = true
+	_world.quest_flags["creditor_visit_done"] = true
+	_world.money = 1_000_000
 	stepan.call("alt_interact", player)
 	await process_frame
 	debt_ui = layer.get_node_or_null("StepanDebtUi")
@@ -549,11 +627,14 @@ func _test_valley_flow() -> void:
 	await process_frame
 
 	var ending_ui: Node = hud.get_node_or_null("Root/EndingUi")
-	_check(ending_ui != null, "при долге 0 HUD показывает финальный экран")
+	_check(ending_ui != null, "при долге 0 и закрытом Акте V HUD показывает финальный экран")
 	_check(not bool(_world.quest_flags.get("cutscene_250k_done", false)) \
 			and not bool(_world.quest_flags.get("cutscene_500k_done", false)),
 		"финал не запускает этапные кат-сцены поверх себя")
 	if ending_ui != null:
+		# Хозяйство после финала: добавляем зерно, пока экран финала открыт.
+		_world.apply_intent({"action": "add_item", "item_id": "rye_grain", "qty": 7})
+		await process_frame
 		# Чужая сцена/окно вернули управление — экран финала обязан забрать его назад.
 		player.set_input_locked(false)
 		await process_frame
@@ -590,7 +671,9 @@ func _test_acts_2_to_5() -> void:
 			_world.quest_flags[act_flags[i - 1]] = true
 		_check_eq(String(_story.get_act_label()), labels[i], "подпись акта: %s" % labels[i])
 
-	# Авто-переход: 50k при закрытом Акте I закрывает Акт II, 250k - Акт III.
+	# Авто-переход: одни деньги акт НЕ закрывают — нужны условия акта; ворота
+	# лесопилки открываются на 50 000 ₽, акт закрывается на ближайшем пересчёте
+	# (state_changed), когда условия выполнены.
 	_world.reset_new_game()
 	_world.quest_flags["act1_done"] = true
 	var notes: Array[String] = []
@@ -602,26 +685,92 @@ func _test_acts_2_to_5() -> void:
 	var act_changed: Array = []
 	var act_catcher := func(topic: String) -> void: act_changed.append(topic)
 	_bus.state_changed.connect(act_catcher)
+
+	# 50 000 ₽: ворота лесопилки открываются, но Акт II ещё не закрыт.
 	_story.pay_debt(50_000)
-	_bus.state_changed.disconnect(act_catcher)
-	_check(bool(_world.quest_flags.get("act2_done", false)), "50k при Акте I - закрыт Акт II")
-	_check(act_changed.has("act2_done"),
-		"50k шлёт state_changed(act2_done) — ворота лесопилки открываются без перезагрузки")
-	_check(not bool(_world.quest_flags.get("act3_done", false)), "Акт III не закрыт на 50k")
+	_check(bool(_world.quest_flags.get("sawmill_unlocked", false)),
+		"50k при Акте I открывает ворота лесопилки (sawmill_unlocked)")
+	_check(act_changed.has("sawmill_unlocked"),
+		"50k шлёт state_changed(sawmill_unlocked) — ворота открываются без перезагрузки")
+	_check(not bool(_world.quest_flags.get("act2_done", false)),
+		"одни 50k без завала и утепления Акт II не закрывают")
 	_check_eq(_count_notes(notes, "Сроки поджимают"), 1, "письмо 50k пришло один раз")
 
+	# Завал разобран, но мастерская не утеплена — Акт II всё ещё открыт.
+	_world.quest_flags["sawmill_cleared"] = true
+	_bus.emit_signal("state_changed", "sawmill_cleared")
+	_check(not bool(_world.quest_flags.get("act2_done", false)),
+		"завал без утепления Акт II не закрывает")
+
+	# Утепление + завал + 50k — Акт II закрывается на state_changed.
+	_world.quest_flags["cold_prep_done"] = true
+	_bus.emit_signal("state_changed", "cold_prep_done")
+	_check(bool(_world.quest_flags.get("act2_done", false)),
+		"50k + завал + утепление закрывают Акт II")
+	_check(act_changed.has("act2_done"),
+		"закрытие Акта II шлёт state_changed(act2_done) — ворота и кат-сцена видят акт")
+	_check(not bool(_world.quest_flags.get("act3_done", false)), "Акт III не закрыт на 50k")
+
+	# 250 000 ₽: нужны Лыков и личные квесты Степана, Нины и Игната.
 	_story.pay_debt(200_000)
 	_story.refresh()
-	_check(bool(_world.quest_flags.get("act3_done", false)), "250k - закрыт Акт III")
+	_check(not bool(_world.quest_flags.get("act3_done", false)),
+		"250k без Лыкова и квестов троицы Акт III не закрывают")
 	_check_eq(_count_notes(notes, "Итого 250 000"), 1, "письмо 250k пришло один раз")
+	_world.quest_flags["merchant_rival_done"] = true
+	_world.quest_flags["stepan_quest_done"] = true
+	_world.quest_flags["nina_quest_done"] = true
+	_bus.emit_signal("state_changed", "nina_quest_done")
+	_check(not bool(_world.quest_flags.get("act3_done", false)),
+		"без квеста Игната Акт III не закрыт")
+	_world.quest_flags["ignat_quest_done"] = true
+	_bus.emit_signal("state_changed", "ignat_quest_done")
+	_check(bool(_world.quest_flags.get("act3_done", false)),
+		"250k + Лыков + три квеста закрывают Акт III")
+	_check(act_changed.has("act3_done"), "закрытие Акта III шлёт state_changed(act3_done)")
+	_check(not bool(_world.quest_flags.get("act4_done", false)), "Акт IV не закрыт по инерции")
 
+	# 500 000 ₽: нужны три ярмарки и пережитый шторм.
 	_story.pay_debt(250_000)
 	_story.refresh()
 	_story.refresh()
+	_check(not bool(_world.quest_flags.get("act4_done", false)),
+		"500k без ярмарки и шторма Акт IV не закрывают")
 	_check_eq(_count_notes(notes, "Половина."), 1, "письмо 500k пришло один раз (без дублей)")
+	_world.quest_flags["fair_stage"] = 2
+	_world.quest_flags["storm_survived"] = true
+	_bus.emit_signal("state_changed", "storm_survived")
+	_check(not bool(_world.quest_flags.get("act4_done", false)),
+		"две ярмарки и пережитый шторм Акт IV не закрывают")
+	_world.quest_flags["fair_stage"] = 3
+	_bus.emit_signal("state_changed", "fair_stage")
+	_check(bool(_world.quest_flags.get("act4_done", false)),
+		"500k + три ярмарки + шторм закрывают Акт IV")
+	_check(act_changed.has("act4_done"), "закрытие Акта IV шлёт state_changed(act4_done)")
+
+	# Акт V и финал: миллион + своя лавка + визит кредитора.
+	_story.pay_debt(0)
+	_check_eq(int(_world.debt), 0, "долг закрыт")
+	_check(not bool(_world.quest_flags.get("act5_done", false)),
+		"долг 0 без своей лавки и кредитора Акт V не закрывает")
+	_check(not bool(_story.is_ending_ready()), "финал без Акта V не открывается")
+	_world.quest_flags["roadside_shop_open"] = true
+	_bus.emit_signal("state_changed", "roadside_shop_open")
+	_check(not bool(_world.quest_flags.get("act5_done", false)),
+		"лавка без визита кредитора Акт V не закрывает")
+	_world.quest_flags["creditor_visit_done"] = true
+	_bus.emit_signal("state_changed", "creditor_visit_done")
+	_check(bool(_world.quest_flags.get("act5_done", false)),
+		"долг 0 + своя лавка + кредитор закрывают Акт V")
+	_check(act_changed.has("act5_done"), "закрытие Акта V шлёт state_changed(act5_done)")
+	_check(bool(_story.is_ending_ready()), "Акт V закрыт — финал открыт")
+	_check_eq(String(_world.quest_step), "ending_choice", "веха финала — ending_choice")
 	_check_eq(_count_notes(notes, "Сроки поджимают"), 1, "письмо 50k не дублируется")
 	_check_eq(_count_notes(notes, "Итого 250 000"), 1, "письмо 250k не дублируется")
+	_bus.state_changed.disconnect(act_catcher)
 	notification_signal.disconnect(on_note)
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
 
 	# Школа: нужны три квеста, все основные станки и все 8 поручений горожан;
 	# флаг school_unlocked (старые сейвы) открывает школу сразу.
@@ -644,6 +793,239 @@ func _test_acts_2_to_5() -> void:
 	_world.quest_flags["school_unlocked"] = true
 	_check(bool(_story.is_school_ending_unlocked()), "школа открыта по флагу school_unlocked (старый сейв)")
 	_world.reset_new_game()
+
+
+## Цели актов II–V и маркер-гид: текст «Дела» меняется по флагам (в т.ч. сам,
+## по state_changed), маркер ведёт по делам актов и не пустеет после завала.
+func _test_goals_and_guide() -> void:
+	print("\n[Цели и маркер актов II–V]")
+	var guide_script: Script = load("res://world/valley/quest_guide.gd")
+	_check(guide_script != null, "скрипт QuestGuide загружается")
+	if guide_script == null:
+		return
+	var guide: Node = guide_script.new()
+	root.add_child(guide)
+	var c: Dictionary = (guide.get_script() as Script).get_script_constant_map()
+	var last_text: Array[String] = [""]
+	var on_quest := func(_step: String, text: String) -> void: last_text[0] = text
+	_bus.quest_updated.connect(on_quest)
+
+	_world.reset_new_game()
+	# Акт I закрыт, тетрадь найдена: маркер больше не ведёт к странице.
+	_world.quest_flags["act1_done"] = true
+	_world.quest_flags["notebook_found"] = true
+	_story.set_step("pay_debt")
+	var text := String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("Акт II") and text.contains("50 000") and text.contains("осталось"),
+		"цель Акта II до 50k: сумма, акт и остаток долга (%s)" % text)
+	_check(_guide_has(guide, c, "STEPAN_POSITION"), "маркер Акта II до 50k ведёт к Степану (платёж)")
+
+	_world.apply_intent({"action": "add_money", "amount": 50_000})
+	_story.pay_debt(50_000)
+	_check(bool(_world.quest_flags.get("sawmill_unlocked", false)), "50k открывает ворота лесопилки")
+	text = String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("завал"), "цель после 50k ведёт к завалу лесопилки (%s)" % text)
+	_check(_guide_has(guide, c, "SAWMILL_BLOCK_POSITION"), "маркер ведёт к завалу лесопилки")
+
+	_world.quest_flags["sawmill_cleared"] = true
+	_bus.emit_signal("state_changed", "sawmill_cleared")
+	_check(not bool(_world.quest_flags.get("act2_done", false)),
+		"без утепления Акт II ещё открыт")
+	_check(last_text[0].contains("утепл"),
+		"HUD-цель сама обновилась после завала (%s)" % last_text[0])
+	_check(_guide_has(guide, c, "COLD_PREP_POSITION"),
+		"маркер после завала ведёт к утеплению мастерской")
+
+	_world.quest_flags["cold_prep_done"] = true
+	_bus.emit_signal("state_changed", "cold_prep_done")
+	_check(bool(_world.quest_flags.get("act2_done", false)), "утепление закрывает Акт II")
+	text = String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("Акт III") and text.contains("Лыков"),
+		"цель Акта III: Лыков и квесты (%s)" % text)
+	_check(_guide_has(guide, c, "MERCHANT_POSITION"), "маркер Акта III ведёт к Лыкову")
+
+	_world.apply_intent({"action": "add_money", "amount": 200_000})
+	_story.pay_debt(200_000)
+	_world.quest_flags["merchant_rival_done"] = true
+	_world.quest_flags["stepan_quest_done"] = true
+	_world.quest_flags["nina_quest_done"] = true
+	_world.quest_flags["ignat_quest_done"] = true
+	_bus.emit_signal("state_changed", "ignat_quest_done")
+	_check(bool(_world.quest_flags.get("act3_done", false)), "дела Акта III закрывают его")
+	text = String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("Акт IV") and text.contains("ярмарка"),
+		"цель Акта IV: ярмарка (%s)" % text)
+	_check(_guide_has(guide, c, "FAIR_POSITION"), "маркер Акта IV ведёт на ярмарку в городе")
+
+	_world.quest_flags["fair_stage"] = 2
+	_world.quest_flags["storm_active"] = true
+	_bus.emit_signal("state_changed", "storm_started")
+	text = String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("шторм"), "цель Акта IV во время шторма — пережить шторм (%s)" % text)
+	_check(_guide_has(guide, c, "STEPAN_POSITION"),
+		"во время шторма маркер ведёт к Степану (помощь)")
+	_world.quest_flags["storm_active"] = false
+	_world.quest_flags["storm_survived"] = true
+	_world.quest_flags["fair_stage"] = 3
+	_world.apply_intent({"action": "add_money", "amount": 250_000})
+	_story.pay_debt(250_000)
+	_bus.emit_signal("state_changed", "fair_stage")
+	_check(bool(_world.quest_flags.get("act4_done", false)),
+		"ярмарка и шторм + 500k закрывают Акт IV")
+	text = String(_story.get_quest_text("pay_debt"))
+	_check(text.contains("Акт V") and text.contains("лавк"),
+		"цель Акта V: своя лавка (%s)" % text)
+	_check(_guide_has(guide, c, "ROADSIDE_SHOP_POSITION"), "маркер Акта V ведёт к своей лавке")
+
+	_world.quest_flags["roadside_shop_open"] = true
+	_bus.emit_signal("state_changed", "roadside_shop_open")
+	_check(_guide_has(guide, c, "CREDITOR_POSITION"), "после лавки маркер ведёт к кредитору")
+	_world.quest_flags["creditor_visit_done"] = true
+	_world.apply_intent({"action": "add_money", "amount": 500_000})
+	_story.pay_debt(0)
+	_bus.emit_signal("state_changed", "creditor_visit_done")
+	_check(bool(_world.quest_flags.get("act5_done", false)), "Акт V закрыт")
+	_check((guide.call("_resolve_target") as Dictionary).is_empty(),
+		"после закрытия Акта V маркер не мешает")
+	_bus.quest_updated.disconnect(on_quest)
+	guide.free()
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
+
+
+## Лавка долины в мире (mode valley) + фургон в сейве: все долинные секции
+## ShopUi открываются из [E]-точки, заказ долины сдаётся e2e, груз фургона
+## переживает save/load.
+func _test_valley_shop_and_save() -> void:
+	print("\n[Лавка долины и фургон в сейве]")
+	var packed: PackedScene = load(VALLEY_PATH)
+	if packed == null:
+		_check(false, "valley.tscn загружается (лавка долины)")
+		return
+	var valley: Node = packed.instantiate()
+	root.add_child(valley)
+	await process_frame
+	await process_frame
+	var player: Node = valley.get_node_or_null("Player")
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
+
+	var shop := valley.get_node_or_null("Stations/ValleyShop")
+	_check(shop != null, "в долине есть лавка долины (Stations/ValleyShop)")
+	if shop == null:
+		valley.queue_free()
+		await process_frame
+		return
+	_check_eq(String(shop.get("mode")), "valley", "лавка долины: mode valley")
+	_check_eq(String(shop.get("title")), "Сельская лавка", "лавка долины: название")
+	_check_eq(shop.get("shop_point"), Vector3(55.0, 0.0, 54.5),
+		"лавка долины: shop_point = ShopUi.SHOP_POINT")
+	_check(String(shop.call("get_prompt", player)).contains("Сельская лавка"),
+		"лавка долины даёт [E]-подсказку")
+
+	var layer := valley.get_node_or_null("MinigameLayer")
+	# До первой продажи, знакомства с Ниной и Акта II секции закрыты.
+	shop.call("interact", player)
+	await process_frame
+	var ui: Node = layer.get_node_or_null("ShopUi") if layer != null else null
+	_check(ui != null, "лавка долины открывает ShopUi")
+	if ui != null:
+		_check_eq(String(ui.get("mode")), "valley", "ShopUi из лавки долины — режим valley")
+		_check(not bool(ui.get("_orders_box").visible), "до первой продажи заказы скрыты")
+		_check(not bool(ui.get("_forest_box").visible), "до знакомства с Ниной скупка даров скрыта")
+		_check(not bool(ui.get("_infusion_box").visible), "до Акта II настои скрыты")
+		_check(not bool(ui.get("_equipment_box").visible), "до Акта II касса скрыта")
+		# Одна бутылка, проданная в лавке, не считается первой партией Степану.
+		_give_near(shop.global_position, "bottle_kvass_classic", 1)
+		ui.call("sell_bottle")
+		_check(not bool(_world.quest_flags.get("first_sale_done", false)),
+			"продажа одной бутылки в лавке долины не ставит first_sale_done")
+		_check(bool(_world.quest_flags.get("first_shop_sale_done", false)),
+			"продажа в лавке отмечает только first_shop_sale_done")
+		ui.call("cancel")
+	await process_frame
+	_check(layer.get_node_or_null("ShopUi") == null, "закрытая лавка долины освобождает станок")
+
+	# После первой продажи, Нины и Акта II — все долинные секции на месте.
+	_world.quest_flags["first_sale_done"] = true
+	_world.quest_flags["nina_met"] = true
+	_world.quest_flags["act2_done"] = true
+	_bus.emit_signal("state_changed", "test_sections")
+	shop.call("interact", player)
+	await process_frame
+	ui = layer.get_node_or_null("ShopUi")
+	_check(ui != null, "лавка долины открывается повторно")
+	if ui != null:
+		_check(bool(ui.get("_orders_box").visible), "заказы долины видны в лавке долины")
+		_check(bool(ui.get("_forest_box").visible), "скупка лесных даров видна в лавке долины")
+		_check(bool(ui.get("_infusion_box").visible), "настои видны в лавке долины")
+		_check(bool(ui.get("_equipment_box").visible), "оборудование лавки (касса) видно в лавке долины")
+		# e2e: заказ долины сдаётся через ту же [E]-точку лавки.
+		var contracts_script: Script = load("res://core/contracts.gd")
+		contracts_script.call("ensure_daily", int(_world.day))
+		var active: Array = contracts_script.call("active")
+		_check(not active.is_empty(), "на день есть активный заказ долины")
+		if not active.is_empty():
+			var contract: Dictionary = active[0]
+			var item_id := String(contract["item_id"])
+			var qty := int(contract["qty"])
+			_give_near(shop.global_position, item_id, qty)
+			var before_money := int(_world.money)
+			var delivered := bool(ui.call("deliver_contract", String(contract["id"])))
+			_check(delivered, "заказ долины сдан через лавку долины (%s ×%d)" % [item_id, qty])
+			_check_eq(int(_world.money), before_money + int(contract["reward"]),
+				"за сданный заказ долины пришла награда (+35–50%)")
+			_check(int(_world.quest_flags.get("contracts_completed", 0)) >= 1,
+				"счётчик сданных заказов долины вырос")
+		ui.call("cancel")
+	await process_frame
+
+	# Фургон на лесопилке: груз переживает сохранение и загрузку.
+	var saves: Node = root.get_node_or_null("SaveManager")
+	var van := valley.get_node_or_null("Sawmill/SawmillVan")
+	_check(saves != null and van != null, "SaveManager и SawmillVan доступны")
+	if saves != null and van != null:
+		var slot := 77
+		saves.call("delete_slot", slot)
+		_world.reset_new_game()
+		_world.quest_flags["van_built"] = true
+		var van_items: Array = van.get("items") as Array
+		van_items.clear()
+		van_items.append("boards")
+		van_items.append("bottle_kvass_classic")
+		van_items.append("bottle_kvass_classic")
+		_check(bool(saves.call("save_slot", slot)), "сейв с грузом фургона сохранён")
+		var raw := FileAccess.get_file_as_string(String(saves.call("slot_path", slot)))
+		var parsed: Variant = JSON.parse_string(raw)
+		var van_section: Dictionary = {}
+		if parsed is Dictionary and (parsed as Dictionary).get("phys_world") is Dictionary:
+			var pw: Dictionary = (parsed as Dictionary)["phys_world"]
+			if pw.get("van") is Dictionary:
+				van_section = pw["van"]
+		_check(van_section.get("items") is Array and (van_section["items"] as Array).size() == 3,
+			"в сейве есть секция van с 3 предметами")
+		van_items.clear()
+		_check(bool(saves.call("load_slot", slot)), "слот с фургоном загружается")
+		var loaded_items: Array = van.get("items") as Array
+		_check_eq(loaded_items.size(), 3, "после загрузки в фургоне снова 3 предмета")
+		_check(loaded_items.has("boards") and loaded_items.has("bottle_kvass_classic"),
+			"состав груза фургона восстановлен")
+		_check(bool(_world.quest_flags.get("van_built", false)),
+			"флаг van_built пережил загрузку")
+		saves.call("delete_slot", slot)
+		loaded_items.clear()
+	valley.queue_free()
+	await process_frame
+	_world.reset_new_game()
+	_bus.emit_signal("state_changed", "test_reset")
+
+
+## Маркер гида указывает на точку с именем key из констант QuestGuide.
+func _guide_has(guide: Node, c: Dictionary, key: String) -> bool:
+	var target: Dictionary = guide.call("_resolve_target")
+	if not target.has("position") or not c.has(key):
+		return false
+	return Vector3(target["position"]) == Vector3(c[key])
 
 
 # ---------------------------------------------------------------------------
@@ -771,14 +1153,19 @@ func _test_acts_3_to_5_gameplay() -> void:
 	supply.queue_free()
 	await process_frame
 
-	# --- Акт III: холод в мастерской --------------------------------------
+	# --- Акт II→III: холод в мастерской (завал разобран, утепления ещё нет) --
 	_world.reset_new_game()
+	_world.quest_flags["sawmill_cleared"] = true
 	_world.quest_flags["act2_done"] = true
+	# Реплики «завал разобран» у троицы уже сказаны — иначе первый [E] тратится на них.
+	_world.quest_flags["stepan_sawmill_greeted"] = true
+	_world.quest_flags["nina_sawmill_greeted"] = true
+	_world.quest_flags["ignat_sawmill_greeted"] = true
 	_bus.emit_signal("state_changed", "act2_done")
 	await process_frame
 	var cold := _valley.get_node_or_null("Stations/ColdPrepProp")
-	_check(cold != null and cold.visible, "в Акте III виден щит утепления у сарая")
-	_check(_sq.cold_season(), "холод Акта III активен до утепления")
+	_check(cold != null and cold.visible, "после завала виден щит утепления у сарая")
+	_check(_sq.cold_season(), "холод активен до утепления")
 	var barrel := _valley.get_node_or_null("Stations/BarrelStation")
 	_give_near(barrel.global_position, "wort_bucket", 1)
 	_give_near(barrel.global_position, "yeast", 1)
@@ -831,7 +1218,7 @@ func _test_acts_3_to_5_gameplay() -> void:
 		_give_near(merchant.global_position, "bottle_kvass_herbal", 6)
 		merchant.call("interact", player)
 		await process_frame
-		_check_eq(_sq.merchant_stage(), 4, "слепая проба санатория сдана (4-й заказ)")
+		_check_eq(_sq.merchant_stage(), 4, "зимний заказ санатория сдан (4-й заказ)")
 		_check(bool(_world.quest_flags.get("merchant_rival_done", false)),
 			"после 4-го заказа Лыков уехал (merchant_rival_done)")
 		_check(not merchant.visible, "уехавший Лыков скрыт")

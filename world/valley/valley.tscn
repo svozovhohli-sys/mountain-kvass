@@ -100,7 +100,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0, -20.2)
 script = ExtResource("10_stream")
 
 [node name="OvenStation" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.1, 0, 18.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 13.1, 0, 23.5)
 script = ExtResource("11_oven")
 station_id = "stepan_oven_01"
 station_name = "Печь и сухари"
@@ -108,7 +108,7 @@ collider_size = Vector3(2.2, 1.3, 1.3)
 collider_offset_y = 0.65
 
 [node name="BoilerStation" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.8, 0, 18.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 15.8, 0, 23.5)
 script = ExtResource("12_boiler")
 station_id = "stepan_boiler_01"
 station_name = "Котёл для сусла"
@@ -116,7 +116,7 @@ collider_size = Vector3(1.4, 1.6, 1.4)
 collider_offset_y = 0.8
 
 [node name="BarrelStation" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18.5, 0, 18.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 18.5, 0, 23.5)
 script = ExtResource("13_barrel")
 station_id = "stepan_barrel_01"
 station_name = "Дубовая бочка"
@@ -124,7 +124,7 @@ collider_size = Vector3(1.3, 1.4, 1.3)
 collider_offset_y = 0.7
 
 [node name="BottlingStation" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.2, 0, 18.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 21.2, 0, 23.5)
 script = ExtResource("14_bottling")
 station_id = "stepan_bottling_01"
 station_name = "Розлив и закупорка"
@@ -132,7 +132,7 @@ collider_size = Vector3(1.4, 1.2, 1.2)
 collider_offset_y = 0.6
 
 [node name="LabelStation" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.9, 0, 18.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 23.9, 0, 23.5)
 script = ExtResource("15_labels")
 station_id = "stepan_labels_01"
 station_name = "Стол этикеток"
@@ -165,7 +165,7 @@ display_name = "сухарорезка"
 required_flag = "first_sale_done"
 
 [node name="BlueprintAutoBottler" type="StaticBody3D" parent="Stations"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.6, 0, 17.4)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 19.6, 0, 22.4)
 script = ExtResource("19_blueprint")
 machine_id = "auto_bottler"
 display_name = "разливочный станок"

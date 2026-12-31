@@ -483,6 +483,8 @@ func _live_do_action(action: Dictionary) -> bool:
 			await _live_fermenting()
 		"pouring":
 			await _live_pouring()
+		"give":
+			_live_give(String(action.get("item", action.get("item_id", ""))), int(action.get("qty", 1)))
 		"text":
 			_live_text(String(action.get("value", "")))
 			await get_tree().process_frame
@@ -671,6 +673,21 @@ func _live_pouring() -> void:
 	_log("live: розлив — %s" % (str(game.get("_fills")) if is_instance_valid(game) else "закрыт"))
 
 
+## Выдать предметы для live-плейтеста (как из мира: руки → тачка → физ. проп у ног).
+func _live_give(item_id: String, qty: int) -> void:
+	if item_id.is_empty() or qty <= 0:
+		_log("live: give — неверный предмет/количество")
+		return
+	var ia_script := load("res://core/item_access.gd") as Script
+	if ia_script == null:
+		_log("live: give — ItemAccess не загрузился")
+		return
+	var player := _find_player() as Node3D
+	var at := player.global_position if player != null else Vector3.ZERO
+	var given: int = ia_script.give_near(get_tree(), at, item_id, qty, true)
+	_log("live: выдано %s ×%d (реально %d)" % [item_id, qty, given])
+
+
 func _live_key(key_name: String, pressed: bool) -> void:
 	var godot_name := "Escape" if key_name == "Esc" else key_name
 	var code := OS.find_keycode_from_string(godot_name)
@@ -835,6 +852,8 @@ func _build_live_state(id: int, shot_path: String) -> Dictionary:
 		"overlays": _live_overlays_state(),
 		"truck": _live_truck_state(),
 		"perf": _live_perf_state(),
+		"process3d": _live_process3d_state(),
+		"broken_stations": _live_broken_stations(),
 		"shot": shot_path,
 	}
 	var world := get_node_or_null("/root/WorldState")
@@ -881,6 +900,32 @@ func _live_perf_state() -> Dictionary:
 		"objects": int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
 		"preset": GraphicsSettings.get_preset(),
 	}
+
+
+## Активный 3D-процесс (Minigame3DBase.active()) для live-проверок: таймер,
+## жар/готовность/качество/качество и что под прицелом. null — процесса нет.
+func _live_process3d_state() -> Variant:
+	var game := Minigame3DBase.active()
+	if game == null or not game.has_method("_debug_state"):
+		return null
+	return game.call("_debug_state")
+
+
+## id станков, помеченных сломанными в WorldState (payload.broken).
+func _live_broken_stations() -> Array:
+	var out: Array = []
+	var world := get_node_or_null("/root/WorldState")
+	if world == null:
+		return out
+	var stations: Variant = world.get("stations")
+	if not (stations is Dictionary):
+		return out
+	for station_id in stations:
+		var entry: Variant = stations[station_id]
+		if entry is Dictionary and (entry as Dictionary).get("payload") is Dictionary:
+			if bool(((entry as Dictionary)["payload"] as Dictionary).get("broken", false)):
+				out.append(String(station_id))
+	return out
 
 
 func _live_mouse_mode() -> String:

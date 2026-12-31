@@ -1,107 +1,380 @@
 class_name BakingMinigame
-extends "res://ui/minigames/warm_minigame.gd"
-## Выпечка хлеба (печь): тактильная drag-and-drop мини-игра без кнопок тепла.
-## Слева — поленья: тащи в топку, жар плавно растёт. Справа — кочерга: води по
-## топке или кликни по ней, чтобы разгрести угли и сбить жар. В центре — печь и
-## буханка, которая румянеется от бледной к золотистой по мере прогресса.
+extends Minigame3DBase
+## Выпечка сухарей у настоящей печи (3D-пилот, `Minigame3DBase`).
 ##
-## Цель: держать жар в тёплой зоне, пока хлеб не пропечётся. В перегреве хлеб
-## понемногу сгорает. Игра завершается сама: выпечка дошла до 100% — хлеб готов,
-## ожог достиг единицы — хлеб сгорел.
+## Игрок стоит у печи от первого лица, ничего не блокируется: слева/справа у
+## печи лежит стопка из 6 поленьев и стоит кочерга. Навёлся на полено, ЛКМ (Q) —
+## оно левитирует за прицелом; навёлся на топку, ЛКМ (Q) / отпустил после
+## переноса — полено летит по дуге в топку и поднимает жар. Кочерга: ЛКМ (Q)
+## берёт её, ЛКМ (Q) по топке — удар/удержание сбивает жар, ПКМ (X) возвращает.
 ##
-## Результат: value "ok" — хлеб пропёкся; "over" — сгорел. quality 0..1 честно
-## считается по времени в тёплой зоне.
+## Правила 1:1 со старой 2D-выпечкой: жар 0..1 (полено +0.36, затухание 0.03/с),
+## печётся в 0.30–0.72 (6%/с), выше 0.72 копится ожог 0.12/с → сгорание (over).
+## Результат: {value, quality, bake, logs_left}; ok→средняя, over→тёмная обжарка.
+## Таймер 45 с: истёк у печи — продукт качества 0 (станок цел); истёк вдали
+## (≥4 м) или качество <20% вдали — печь взрывается и ломается до ремонта.
 
 const WARM_LO := 0.30
 const WARM_HI := 0.72
-## Скорость прогресса выпечки в тёплой зоне, % в секунду (~15 с активной игры).
 const BAKE_RATE := 6.0
-## Перегрев: накопление ожога и его медленное восстановление, в секунду.
 const BURN_RATE := 0.12
 const BURN_RECOVER := 0.06
-## Топливо: прибавка от полена, затухание, скорость подъёма жара, разгребание.
-## Полено даёт резкий «прыжок» жара, который потом быстро оседает.
 const LOGS_TOTAL := 6
 const LOG_HEAT := 0.36
 const FUEL_DECAY := 0.03
 const HEAT_SPEED := 0.45
 const RAKE_RATE := 0.26
 const POKE_DROP := 0.14
-## Скорость, с которой полено догоняет курсор (1/с, больше — резче).
-const LOG_FOLLOW := 16.0
+const TIME_LIMIT := 45.0
+const LOG_FLY_TIME := 0.38
+const LOG_R := 0.07
+const LOG_LEN := 0.46
 
-const CANVAS_SIZE := Vector2(380, 212)
-const MOUTH := Rect2(140, 108, 100, 40)
-const RAKE_HOME := Vector2(340, 36)
-const LOG_COLUMN := Rect2(10, 26, 78, 127)
-
-const DRAG_NONE := 0
-const DRAG_LOG := 1
-const DRAG_RAKE := 2
+## Локальные координаты станка (печь смотрит в +Z модели).
+const FIREBOX := Vector3(0.0, 0.46, 0.53)
+const RAKE_HOME_POS := Vector3(-0.96, 0.02, 0.84)
+const RAKE_HOME_ROT := Vector3(-14.0, 0.0, 10.0)
+const RAKE_TARGET_CENTER := Vector3(-1.02, 0.70, 0.70)
+## Стопка поленьев у печи справа: три внизу, два сверху, одно на макушке.
+const LOG_SLOTS := [
+	Vector3(0.92, 0.07, 0.68), Vector3(1.06, 0.07, 0.68), Vector3(1.20, 0.07, 0.68),
+	Vector3(0.99, 0.19, 0.68), Vector3(1.13, 0.19, 0.68),
+	Vector3(1.06, 0.31, 0.68),
+]
+const LOG_TARGET_RADIUS := 0.17
+const FIREBOX_RADIUS := 0.34
+const RAKE_RADIUS := 0.34
+const PIN_LOCAL := Vector3(0.0, 2.32, 0.55)
 
 const COL_COLD := Color(0.55, 0.62, 0.70)
 const COL_WARM := Color(0.92, 0.58, 0.22)
 const COL_HOT := Color(0.78, 0.22, 0.12)
+const COL_GOOD := Color(0.42, 0.72, 0.32)
 
-var _canvas: Control
 var _heat := 0.0
 var _stoke := 0.0
 var _bake := 0.0
 var _burn := 0.0
-var _logs := LOGS_TOTAL
+## Сколько поленьев ещё не сожжено (в стопке + взятое в руку).
+var _logs_left := LOGS_TOTAL
 var _time := 0.0
-var _elapsed := 0.0
 var _good_time := 0.0
 var _hot_time := 0.0
-var _drag := DRAG_NONE
-var _drag_pos := Vector2.ZERO
-## Сглаженная позиция перетаскиваемого полена (догоняет _drag_pos).
-var _log_visual := Vector2.ZERO
 var _finished := false
 
-
-func _default_title() -> String:
-	return "Выпечка хлеба"
+## Визуал: поленья, полёт, кочерга, огонь, противень с сухарями.
+var _log_nodes: Array[Node3D] = []
+var _log_taken: Array[bool] = []
+var _log_burned: Array[bool] = []
+var _held_log := -1
+var _log_from_press := false
+var _flying: Array[Dictionary] = []
+var _rake_node: Node3D = null
+var _rake_held := false
+var _raking := false
+var _rake_lunge := 0.0
+var _primary_down := false
+var _flames: Array[MeshInstance3D] = []
+var _flame_mat: StandardMaterial3D = null
+var _ember_mat: StandardMaterial3D = null
+var _ember_mesh: MeshInstance3D = null
+var _fire_light: OmniLight3D = null
+var _bread_mats: Array[StandardMaterial3D] = []
 
 
 func auto_result() -> Dictionary:
 	return {"value": "ok", "quality": 0.6}
 
 
-func _build_content(content: VBoxContainer) -> void:
-	_canvas = _make_canvas(CANVAS_SIZE)
-	_canvas.draw.connect(_on_scene_draw)
-	_canvas.gui_input.connect(_on_canvas_gui_input)
-	content.add_child(_canvas)
+# ---------------------------------------------------------------------------
+# Сборка 3D-сцены у печи (процедурно из материалов KvassModels)
+# ---------------------------------------------------------------------------
 
-
-func _on_open() -> void:
+func _build_scene() -> void:
 	_heat = 0.0
 	_stoke = 0.0
 	_bake = 0.0
 	_burn = 0.0
-	_logs = LOGS_TOTAL
+	_logs_left = LOGS_TOTAL
 	_time = 0.0
-	_elapsed = 0.0
 	_good_time = 0.0
 	_hot_time = 0.0
-	_drag = DRAG_NONE
-	_log_visual = Vector2.ZERO
 	_finished = false
-	_hint_label.text = "Тащи поленья в топку. Кочергой разгребай угли, если жарко."
-	_set_status("Положи первое полено в топку")
-	_canvas.queue_redraw()
-
-
-func _process(delta: float) -> void:
-	if not is_open() or _finished:
+	_held_log = -1
+	_log_from_press = false
+	_raking = false
+	_rake_lunge = 0.0
+	_rake_held = false
+	_primary_down = false
+	_flying.clear()
+	_log_nodes.clear()
+	_log_taken.clear()
+	_log_burned.clear()
+	_flames.clear()
+	_bread_mats.clear()
+	if _world_root == null:
 		return
-	_time += delta
-	_elapsed += delta
-	if _drag == DRAG_LOG:
-		_log_visual = _log_visual.lerp(_drag_pos, clampf(LOG_FOLLOW * delta, 0.0, 1.0))
+	_build_logs()
+	_build_rake()
+	_build_fire()
+	_build_bread_tray()
+	_set_target("firebox", FIREBOX, FIREBOX_RADIUS)
+	_update_targets()
 
-	if _drag == DRAG_RAKE and MOUTH.grow(6.0).has_point(_rake_head()):
+
+func _teardown_scene() -> void:
+	_log_nodes.clear()
+	_log_taken.clear()
+	_log_burned.clear()
+	_flying.clear()
+	_flames.clear()
+	_bread_mats.clear()
+	_rake_node = null
+	_flame_mat = null
+	_ember_mat = null
+	_ember_mesh = null
+	_fire_light = null
+
+
+func _make_log_node() -> Node3D:
+	var b := KvassModels.Builder.new()
+	# Кора-цилиндр вдоль Z и светлые торцы-спилы.
+	b.cyl("dark", Vector3.ZERO, LOG_R, LOG_R, LOG_LEN, 9, Vector3(90.0, 0.0, 0.0))
+	for side: float in [-1.0, 1.0]:
+		b.cyl("birch", Vector3(0.0, 0.0, side * (LOG_LEN * 0.5 - 0.004)),
+			LOG_R * 0.78, LOG_R * 0.78, 0.012, 9, Vector3(90.0, 0.0, 0.0))
+	return KvassModels._finish(b, "BakeLog")
+
+
+func _build_logs() -> void:
+	for i in LOGS_TOTAL:
+		var node := _make_log_node()
+		_world_root.add_child(node)
+		node.position = LOG_SLOTS[i]
+		node.rotation_degrees = Vector3(0.0, 7.0 * float(i % 3) - 7.0, 0.0)
+		_log_nodes.append(node)
+		_log_taken.append(false)
+		_log_burned.append(false)
+
+
+func _build_rake() -> void:
+	var b := KvassModels.Builder.new()
+	b.box("oak", Vector3(0.0, 0.56, 0.0), Vector3(0.038, 1.12, 0.038))
+	b.box("brass", Vector3(0.0, 1.10, 0.0), Vector3(0.052, 0.06, 0.052))
+	b.box("iron", Vector3(0.0, 1.15, 0.09), Vector3(0.04, 0.052, 0.22))
+	for z: float in [0.02, 0.075, 0.13, 0.185]:
+		b.box("iron", Vector3(0.0, 1.09, z), Vector3(0.028, 0.15, 0.028))
+	_rake_node = KvassModels._finish(b, "BakeRake")
+	_world_root.add_child(_rake_node)
+	_rake_node.position = RAKE_HOME_POS
+	_rake_node.rotation_degrees = RAKE_HOME_ROT
+	_set_target("rake", RAKE_TARGET_CENTER, RAKE_RADIUS, true)
+
+
+func _build_fire() -> void:
+	_flame_mat = StandardMaterial3D.new()
+	_flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flame_mat.albedo_color = Color(1.0, 0.55, 0.12, 0.82)
+	_flame_mat.emission_enabled = true
+	_flame_mat.emission = Color(1.0, 0.42, 0.10)
+	_flame_mat.emission_energy_multiplier = 2.0
+	_flame_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in 5:
+		var flame := MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.0
+		mesh.bottom_radius = 0.075
+		mesh.height = 0.34
+		mesh.radial_segments = 6
+		mesh.rings = 1
+		mesh.material = _flame_mat
+		flame.mesh = mesh
+		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_world_root.add_child(flame)
+		flame.visible = false
+		_flames.append(flame)
+
+	_ember_mat = StandardMaterial3D.new()
+	_ember_mat.albedo_color = Color(0.35, 0.12, 0.05)
+	_ember_mat.emission_enabled = true
+	_ember_mat.emission = Color(1.0, 0.36, 0.08)
+	_ember_mat.emission_energy_multiplier = 0.2
+	_ember_mesh = MeshInstance3D.new()
+	var ember_sphere := SphereMesh.new()
+	ember_sphere.radius = 0.1
+	ember_sphere.height = 0.2
+	ember_sphere.radial_segments = 8
+	ember_sphere.rings = 4
+	ember_sphere.material = _ember_mat
+	_ember_mesh.mesh = ember_sphere
+	_ember_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(_ember_mesh)
+	_ember_mesh.position = FIREBOX + Vector3(0.0, -0.03, 0.05)
+	_ember_mesh.scale = Vector3(2.2, 0.42, 0.75)
+
+	_fire_light = OmniLight3D.new()
+	_fire_light.light_color = Color(1.0, 0.56, 0.22)
+	_fire_light.omni_range = 4.2
+	_fire_light.light_energy = 0.0
+	_fire_light.shadow_enabled = false
+	_world_root.add_child(_fire_light)
+	_fire_light.position = FIREBOX + Vector3(0.0, 0.22, 0.42)
+
+
+func _build_bread_tray() -> void:
+	# Противень с тремя ломтями на своде печи: румянятся от бледного теста к
+	# золотистой корке и темнеют при перегреве (как буханка в старой 2D-сцене).
+	var b := KvassModels.Builder.new()
+	b.box("dark", Vector3.ZERO, Vector3(0.52, 0.028, 0.30))
+	b.box("iron", Vector3(0.0, 0.016, 0.0), Vector3(0.48, 0.008, 0.26))
+	var tray := KvassModels._finish(b, "BakeTray")
+	_world_root.add_child(tray)
+	tray.position = Vector3(0.0, 1.71, 0.03)
+	for i in 3:
+		var mat := StandardMaterial3D.new()
+		mat.roughness = 0.92
+		mat.albedo_color = Color(0.94, 0.83, 0.63)
+		_bread_mats.append(mat)
+		var slice := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.095
+		sphere.height = 0.19
+		sphere.radial_segments = 10
+		sphere.rings = 5
+		sphere.material = mat
+		slice.mesh = sphere
+		slice.position = Vector3(-0.14 + 0.14 * float(i), 0.05, 0.0)
+		slice.scale = Vector3(1.0, 0.42, 0.82)
+		slice.rotation_degrees = Vector3(0.0, 12.0 * float(i) - 12.0, 0.0)
+		tray.add_child(slice)
+
+
+# ---------------------------------------------------------------------------
+# Цели прицела
+# ---------------------------------------------------------------------------
+
+func _update_targets() -> void:
+	for i in LOGS_TOTAL:
+		var available := not _log_taken[i] and not _log_burned[i]
+		if available:
+			_set_target("log_%d" % i, LOG_SLOTS[i], LOG_TARGET_RADIUS, true)
+		else:
+			_remove_target("log_%d" % i)
+	if _rake_node != null:
+		_set_target("rake", RAKE_TARGET_CENTER, RAKE_RADIUS, not _rake_held)
+	else:
+		_remove_target("rake")
+
+
+func _log_id_index(id: String) -> int:
+	if not id.begins_with("log_"):
+		return -1
+	return int(id.substr(4))
+
+
+# ---------------------------------------------------------------------------
+# Ввод: ЛКМ/Q — основное, ПКМ/X — вернуть
+# ---------------------------------------------------------------------------
+
+func _on_primary_pressed() -> void:
+	_primary_down = true
+	if _rake_held:
+		if aimed_id == "firebox":
+			_stoke = maxf(_stoke - POKE_DROP, 0.0)
+			_raking = true
+			_rake_lunge = 0.25
+		return
+	if _held_log >= 0:
+		if aimed_id == "firebox":
+			_throw_held_log()
+		return
+	if aimed_id == "rake":
+		_take_rake()
+		return
+	var index := _log_id_index(aimed_id)
+	if index >= 0 and not _log_taken[index] and not _log_burned[index]:
+		_take_log(index)
+
+
+func _on_primary_released() -> void:
+	_primary_down = false
+	_raking = false
+	if _log_from_press and _held_log >= 0:
+		_log_from_press = false
+		if aimed_id == "firebox":
+			_throw_held_log()
+
+
+func _on_secondary_pressed() -> void:
+	if _rake_held:
+		_return_rake()
+	elif _held_log >= 0:
+		_return_held_log()
+
+
+func _take_log(index: int) -> void:
+	_held_log = index
+	_log_taken[index] = true
+	_log_from_press = true
+	_update_targets()
+
+
+func _return_held_log() -> void:
+	if _held_log < 0:
+		return
+	var index := _held_log
+	_held_log = -1
+	_log_taken[index] = false
+	var node := _log_nodes[index]
+	node.position = LOG_SLOTS[index]
+	node.rotation_degrees = Vector3(0.0, 7.0 * float(index % 3) - 7.0, 0.0)
+	_update_targets()
+
+
+func _throw_held_log() -> void:
+	if _held_log < 0:
+		return
+	var index := _held_log
+	_held_log = -1
+	_log_from_press = false
+	_logs_left = maxi(_logs_left - 1, 0)
+	var node := _log_nodes[index]
+	_flying.append({
+		"index": index,
+		"node": node,
+		"from": node.position,
+		"to": FIREBOX + Vector3(0.0, -0.02, -0.02),
+		"t": 0.0,
+	})
+	_update_targets()
+
+
+func _take_rake() -> void:
+	_rake_held = true
+	_raking = false
+	_update_targets()
+
+
+func _return_rake() -> void:
+	if not _rake_held or _rake_node == null:
+		return
+	_rake_held = false
+	_raking = false
+	_rake_lunge = 0.0
+	_rake_node.position = RAKE_HOME_POS
+	_rake_node.rotation_degrees = RAKE_HOME_ROT
+	_update_targets()
+
+
+# ---------------------------------------------------------------------------
+# Логика процесса (правила 1:1 со старой 2D-выпечкой)
+# ---------------------------------------------------------------------------
+
+func _tick(delta: float) -> void:
+	_time += delta
+	# Кочерга: удержание ЛКМ/Q по топке гребе́т жар непрерывно.
+	if _rake_held and _primary_down and aimed_id == "firebox":
 		_stoke = maxf(_stoke - RAKE_RATE * delta, 0.0)
 	_stoke = maxf(_stoke - FUEL_DECAY * delta, 0.0)
 	_heat = move_toward(_heat, _stoke, HEAT_SPEED * delta)
@@ -117,81 +390,21 @@ func _process(delta: float) -> void:
 	if not hot:
 		_burn = maxf(_burn - BURN_RECOVER * delta, 0.0)
 
+	_animate(delta)
+
 	if _burn >= 1.0:
-		_set_status("Хлеб сгорел!", COL_BAD)
 		_finish("over", 0.0)
 		return
 	if _bake >= 100.0:
-		_set_status("Хлеб пропёкся — готово!", COL_GOOD)
 		_finish("ok", _quality())
 		return
-
-	_set_status(_status_text(), COL_GOOD if warm else (COL_BAD if hot else COL_TEXT))
-	_canvas.queue_redraw()
-
-
-func _status_text() -> String:
-	var zone := "холодно — подкинь полено"
-	if _heat > WARM_HI:
-		zone = "жарко — разгреби кочергой"
-	elif _heat >= WARM_LO:
-		zone = "тепло — хлеб печётся"
-	return "Хлеб %d%% · жар %d%% · %s" % [int(round(_bake)), int(round(_heat * 100.0)), zone]
+	# Вдали от станка плохое качество (<20%) рвёт процесс взрывом; у станка — нет.
+	if not is_player_near() and _quality() < MIN_SAFE_QUALITY:
+		explode("quality")
 
 
-# ---------------------------------------------------------------------------
-# Ввод: drag-and-drop
-# ---------------------------------------------------------------------------
-
-func _on_canvas_gui_input(event: InputEvent) -> void:
-	if not is_open() or _finished:
-		return
-	if event is InputEventMouseButton:
-		var button := event as InputEventMouseButton
-		if button.button_index != MOUSE_BUTTON_LEFT:
-			return
-		if button.pressed:
-			_press(button.position)
-		else:
-			_release(button.position)
-	elif event is InputEventMouseMotion and _drag != DRAG_NONE:
-		_drag_pos = (event as InputEventMouseMotion).position
-		_canvas.queue_redraw()
-
-
-func _press(pos: Vector2) -> void:
-	if _logs > 0 and LOG_COLUMN.has_point(pos):
-		_drag = DRAG_LOG
-		_drag_pos = pos
-		_log_visual = pos
-	elif _rake_hit().has_point(pos):
-		_drag = DRAG_RAKE
-		_drag_pos = pos
-	elif MOUTH.grow(6.0).has_point(pos):
-		# Клик по топке — короткий удар кочергой.
-		_stoke = maxf(_stoke - POKE_DROP, 0.0)
-	_canvas.queue_redraw()
-
-
-func _release(pos: Vector2) -> void:
-	if _drag == DRAG_LOG and MOUTH.grow(10.0).has_point(pos):
-		_add_log()
-	_drag = DRAG_NONE
-	_canvas.queue_redraw()
-
-
-func _add_log() -> void:
-	if not is_open() or _finished or _logs <= 0:
-		return
-	_logs -= 1
-	_stoke = minf(_stoke + LOG_HEAT, 1.0)
-	_canvas.queue_redraw()
-
-
-## Честное качество: доля времени в тёплой зоне минус половина доли перегрева,
-## умноженная на степень пропечённости.
 func _quality() -> float:
-	var t := maxf(_elapsed, 0.001)
+	var t := maxf(elapsed, 0.001)
 	var raw := _good_time / t - 0.5 * _hot_time / t
 	return clampf(raw, 0.0, 1.0) * clampf(_bake / 100.0, 0.0, 1.0)
 
@@ -200,230 +413,196 @@ func _finish(value: String, quality: float) -> void:
 	if _finished:
 		return
 	_finished = true
-	finish({
+	finish_game({
 		"value": value,
 		"quality": clampf(quality, 0.0, 1.0),
 		"bake": _bake,
-		"logs_left": _logs,
+		"logs_left": _logs_left,
 	})
 
 
-# ---------------------------------------------------------------------------
-# Геометрия
-# ---------------------------------------------------------------------------
-
-func _mouth_rect() -> Rect2:
-	return MOUTH
-
-
-func _rake_pos() -> Vector2:
-	return _drag_pos if _drag == DRAG_RAKE else RAKE_HOME
+func _timeout_result() -> Dictionary:
+	return {
+		"value": "over",
+		"quality": 0.0,
+		"bake": _bake,
+		"logs_left": _logs_left,
+	}
 
 
-## Рабочий конец кочерги (кончик, которым гребут угли).
-func _rake_head() -> Vector2:
-	return _rake_pos() + Vector2(-38.0, 0.0)
-
-
-func _rake_hit() -> Rect2:
-	var rp := _rake_pos()
-	return Rect2(rp.x - 48.0, rp.y - 14.0, 84.0, 28.0)
-
-
-# ---------------------------------------------------------------------------
-# Рисование
-# ---------------------------------------------------------------------------
-
-func _on_scene_draw() -> void:
-	var font := ThemeDB.fallback_font
-	_draw_oven()
-	_draw_logs(font)
-	_draw_rake(font)
-	_draw_thermo(font)
-	_draw_bake_bar(font)
-
-
-func _draw_oven() -> void:
-	var body := Rect2(110, 18, 160, 130)
-	_canvas.draw_rect(body, Color(0.47, 0.31, 0.19))
-	_canvas.draw_rect(body, Color(0.36, 0.23, 0.14), false, 3.0)
-	_canvas.draw_rect(Rect2(122, 30, 136, 72), Color(0.22, 0.15, 0.10))
-	_draw_bread(Vector2(190, 66), Vector2(44, 22))
-
-	var mouth := _mouth_rect()
-	_canvas.draw_rect(mouth, Color(0.14, 0.10, 0.08))
-	_canvas.draw_rect(mouth, Color(0.30, 0.20, 0.12), false, 2.0)
-	var ember := Color(0.40, 0.16, 0.08).lerp(Color(0.96, 0.52, 0.14), clampf(_heat * 1.4, 0.0, 1.0))
-	_canvas.draw_rect(Rect2(mouth.position.x + 8.0, mouth.end.y - 10.0, mouth.size.x - 16.0, 6.0), ember)
-	_draw_flames(mouth)
-
-
-## Буханка румянится: бледная корочка → золотистая; при перегреве темнеет.
-func _draw_bread(center: Vector2, radii: Vector2) -> void:
-	var b := clampf(_bake / 100.0, 0.0, 1.0)
-	var crust := Color(0.96, 0.90, 0.74).lerp(Color(0.84, 0.52, 0.18), b)
-	crust = crust.lerp(Color(0.36, 0.20, 0.12), clampf(_burn, 0.0, 1.0) * 0.8)
-	var crumb := Color(0.98, 0.95, 0.86).lerp(Color(0.92, 0.80, 0.52), b)
-	_canvas.draw_colored_polygon(_ellipse_points(center, radii), crust)
-	_canvas.draw_colored_polygon(_ellipse_points(center, radii * 0.84), crumb)
-	var slash := crust.darkened(0.18)
-	_canvas.draw_line(center + Vector2(-16.0, -6.0), center + Vector2(-4.0, -11.0), slash, 2.0)
-	_canvas.draw_line(center + Vector2(4.0, -9.0), center + Vector2(16.0, -4.0), slash, 2.0)
-
-
-func _ellipse_points(center: Vector2, radii: Vector2) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for i in 32:
-		var a := TAU * float(i) / 32.0
-		points.append(center + Vector2(cos(a) * radii.x, sin(a) * radii.y))
-	return points
-
-
-func _draw_flames(mouth: Rect2) -> void:
-	if _heat <= 0.05:
-		return
-	var base_y := mouth.end.y - 14.0
-	var count := 4
-	for i in count:
-		var cx := mouth.position.x + 18.0 + (mouth.size.x - 36.0) * (float(i) + 0.5) / float(count)
-		var phase := _time * 3.4 + float(i) * 1.9
-		var height := (8.0 + 40.0 * _heat) * (0.78 + 0.22 * sin(phase))
-		var sway := sin(phase * 1.4) * 4.0
-		var half := 6.0 + 4.0 * _heat
-		var outer := PackedVector2Array([
-			Vector2(cx - half, base_y),
-			Vector2(cx + sway, base_y - height),
-			Vector2(cx + half, base_y),
-		])
-		_canvas.draw_colored_polygon(outer, Color(0.94, 0.38, 0.09))
-		var inner_half := half * 0.5
-		var inner := PackedVector2Array([
-			Vector2(cx - inner_half, base_y),
-			Vector2(cx + sway * 0.6, base_y - height * 0.6),
-			Vector2(cx + inner_half, base_y),
-		])
-		_canvas.draw_colored_polygon(inner, Color(1.0, 0.82, 0.26))
-
-
-func _draw_logs(font: Font) -> void:
-	var shown := _logs - (1 if _drag == DRAG_LOG else 0)
-	for i in maxi(shown, 0):
-		_draw_log(Rect2(10.0, 26.0 + float(i) * 22.0, 78.0, 17.0), false)
-	if _drag == DRAG_LOG:
-		# Полено в руке: центр следует за курсором с лёгким запаздыванием.
-		_draw_log(Rect2(_log_visual - Vector2(39.0, 8.5), Vector2(78.0, 17.0)), true)
-	_canvas.draw_string(font, Vector2(10.0, 16.0), "поленья",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
-
-
-## Полено: цилиндр, вид сбоку. Слева — закруглённый бок с корой, справа — торец
-## со светлым спилом и годовыми кольцами. `lifted` — полено в руке (тень крупнее).
-func _draw_log(rect: Rect2, lifted: bool) -> void:
-	var h := rect.size.y
-	var cy := rect.position.y + h * 0.5
-	var ry := h * 0.5
-	var cap_rx := h * 0.40
-	var x0 := rect.position.x
-	var xc := rect.end.x - cap_rx
-
-	# Тень на столе/в топке; в руке — мягче и дальше.
-	var lift := 4.0 if lifted else 2.0
-	var shadow := Color(0.10, 0.06, 0.03, 0.28 if lifted else 0.18)
-	_canvas.draw_colored_polygon(_log_body(x0 + lift, cy + lift * 0.6, ry, xc + lift), shadow)
-	_canvas.draw_colored_polygon(_ellipse_points(Vector2(xc + lift, cy + lift * 0.6),
-		Vector2(cap_rx, ry)), shadow)
-
-	# Кора.
-	var bark := Color(0.47, 0.30, 0.17)
-	_canvas.draw_colored_polygon(_log_body(x0, cy, ry, xc), bark)
-	# Светлая полоса света сверху и тёмные трещины коры.
-	_canvas.draw_line(Vector2(x0 + ry, rect.position.y + h * 0.22),
-		Vector2(xc - 2.0, rect.position.y + h * 0.22), Color(0.66, 0.48, 0.30, 0.85), 1.5)
-	var crack := Color(0.30, 0.19, 0.10, 0.8)
-	for i in 3:
-		var gx := x0 + ry + 10.0 + float(i) * 18.0
-		if gx + 6.0 < xc - 2.0:
-			_canvas.draw_line(Vector2(gx, cy + ry * 0.15), Vector2(gx + 6.0, cy + ry * 0.75), crack, 1.0)
-
-	# Торец: светлый спил с двумя кольцами и сердцевиной.
-	var cut := Color(0.94, 0.80, 0.58)
-	var center := Vector2(xc, cy)
-	_canvas.draw_colored_polygon(_ellipse_points(center, Vector2(cap_rx, ry)), cut)
-	var ring := Color(0.72, 0.52, 0.31)
-	_draw_closed_ellipse(center, Vector2(cap_rx * 0.68, ry * 0.68), ring, 1.0)
-	_draw_closed_ellipse(center, Vector2(cap_rx * 0.36, ry * 0.36), ring, 1.0)
-	_canvas.draw_circle(center, 1.2, ring)
-	_draw_closed_ellipse(center, Vector2(cap_rx, ry), bark.darkened(0.15), 1.2)
-
-
-func _draw_closed_ellipse(center: Vector2, radii: Vector2, color: Color, width: float) -> void:
-	var points := _ellipse_points(center, radii)
-	points.append(points[0])
-	_canvas.draw_polyline(points, color, width)
-
-
-## Контур бока полена: полукруг слева (закругление коры) + прямая до торца.
-func _log_body(x0: float, cy: float, ry: float, xc: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var cx := x0 + ry
-	for i in 13:
-		var a := -PI * 0.5 - PI * float(i) / 12.0
-		points.append(Vector2(cx + cos(a) * ry, cy + sin(a) * ry))
-	points.append(Vector2(xc, cy + ry))
-	points.append(Vector2(xc, cy - ry))
-	return points
-
-
-## Кочерга: деревянная ручка справа, металлический крюк с зубьями слева.
-func _draw_rake(font: Font) -> void:
-	var rp := _rake_pos()
-	var wood := Color(0.55, 0.38, 0.22)
-	var wood_dark := Color(0.38, 0.25, 0.14)
-	var metal := Color(0.56, 0.58, 0.62)
-	var metal_dark := Color(0.34, 0.36, 0.40)
-
-	# Ручка: ровный брус с закруглённым концом и тёмная обойма у металла.
-	_canvas.draw_rect(Rect2(rp.x - 30.0, rp.y - 3.0, 60.0, 6.0), wood)
-	_canvas.draw_circle(Vector2(rp.x + 30.0, rp.y), 3.0, wood)
-	_canvas.draw_line(Vector2(rp.x + 30.0, rp.y - 3.0), Vector2(rp.x + 30.0, rp.y + 3.0), wood_dark, 1.0)
-	_canvas.draw_rect(Rect2(rp.x - 32.0, rp.y - 4.0, 4.0, 8.0), metal_dark)
-
-	# Металлический крюк: горизонтальная планка и три зуба вниз.
-	_canvas.draw_rect(Rect2(rp.x - 46.0, rp.y - 3.0, 16.0, 6.0), metal)
-	_canvas.draw_rect(Rect2(rp.x - 46.0, rp.y - 3.0, 16.0, 6.0), metal_dark, false, 1.0)
-	for tx in [-45.0, -39.0, -33.0]:
-		_canvas.draw_line(Vector2(rp.x + tx, rp.y + 3.0), Vector2(rp.x + tx + 1.0, rp.y + 9.0), metal, 2.0)
-	_canvas.draw_string(font, Vector2(292.0, 16.0), "кочерга",
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
-
-
-func _heat_color() -> Color:
+func _zone() -> int:
 	if _heat > WARM_HI:
-		return COL_HOT
+		return 2
 	if _heat >= WARM_LO:
-		return COL_WARM
-	return COL_COLD
+		return 1
+	return 0
 
 
-func _draw_thermo(font: Font) -> void:
-	var bar := Rect2(10.0, 170.0, 360.0, 10.0)
-	_canvas.draw_rect(bar, Color(0.86, 0.80, 0.68))
-	var x0 := bar.position.x + bar.size.x * WARM_LO
-	var x1 := bar.position.x + bar.size.x * WARM_HI
-	_canvas.draw_rect(Rect2(x0, bar.position.y, x1 - x0, bar.size.y), Color(0.98, 0.76, 0.22, 0.6))
-	_canvas.draw_rect(Rect2(bar.position.x, bar.position.y, bar.size.x * clampf(_heat, 0.0, 1.0), bar.size.y),
-		_heat_color())
-	_canvas.draw_rect(bar, Color(0.40, 0.25, 0.14), false, 2.0)
-	_canvas.draw_string(font, Vector2(10.0, 166.0), "жар %d%%" % int(round(_heat * 100.0)),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
+func _status_text() -> String:
+	if _heat > WARM_HI:
+		return "Жарко — сбей жар кочергой"
+	if _heat >= WARM_LO:
+		return "Тепло — сухари печутся"
+	if _logs_left <= 0:
+		return "Холодно — поленья кончились, жар оседает"
+	return "Холодно — подкинь полено в топку"
 
 
-func _draw_bake_bar(font: Font) -> void:
-	var bar := Rect2(10.0, 192.0, 360.0, 10.0)
-	_canvas.draw_rect(bar, Color(0.86, 0.80, 0.68))
+# ---------------------------------------------------------------------------
+# Анимация мира: левитация полена, полёт в топку, кочерга, огонь, корка
+# ---------------------------------------------------------------------------
+
+func _animate(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera != null:
+		var cam_basis := camera.global_transform.basis
+		var hold_point := camera.global_position - cam_basis.z * 0.85 + cam_basis.x * 0.28 - cam_basis.y * 0.26
+		if _held_log >= 0 and _held_log < _log_nodes.size():
+			var node := _log_nodes[_held_log]
+			var cur := node.global_position
+			node.global_position = cur.lerp(hold_point, clampf(14.0 * delta, 0.0, 1.0))
+			node.global_rotation = Vector3(deg_to_rad(-18.0), camera.global_rotation.y, deg_to_rad(22.0))
+		if _rake_held and _rake_node != null:
+			# Кочерга в «манипуляторе» справа: рукоять у камеры, крюк вперёд.
+			_rake_lunge = maxf(_rake_lunge - delta, 0.0)
+			var lunge := _rake_lunge / 0.25
+			var rake_point := camera.global_position - cam_basis.z * (0.72 + 0.4 * lunge) \
+					+ cam_basis.x * 0.42 - cam_basis.y * 0.42
+			_rake_node.global_position = _rake_node.global_position.lerp(rake_point, clampf(16.0 * delta, 0.0, 1.0))
+			# Рукоять смотрит вперёд-вверх, крюк — в сторону топки.
+			var fwd := -cam_basis.z
+			var z_axis := (fwd + Vector3.UP * 0.35).normalized()
+			var x_axis := cam_basis.x.normalized()
+			var y_axis := z_axis.cross(x_axis).normalized()
+			x_axis = y_axis.cross(z_axis).normalized()
+			_rake_node.global_transform = Transform3D(Basis(x_axis, y_axis, z_axis), _rake_node.global_position)
+
+	# Летящие в топку поленья: дуга, в конце — тлеющее полено в устье.
+	for i in range(_flying.size() - 1, -1, -1):
+		var fly: Dictionary = _flying[i]
+		fly["t"] = float(fly["t"]) + delta / LOG_FLY_TIME
+		var t := clampf(float(fly["t"]), 0.0, 1.0)
+		var node := fly["node"] as Node3D
+		var from: Vector3 = fly["from"]
+		var to: Vector3 = fly["to"]
+		var pos := from.lerp(to, t) + Vector3.UP * sin(t * PI) * 0.42
+		node.position = pos
+		node.rotation_degrees = Vector3(0.0, 20.0 * t, 25.0 * t)
+		if t >= 1.0:
+			_flying.remove_at(i)
+			var index := int(fly["index"])
+			_log_burned[index] = true
+			_stoke = minf(_stoke + LOG_HEAT, 1.0)
+			node.position = FIREBOX + Vector3(-0.14 + 0.14 * float(index % 3), -0.02, -0.05)
+			node.rotation_degrees = Vector3(0.0, 0.0, 84.0 + 6.0 * float(index % 2))
+			node.scale = Vector3(0.7, 0.7, 0.7)
+
+	# Огонь в топке: высота/яркость от жара, мерцание от _time.
+	var heat := clampf(_heat, 0.0, 1.0)
+	for i in _flames.size():
+		var flame := _flames[i]
+		flame.visible = heat > 0.05
+		if not flame.visible:
+			continue
+		var phase := _time * 3.4 + float(i) * 1.9
+		var flicker := 0.78 + 0.22 * sin(phase)
+		var height := (0.28 + 0.9 * heat) * flicker
+		var ox := -0.17 + 0.085 * float(i)
+		var sway := sin(phase * 1.4) * 0.025
+		flame.position = Vector3(FIREBOX.x + ox + sway, FIREBOX.y - 0.03 + 0.17 * height, FIREBOX.z + 0.02)
+		flame.rotation_degrees = Vector3(0.0, 0.0, sin(phase) * 6.0)
+		flame.scale = Vector3(0.75 + 0.5 * heat, height, 0.7)
+	if _ember_mat != null:
+		_ember_mat.emission_energy_multiplier = 0.2 + 3.0 * heat
+	if _fire_light != null:
+		_fire_light.light_energy = (0.15 + 1.7 * heat) * (0.88 + 0.12 * sin(_time * 9.0))
+
+	# Корка сухарей на противне.
 	var b := clampf(_bake / 100.0, 0.0, 1.0)
-	var fill := Color(0.96, 0.90, 0.74).lerp(Color(0.84, 0.52, 0.18), b)
-	_canvas.draw_rect(Rect2(bar.position.x, bar.position.y, bar.size.x * b, bar.size.y), fill)
-	_canvas.draw_rect(bar, Color(0.40, 0.25, 0.14), false, 2.0)
-	_canvas.draw_string(font, Vector2(10.0, 188.0), "выпечка %d%%" % int(round(_bake)),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_HINT)
+	var burn := clampf(_burn, 0.0, 1.0)
+	var crust := Color(0.94, 0.83, 0.63).lerp(Color(0.86, 0.55, 0.20), b)
+	crust = crust.lerp(Color(0.25, 0.14, 0.08), burn * 0.85)
+	for mat in _bread_mats:
+		mat.albedo_color = crust
+
+
+# ---------------------------------------------------------------------------
+# Подсказки, HUD, бирка, live-отладка
+# ---------------------------------------------------------------------------
+
+func prompt_text() -> String:
+	if aimed_id.begins_with("log_"):
+		return "[ЛКМ/Q] Взять полено"
+	if aimed_id == "firebox":
+		if _held_log >= 0:
+			return "[ЛКМ/Q] Бросить полено в топку"
+		if _rake_held:
+			return "[ЛКМ/Q] Сбить жар кочергой · [ПКМ/X] убрать кочергу"
+		return "Топка: возьми полено или кочергу"
+	if aimed_id == "rake":
+		return "[ЛКМ/Q] Взять кочергу"
+	if _held_log >= 0:
+		return "Полено в руке: наведись на топку и [ЛКМ/Q], [ПКМ/X] — вернуть"
+	if _rake_held:
+		return "Кочерга в руке: [ЛКМ/Q] по топке — сбить жар · [ПКМ/X] — вернуть"
+	return "Поленья справа, кочерга слева · [Esc] у печи — отмена"
+
+
+func _fill_hud(state: Dictionary) -> void:
+	var heat_col := COL_COLD
+	if _heat > WARM_HI:
+		heat_col = COL_HOT
+	elif _heat >= WARM_LO:
+		heat_col = COL_WARM
+	var q := _quality()
+	state["title"] = "Выпечка сухарей"
+	state["status"] = _status_text()
+	state["hint"] = "ЛКМ/Q — взять/бросить · ПКМ/X — вернуть · Esc у печи — отмена"
+	state["bars"] = [
+		{"label": "ЖАР", "text": "%d%%" % int(round(_heat * 100.0)), "value": _heat,
+			"color": heat_col, "lo": WARM_LO, "hi": WARM_HI},
+		{"label": "ГОТОВНОСТЬ", "text": "%d%%" % int(round(_bake)), "value": _bake / 100.0,
+			"color": Color(0.95, 0.72, 0.28)},
+		{"label": "ОЖОГ", "text": "%d%%" % int(round(_burn * 100.0)), "value": _burn,
+			"color": COL_HOT},
+		{"label": "КАЧЕСТВО", "text": "%d%%" % int(round(q * 100.0)), "value": q,
+			"color": COL_GOOD if q >= MIN_SAFE_QUALITY else COL_HOT},
+	]
+
+
+func pin_state() -> Dictionary:
+	var anchor := Vector3.ZERO
+	if station != null and is_instance_valid(station):
+		anchor = station.to_global(PIN_LOCAL)
+	var zone_col := COL_COLD
+	if _heat > WARM_HI:
+		zone_col = COL_HOT
+	elif _heat >= WARM_LO:
+		zone_col = COL_WARM
+	return {
+		"text": "Выпечка сухарей · %d с" % int(ceil(time_left)),
+		"text2": "Жар %d%% · Готово %d%% · Качество %d%%" % [
+			int(round(_heat * 100.0)), int(round(_bake)), int(round(_quality() * 100.0))],
+		"anchor": anchor,
+		"color": zone_col,
+		"visible": true,
+	}
+
+
+func _debug_extra() -> Dictionary:
+	var free_logs: Array = []
+	for i in LOGS_TOTAL:
+		if not _log_taken[i] and not _log_burned[i]:
+			free_logs.append(i)
+	return {
+		"heat": snappedf(_heat, 0.001),
+		"stoke": snappedf(_stoke, 0.001),
+		"bake": snappedf(_bake, 0.01),
+		"burn": snappedf(_burn, 0.001),
+		"quality": snappedf(_quality(), 0.001),
+		"logs_left": _logs_left,
+		"held_log": _held_log,
+		"rake_held": _rake_held,
+		"free_logs": free_logs,
+		"flying": _flying.size(),
+	}

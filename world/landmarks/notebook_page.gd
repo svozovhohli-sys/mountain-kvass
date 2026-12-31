@@ -7,9 +7,9 @@ extends InteractableBase
 ## многогранный валун с мхом и камешками, скруглённый лист с загнутым уголком,
 ## кожаная обложка с корешком и пять строк «чернил».
 ##
-## Подсказка и действие — как у остальных интерактивов долины. Подбор ставит
-## WorldState.quest_flags["notebook_found"], а сам узел после этого прячется:
-## второй раз страницу не найти.
+## Подсказка и действие — как у остальных интерактивов долины. Лист появляется
+## только после того, как Степан отправил за ним (stepan_sent_for_page), и
+## прячется, как только найден: подбор ставит WorldState.quest_flags["notebook_found"].
 ##
 ## Узел необязателен в сцене: Valley создаёт его сам (`_ensure_notebook_page()`),
 ## если интерактивной страницы в долине ещё нет.
@@ -18,6 +18,12 @@ extends InteractableBase
 const NOTEBOOK_GROUP := "notebook_page"
 ## Флаг сюжета: страница найдена. Пока false — лист лежит на камне.
 const FLAG_NOTEBOOK_FOUND := "notebook_found"
+## Флаги сюжета, после которых страница появляется: Степан отправил за ней
+## (Story.FLAG_STEPAN_SENT_FOR_PAGE) или уже выплатил награду за первую партию
+## (stepan_reward_paid). До этого страницы на камне нет — иначе Акт I
+## закрывался бы в первый же день.
+const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
+const FLAG_REWARD_PAID := "stepan_reward_paid"
 
 ## Текст страницы — уходит уведомлением HUD.
 const NOTEBOOK_TEXT := "Страница 1: секрет горного кваса — выдержать рожь, " \
@@ -97,14 +103,23 @@ func is_found() -> bool:
 	return bool(WorldState.quest_flags.get(FLAG_NOTEBOOK_FOUND, false))
 
 
-func get_prompt(_player: Node) -> String:
+## Страница доступна после первой продажи/награды Степана (он отправил за ней
+## или уже заплатил за первую партию) и пока не найдена.
+func is_available() -> bool:
 	if is_found():
+		return false
+	return bool(WorldState.quest_flags.get(FLAG_SENT_FOR_PAGE, false)) \
+		or bool(WorldState.quest_flags.get(FLAG_REWARD_PAID, false))
+
+
+func get_prompt(_player: Node) -> String:
+	if not is_available():
 		return ""
 	return "[E] Взять страницу тетради"
 
 
 func interact(_player: Node) -> void:
-	if is_found():
+	if not is_available():
 		return
 	WorldState.quest_flags[FLAG_NOTEBOOK_FOUND] = true
 	EventBus.notification.emit(NOTEBOOK_TEXT)
@@ -462,12 +477,12 @@ func _on_state_changed(_topic: String) -> void:
 
 
 func _refresh_visibility() -> void:
-	var found := is_found()
-	visible = not found
-	set_process(not found)
+	var available := is_available()
+	visible = available
+	set_process(available)
 	for child in get_children():
 		if child is CollisionShape3D:
-			(child as CollisionShape3D).disabled = found
+			(child as CollisionShape3D).disabled = not available
 
 
 func _process(delta: float) -> void:

@@ -64,11 +64,14 @@ const FLAG_FORAGE_LESSON := "forage_lesson_done"
 const FLAG_CONTRACTS_LESSON := "contracts_lesson_done"
 const FLAG_TRUCK_UNLOCKED := "truck_unlocked"
 
-## Акт II: лесопилка, погреб, хутор, итог акта (docs/STORY_50H.md, часть 3).
+## Акт II: лесопилка, утепление, итог акта (docs/STORY_50H.md, часть 2-3).
+## Ворота лесопилки открываются на 50 000 ₽ выплаты (sawmill_unlocked) — сам
+## Акт II закрывается позже: выплата + разобранный завал + утеплённая мастерская.
+const FLAG_SAWMILL_UNLOCKED := "sawmill_unlocked"
 const FLAG_SAWMILL_CLEARED := "sawmill_cleared"
-const FLAG_DAIRY_OPENED := "dairy_opened"
-const FLAG_HOMESTEAD_FOUND := "homestead_found"
 const FLAG_ACT2_DONE := "act2_done"
+## Сумма выплат, открывающая ворота лесопилки.
+const SAWMILL_UNLOCK_PAYMENT := 50_000
 ## Акт III: холод, купец, личные квесты троицы (часть 2, раздел 6).
 const FLAG_COLD_PREP_DONE := "cold_prep_done"
 const FLAG_MERCHANT_RIVAL_DONE := "merchant_rival_done"
@@ -87,8 +90,13 @@ const FLAG_ACT5_DONE := "act5_done"
 ## Открывает секретную концовку «school» (см. is_school_ending_unlocked()).
 const FLAG_SCHOOL_UNLOCKED := "school_unlocked"
 
-## Авто-переход актов: флаг закрытия акта ставится, когда выплачено >= paid
-## и предыдущий акт уже закрыт. Проверка в _check_debt_progress().
+## Авто-переход актов: флаг закрытия акта ставится, когда закрыт предыдущий акт,
+## выплачено >= paid И выполнены сюжетные условия акта (_act_conditions_met):
+##   II  — завал на лесопилке разобран и мастерская утеплена;
+##   III — закрыты дела Лыкова и личные квесты Степана, Нины и Игната;
+##   IV  — пройдены три ярмарки и пережит шторм;
+##   V   — открыта своя лавка и завершён визит кредитора.
+## Проверка в _check_debt_progress() (деньги, refresh и любой state_changed).
 const ACT_ADVANCES := [
 	{"flag": FLAG_ACT2_DONE, "requires": FLAG_ACT1_DONE, "paid": 50_000},
 	{"flag": FLAG_ACT3_DONE, "requires": FLAG_ACT2_DONE, "paid": 250_000},
@@ -186,6 +194,12 @@ const ENDINGS := {
 
 ## true — экран финала уже запрошен; не плодим повторные сигналы.
 var _ending_offered := false
+## Защита от рекурсии: advance_act_if_ready() шлёт state_changed, который снова
+## зовёт _check_debt_progress(). Пока идёт пересчёт, повторные заходы игнорим.
+var _progress_busy := false
+## Последний текст цели, отправленный в WorldState (чтобы не дёргать set_step
+## на каждый state_changed, если цель не изменилась).
+var _last_step_text := ""
 
 
 func _ready() -> void:
@@ -196,6 +210,11 @@ func _ready() -> void:
 	# ровно одна и только здесь: refresh() состояние читает, но не подписывается.
 	if not EventBus.day_changed.is_connected(_on_day_changed):
 		EventBus.day_changed.connect(_on_day_changed)
+	# Закрытие акта зависит не только от денег, но и от флагов мира (завал,
+	# утепление, квесты, ярмарка, шторм, лавка, кредитор): пересчитываем на
+	# любой state_changed, чтобы акт закрылся при первом же выполнении условий.
+	if not EventBus.state_changed.is_connected(_on_state_changed):
+		EventBus.state_changed.connect(_on_state_changed)
 	EventBus.game_loaded.connect(refresh)
 	refresh()
 
@@ -206,14 +225,19 @@ func _ready() -> void:
 
 ## Поставить веху и обновить текст «Дела» в HUD.
 func set_step(step_id: String) -> void:
+	var text := get_quest_text(step_id)
+	_last_step_text = text
 	WorldState.apply_intent({
 		"action": "set_quest_step",
 		"step_id": step_id,
-		"text": get_quest_text(step_id),
+		"text": text,
 	})
 
 
-## Человеческий текст цели. Для долга — с живым остатком.
+## Человеческий текст цели. Для долга — текущая цель акта (1–2 строки) с
+## живым остатком; после автоматизации веха остаётся pay_debt, но текст
+## меняется по флагам: лесопилка/утепление → Лыков и квесты → ярмарка/шторм →
+## лавка/кредитор → финал.
 func get_quest_text(step_id: String) -> String:
 	match step_id:
 		STEP_INTRO:
@@ -230,17 +254,93 @@ func get_quest_text(step_id: String) -> String:
 			return "собрать улучшения для хозяйства и станков — варка и розлив пойдут сами"
 		STEP_PAY_DEBT:
 			var info := get_debt_stage_info()
-			return "Этап %d: выплатить %s ₽ (осталось %s ₽; платёж у Степана [R])" % [
+			var debt_line := "Этап %d: осталось %s ₽ [R] у Степана" % [
 				int(info["stage"]),
-				_format_money(int(info["target"])),
 				_format_money(int(info["remaining"])),
 			]
+			var goal := get_act_goal()
+			return debt_line if goal.is_empty() else "%s · %s" % [goal, debt_line]
 		STEP_ENDING:
 			return "долг закрыт — решить, кем ты стал"
 		STEP_FREEPLAY:
 			return "свободная игра: жить в долине и варить квас"
 		_:
 			return step_id.replace("_", " ")
+
+
+## Короткая цель текущего акта по флагам мира (1 строка, для HUD и подсказок).
+## Пустая строка — Акт I или все акты закрыты.
+func get_act_goal() -> String:
+	if not _flag(FLAG_ACT1_DONE):
+		return ""
+	var paid := WorldState.debt_paid()
+	if not _flag(FLAG_ACT2_DONE):
+		if not (_flag(FLAG_SAWMILL_UNLOCKED) or paid >= SAWMILL_UNLOCK_PAYMENT):
+			return "Акт II: выплатить 50 000 ₽ — откроется лесопилка"
+		if not _flag(FLAG_SAWMILL_CLEARED):
+			return "Акт II: разобрать завал на лесопилке за западным тоннелем"
+		if not _flag(FLAG_COLD_PREP_DONE):
+			return "Акт II: утеплить мастерскую у сарая (4 доски, 2 ткани, 2 верёвки)"
+		return "Акт II: закрыть дела акта"
+	if not _flag(FLAG_ACT3_DONE):
+		var parts3: Array[String] = []
+		if not _flag(FLAG_MERCHANT_RIVAL_DONE):
+			parts3.append("Лыков %d/4" % StoryQuestsScript.merchant_stage())
+		var quests: Array[String] = []
+		if not _flag(FLAG_STEPAN_QUEST_DONE):
+			quests.append("Степан")
+		if not _flag(FLAG_NINA_QUEST_DONE):
+			quests.append("Нина")
+		if not _flag(FLAG_IGNAT_QUEST_DONE):
+			quests.append("Игнат")
+		if quests.size() == 3:
+			parts3.append("квесты троих")
+		elif not quests.is_empty():
+			parts3.append("квест: %s" % ", ".join(quests))
+		if paid < 250_000:
+			parts3.append("250 000 ₽")
+		if parts3.is_empty():
+			parts3.append("закрыть дела акта")
+		return "Акт III: %s" % ", ".join(parts3)
+	if not _flag(FLAG_ACT4_DONE):
+		var parts4: Array[String] = []
+		var stage := clampi(int(WorldState.quest_flags.get("fair_stage", 0)), 0, 3)
+		if stage < 3:
+			parts4.append("ярмарка %d/3" % stage)
+		if not _flag(FLAG_STORM_SURVIVED):
+			if stage >= 2:
+				parts4.append("пережить шторм — починить станки")
+			else:
+				parts4.append("шторм после летней ярмарки")
+		if paid < 500_000:
+			parts4.append("500 000 ₽")
+		if parts4.is_empty():
+			parts4.append("закрыть дела акта")
+		return "Акт IV: %s" % ", ".join(parts4)
+	if not _flag(FLAG_ACT5_DONE):
+		var parts5: Array[String] = []
+		if not _flag(FLAG_ROADSIDE_SHOP_OPEN):
+			parts5.append("построить свою лавку у дороги (50 000 ₽)")
+		if not _flag(FLAG_CREDITOR_VISIT_DONE):
+			parts5.append("встретить кредитора у ящика")
+		if not WorldState.is_debt_paid():
+			parts5.append("1 000 000 ₽")
+		if parts5.is_empty():
+			parts5.append("закрыть дела акта")
+		return "Акт V: %s" % ", ".join(parts5)
+	return "Долг закрыт — решить, кем ты стал"
+
+
+## Пересчитать текст «Дела» для долговой вехи, если цель акта изменилась.
+## Другие вехи не трогаем: у них статичный текст, его ставит set_step().
+func refresh_goal_text() -> void:
+	var step := String(WorldState.quest_step)
+	if step != STEP_PAY_DEBT and step != STEP_ENDING:
+		return
+	var text := get_quest_text(step)
+	if text == _last_step_text:
+		return
+	set_step(step)
 
 
 ## Текущий этап рассрочки по WorldState.debt_paid(). Этап — номер (с 1) первого
@@ -323,9 +423,11 @@ func pay_debt(amount: int) -> Dictionary:
 	return WorldState.apply_intent({"action": "pay_debt", "amount": payable})
 
 
-## Долг закрыт, но концовка ещё не выбрана (значит, пора показать финал).
+## Финал открыт: Акт V закрыт (долг выплачен, своя лавка открыта, визит
+## кредитора состоялся), а концовка ещё не выбрана.
 func is_ending_ready() -> bool:
-	return WorldState.is_debt_paid() and String(WorldState.ending_flag).is_empty()
+	return _flag(FLAG_ACT5_DONE) and WorldState.is_debt_paid() \
+		and String(WorldState.ending_flag).is_empty()
 
 
 func is_freeplay() -> bool:
@@ -345,20 +447,53 @@ func get_act_label() -> String:
 	return "Акт I — Первый ковш"
 
 
-## Закрывает акт, если выплачено >= порога и предыдущий акт уже закрыт.
-## Вызывается из _check_debt_progress() (а значит из refresh() и денежных сигналов).
+## Закрывает акт, если предыдущий уже закрыт, выплачено >= порога и выполнены
+## сюжетные условия акта. Вызывается из _check_debt_progress() (refresh(),
+## денежные сигналы и любой state_changed). Ворота лесопилки открываются
+## раньше закрытия Акта II — сразу на 50 000 ₽ выплаты, иначе завал и
+## утепление (условия act2_done) были бы недостижимы.
 func advance_act_if_ready() -> void:
 	var paid := WorldState.debt_paid()
+	_unlock_sawmill_if_ready(paid)
 	for advance in ACT_ADVANCES:
 		var flag := String(advance["flag"])
 		if _flag(flag) or not _flag(String(advance["requires"])):
 			continue
-		if paid < int(advance["paid"]):
-			break
+		if paid < int(advance["paid"]) or not _act_conditions_met(flag):
+			continue
 		WorldState.quest_flags[flag] = true
-		# Гейтованные узлы (SawmillGate, кат-сцена лесопилки) слушают state_changed,
-		# а не опрашивают флаги: без сигнала проём оставался закрытым до перезагрузки.
+		# Гейтованные узлы (SawmillGate, кат-сцена лесопилки, хутор) слушают
+		# state_changed, а не опрашивают флаги: без сигнала проём оставался
+		# закрытым до перезагрузки.
 		EventBus.state_changed.emit(flag)
+
+
+## Сюжетные условия закрытия акта сверх выплаченной суммы (ACT_ADVANCES.paid).
+func _act_conditions_met(flag: String) -> bool:
+	match flag:
+		FLAG_ACT2_DONE:
+			return _flag(FLAG_SAWMILL_CLEARED) and _flag(FLAG_COLD_PREP_DONE)
+		FLAG_ACT3_DONE:
+			return _flag(FLAG_COLD_PREP_DONE) and _flag(FLAG_MERCHANT_RIVAL_DONE) \
+				and _flag(FLAG_STEPAN_QUEST_DONE) and _flag(FLAG_NINA_QUEST_DONE) \
+				and _flag(FLAG_IGNAT_QUEST_DONE)
+		FLAG_ACT4_DONE:
+			return int(WorldState.quest_flags.get("fair_stage", 0)) >= 3 \
+				and _flag(FLAG_STORM_SURVIVED)
+		FLAG_ACT5_DONE:
+			return _flag(FLAG_ROADSIDE_SHOP_OPEN) and _flag(FLAG_CREDITOR_VISIT_DONE)
+	return false
+
+
+## Ворота лесопилки: после Акта I и 50 000 ₽ выплат (один раз, с сигналом,
+## чтобы SawmillGate и кат-сцена открытия сработали без перезагрузки).
+func _unlock_sawmill_if_ready(paid: int) -> void:
+	if _flag(FLAG_SAWMILL_UNLOCKED) or _flag(FLAG_ACT2_DONE):
+		return
+	if not _flag(FLAG_ACT1_DONE) or paid < SAWMILL_UNLOCK_PAYMENT:
+		return
+	WorldState.quest_flags[FLAG_SAWMILL_UNLOCKED] = true
+	EventBus.state_changed.emit(FLAG_SAWMILL_UNLOCKED)
 
 
 ## Секретная концовка «school»: закрыты квесты троицы, собраны основные станки
@@ -394,7 +529,8 @@ func _school_conditions_met() -> bool:
 ## Однократно отправляет игрока за страницей тетради: первая партия продана
 ## Степану (first_sale_done) И собран хотя бы один станок, ИЛИ выплачено
 ## >= 10 000 ₽. Сам notebook_found здесь НЕ ставится: страницу игрок находит
-## в мире (world/landmarks/notebook_page.gd), и уже подбор ставит флаг.
+## в мире (world/landmarks/notebook_page.gd, она видна после этого флага или
+## после награды Степана за первую партию), и уже подбор ставит флаг.
 func check_act1_finale() -> void:
 	if bool(WorldState.quest_flags.get(FLAG_NOTEBOOK_FOUND, false)):
 		return
@@ -424,6 +560,7 @@ func refresh() -> void:
 	_check_debt_progress()
 	check_act1_finale()
 	refresh_school_unlock()
+	refresh_goal_text()
 	if is_ending_ready():
 		_offer_ending()
 
@@ -503,6 +640,16 @@ func _on_money_changed(_money: int, _debt: int) -> void:
 		_offer_ending()
 
 
+## Любое изменение мира (флаги пишут квесты, ярмарка, шторм, лавка, кредитор)
+## пересчитывает закрытие актов, финал и текст цели. _check_debt_progress()
+## защищён от повторного входа, поэтому сигнал из advance_act_if_ready() безопасен.
+func _on_state_changed(_topic: String) -> void:
+	_check_debt_progress()
+	if is_ending_ready():
+		_offer_ending()
+	refresh_goal_text()
+
+
 ## Новый день (сон в домике или любой advance_day): просроченные заказы долины
 ## гаснут, на день появляются свежие. ensure_daily идемпотентен по дню
 ## (WorldState.quest_flags["contracts_day"]), поэтому refresh() не дублирует заказы.
@@ -541,6 +688,9 @@ func _on_contract_completed(_contract_id: String, _reward: int) -> void:
 
 ## Письма на порогах долга: каждое — один раз, флаг хранится в сейве.
 func _check_debt_progress() -> void:
+	if _progress_busy:
+		return
+	_progress_busy = true
 	var paid := WorldState.debt_paid()
 	for stage in DEBT_LETTERS:
 		if paid < int(stage["paid"]):
@@ -558,6 +708,7 @@ func _check_debt_progress() -> void:
 	advance_act_if_ready()
 	# Акт IV: после летней ярмарки (fair_stage >= 2) начинается большой шторм.
 	StoryQuestsScript.maybe_start_storm()
+	_progress_busy = false
 
 
 func _offer_ending() -> void:

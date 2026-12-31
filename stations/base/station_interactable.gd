@@ -11,6 +11,8 @@ extends InteractableBase
 ## состояние станка — в WorldState.stations[station_id].
 
 const MINIGAME_LAYER_GROUP := "minigame_layer"
+## Группа станций: HUD рисует 3D-бирки «Сломано: …», миникарта — маркеры.
+const STATION_GROUP := "station_interactable"
 const StoryQuestsScript := preload("res://core/story_quests.gd")
 
 ## Идентификатор станка (должен проходить Ids.is_valid_id).
@@ -27,6 +29,7 @@ var _busy := false
 
 func _ready() -> void:
 	super._ready()
+	add_to_group(STATION_GROUP)
 	if collider_size != Vector3.ZERO:
 		_build_box_collider(collider_size, collider_offset_y)
 
@@ -68,6 +71,23 @@ func repair_prompt() -> String:
 	return "[E] Починить станок (нужно: %s)" % missing
 
 
+## Что нужно для починки (текст для 3D-бирки сломанного станка).
+func repair_cost_text() -> String:
+	return StoryQuestsScript.items_text(StoryQuestsScript.STORM_REPAIR_COST)
+
+
+## Текст 3D-бирки над станцией в мире: пусто — бирку не рисуем.
+func world_pin_text() -> String:
+	if is_broken():
+		return "Сломано: %s" % repair_cost_text()
+	return ""
+
+
+## Точка привязки 3D-бирки в мире (над станком).
+func world_pin_anchor() -> Vector3:
+	return global_position + Vector3.UP * 2.5
+
+
 ## Починить сломанный станок за доски и лом.
 func repair_broken() -> bool:
 	if not is_broken():
@@ -83,12 +103,34 @@ func repair_broken() -> bool:
 
 func get_prompt(_player: Node) -> String:
 	if _busy:
+		if _minigame is Minigame3DBase and _minigame.is_open():
+			return (_minigame as Minigame3DBase).prompt_text()
 		return "…"
 	if is_broken():
 		return repair_prompt()
 	if station_name.is_empty():
 		return super.get_prompt(_player)
 	return "[E] %s" % station_name
+
+
+## Название уже идущего процесса (2D/3D мини-игры), который мешает запустить
+## новый; пусто — можно запускать. Диалоги/лавка/верстак сюда не входят: они
+## запирают игрока сами и станции в этот момент недоступны.
+func _active_process_title() -> String:
+	var g3d := Minigame3DBase.active()
+	if g3d != null:
+		return g3d.station_title
+	if not is_inside_tree():
+		return ""
+	for node in get_tree().get_nodes_in_group(MinigameBase.OVERLAY_GROUP):
+		if not (node is MinigameBase) or not (node as MinigameBase).is_open():
+			continue
+		var scr := node.get_script() as Script
+		if scr == null or not scr.resource_path.contains("/minigames/"):
+			continue
+		var ctx: Dictionary = (node as MinigameBase).context
+		return String(ctx.get("title", ctx.get("station_name", "процесс")))
+	return ""
 
 
 func get_alt_prompt(_player: Node) -> String:
@@ -105,6 +147,11 @@ func interact(player: Node) -> void:
 		return
 	if not Ids.is_valid_id(station_id):
 		push_warning("%s: некорректный station_id '%s'" % [name, station_id])
+		return
+	# Один активный процесс: пока идёт чужая мини-игра (2D или 3D), новый не запускаем.
+	var active_title := _active_process_title()
+	if not active_title.is_empty():
+		EventBus.notification.emit("Сначала заверши/дождись: %s" % active_title)
 		return
 	if not WorldState.try_claim(station_id, 0):
 		EventBus.notification.emit("Станок занят")
@@ -128,6 +175,7 @@ func interact(player: Node) -> void:
 	_minigame = game
 	game.finished.connect(_on_minigame_finished)
 	game.cancelled.connect(_on_minigame_cancelled)
+	game.broken.connect(_on_minigame_broken)
 	game.tree_exited.connect(_on_minigame_tree_exited)
 
 	var layer := _minigame_layer()
@@ -158,6 +206,7 @@ func _make_context(player: Node) -> Dictionary:
 	return {
 		"station_id": station_id,
 		"station_name": station_name,
+		"station": self,
 		"player": player,
 		"batch_quality": WorldState.batch_quality.duplicate(true),
 	}
@@ -174,6 +223,17 @@ func _on_minigame_finished(result: Dictionary) -> void:
 
 func _on_minigame_cancelled() -> void:
 	_close_minigame()
+
+
+func _on_minigame_broken(info: Dictionary) -> void:
+	# Процесс сорван поломкой: сырьё сгорает, результата нет, станок сломан.
+	_on_process_broken(info)
+	_close_minigame()
+
+
+## Точка расширения: станция сама списывает сгоревшее сырьё и помечает поломку.
+func _on_process_broken(_info: Dictionary) -> void:
+	pass
 
 
 func _on_minigame_tree_exited() -> void:

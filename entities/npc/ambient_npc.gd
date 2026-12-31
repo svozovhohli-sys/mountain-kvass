@@ -418,8 +418,9 @@ func _nina_story_lines() -> Array:
 	if act_flag != "":
 		WorldState.quest_flags[_act_greeted_flag(act_flag)] = true
 		return (NINA_ACT_GREETINGS[act_flag] as Array).duplicate()
-	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(Story.FLAG_ACT2_DONE) \
-			and not _flag(FLAG_NINA_SAWMILL_GREETED):
+	# Завал разобран — реплика один раз, независимо от того, закрыт ли уже Акт II
+	# (свой флаг, чтобы не зависеть от порядка закрытия акта).
+	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(FLAG_NINA_SAWMILL_GREETED):
 		WorldState.quest_flags[FLAG_NINA_SAWMILL_GREETED] = true
 		return NINA_SAWMILL_LINES.duplicate()
 	if _is_raining():
@@ -463,8 +464,7 @@ func _ignat_story_lines() -> Array:
 	if act_flag != "":
 		WorldState.quest_flags[_act_greeted_flag(act_flag)] = true
 		return (IGNAT_ACT_GREETINGS[act_flag] as Array).duplicate()
-	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(Story.FLAG_ACT2_DONE) \
-			and not _flag(FLAG_IGNAT_SAWMILL_GREETED):
+	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(FLAG_IGNAT_SAWMILL_GREETED):
 		WorldState.quest_flags[FLAG_IGNAT_SAWMILL_GREETED] = true
 		return IGNAT_SAWMILL_LINES.duplicate()
 	if _flag(Story.FLAG_TRUCK_UNLOCKED) and not _flag(FLAG_IGNAT_TRUCK_NOTE):

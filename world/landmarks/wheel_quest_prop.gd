@@ -86,10 +86,11 @@ func _on_state_changed(_topic: String) -> void:
 	_refresh()
 
 
+## Колесо остаётся в мире и в свободной игре, пока не поставлено: квест
+## Степана и школа квасоваров доступны и после финала, как квест Нины и ярмарка.
 func _refresh() -> void:
 	visible = bool(WorldState.quest_flags.get("act2_done", false)) \
-		and not bool(WorldState.quest_flags.get("stepan_wheel_fixed", false)) \
-		and not bool(WorldState.quest_flags.get("freeplay", false))
+		and not bool(WorldState.quest_flags.get("stepan_wheel_fixed", false))
 
 
 func get_prompt(_player: Node) -> String:

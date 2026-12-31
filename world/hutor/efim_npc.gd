@@ -42,7 +42,7 @@ func interact(_player: Node) -> void:
 	if _dialog != null:
 		return
 	if not HutorScript.is_open():
-		_open_dialog(["Хутор откроется, когда закроешь Акт III (250 000 ₽)."])
+		_open_dialog(["Хутор откроется, когда закроешь Акт III: утеплишь мастерскую, проводишь Лыкова и закончишь квесты троих."])
 		return
 	HutorScript.ensure_unlocked()
 	var money := int(WorldState.money)

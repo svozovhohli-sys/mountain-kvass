@@ -30,6 +30,10 @@ const SAWMILL_MAX_X := -84.0
 const PLAYER_COLOR := Color(1.0, 0.95, 0.7)
 const PICKUP_COLOR := Color(0.55, 0.78, 1.0)
 const FORAGE_COLOR := Color(0.4, 0.9, 0.6)
+## Маркеры станков: оранжевая точка — идёт 3D-процесс, красный ромб — сломан.
+const ACTIVE_PROCESS_COLOR := Color(1.0, 0.68, 0.24)
+const BROKEN_STATION_COLOR := Color(0.95, 0.30, 0.22)
+const STATION_GROUP := "station_interactable"
 const BG_COLOR := Color(0.07, 0.09, 0.08, 0.82)
 const BORDER_COLOR := Color(0.9, 0.85, 0.7, 0.85)
 
@@ -81,7 +85,7 @@ const VALLEY_PLOTS: Array[Rect2] = [
 	Rect2(-8.1, -3.2, 2.2, 1.6), Rect2(-8.1, 1.6, 2.2, 1.6),
 ]
 const STEPAN_HOUSE_RECT := Rect2(20.5, 9.0, 7.0, 6.0)
-const STEPAN_WORKSHOP_RECT := Rect2(12.2, 15.8, 12.6, 5.4)
+const STEPAN_WORKSHOP_RECT := Rect2(12.2, 20.8, 12.6, 5.4)
 const VALLEY_WELL_POS := Vector2(-6.4, 5.65)
 const VALLEY_WHEEL_POS := Vector2(-4.2, -21.0)
 const VALLEY_HARVESTER_POS := Vector2(-15.2, 0.0)
@@ -91,7 +95,7 @@ const VALLEY_PATHS: Array = [
 	[Vector2(0.0, 8.4), Vector2(0.0, 15.4), Vector2(0.6, 18.9), Vector2(0.6, 54.4)],
 	[Vector2(-1.2, 8.2), Vector2(-7.5, -0.2)],
 	[Vector2(2.0, 8.2), Vector2(11.4, -9.7)],
-	[Vector2(0.6, 18.9), Vector2(11.9, 17.2)],
+	[Vector2(0.6, 18.9), Vector2(11.9, 23.5)],
 	[Vector2(7.2, -1.7), Vector2(0.0, -17.2)],
 ]
 ## Хутор (открывается с Акта III): забор, изба, пасека, 11 точек.
@@ -194,6 +198,9 @@ var _has_player := false
 var _pickup_pos := Vector3.ZERO
 var _has_pickup := false
 var _forage_points: Array[Vector3] = []
+## [{pos: Vector2(x,z), kind: "active"/"broken"}] — станки с процессом/поломкой.
+var _station_markers: Array = []
+var _drawn_markers := ""
 var _legend_label: Label = null
 var _heading_labels: Array[Label] = []
 ## Перерисовка только по изменениям: план в мини-режиме — это десятки 2D-вызовов
@@ -230,6 +237,10 @@ func _process(delta: float) -> void:
 			_dirty = true
 		if _forage_points.size() != _drawn_forage:
 			_dirty = true
+		var marker_sig := _marker_signature()
+		if marker_sig != _drawn_markers:
+			_drawn_markers = marker_sig
+			_dirty = true
 	if _dirty:
 		_dirty = false
 		_drawn_pos = _player_pos
@@ -257,7 +268,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Переключить режим; в увеличенном режиме открыт оверлей — не открываем.
 func toggle_expanded() -> void:
-	if not _expanded and MinigameBase.any_overlay_open(get_tree()):
+	# 3D-процесс у станка — не 2D-окно: карту можно открыть, маркер процесса виден.
+	if not _expanded and MinigameBase.any_overlay_open(get_tree()) and Minigame3DBase.active() == null:
 		return
 	_expanded = not _expanded
 	_apply_size()
@@ -388,12 +400,37 @@ func _refresh_data() -> void:
 		for node in get_tree().get_nodes_in_group(FORAGE_GROUP):
 			if node is Node3D and is_instance_valid(node) and (node as Node3D).is_inside_tree():
 				_forage_points.append((node as Node3D).global_position)
+	# Станки: активный 3D-процесс (оранжевая точка) и сломанные (красный ромб).
+	_station_markers.clear()
+	var active_3d := Minigame3DBase.active()
+	var active_station: Node3D = null
+	if active_3d != null and active_3d.station != null and is_instance_valid(active_3d.station):
+		active_station = active_3d.station
+		var ap := active_station.global_position
+		_station_markers.append({"pos": Vector2(ap.x, ap.z), "kind": "active"})
+	for node in get_tree().get_nodes_in_group(STATION_GROUP):
+		if not (node is Node3D) or node == active_station:
+			continue
+		if not node.has_method("is_broken") or not bool(node.call("is_broken")):
+			continue
+		if not (node as Node3D).is_visible_in_tree():
+			continue
+		var bp := (node as Node3D).global_position
+		_station_markers.append({"pos": Vector2(bp.x, bp.z), "kind": "broken"})
 	var area_now: int = area_for_position(_player_pos) if _has_player else Area.VALLEY
 	if area_now != _area:
 		_area = area_now
 		_dirty = true
 		if _legend_label != null:
 			_legend_label.text = _legend_text()
+
+
+func _marker_signature() -> String:
+	var parts: PackedStringArray = []
+	for marker in _station_markers:
+		var p: Vector2 = marker["pos"]
+		parts.append("%s:%.1f,%.1f" % [String(marker["kind"]), p.x, p.y])
+	return "|".join(parts)
 
 
 ## Пикап попадает на карту, только когда он реально виден в мире и открыт игроку
@@ -621,6 +658,25 @@ func _draw_plan_actors(org: Vector2, org_w: Vector2, sc: Vector2, clip: Rect2, l
 			_draw_marker(_clamp_marker(pk, limit, 5.0), "square", PICKUP_COLOR, 5.0)
 		elif clip.has_point(pk):
 			_draw_marker(pk, "square", PICKUP_COLOR, 5.0)
+	for marker in _station_markers:
+		var mp: Vector2 = marker["pos"]
+		if area_for_position(Vector3(mp.x, 0.0, mp.y)) != _area:
+			continue
+		var p := _w2s(mp.x, mp.y, org, org_w, sc)
+		if not labels:
+			if not clip.has_point(p):
+				continue
+		else:
+			p = _clamp_marker(p, limit, 6.0)
+		if String(marker["kind"]) == "active":
+			var pulse := 6.5 + 1.5 * sin(Time.get_ticks_msec() * 0.006)
+			draw_arc(p, pulse, 0.0, TAU, 16, Color(ACTIVE_PROCESS_COLOR, 0.55), 1.6)
+			_draw_marker(p, "circle", ACTIVE_PROCESS_COLOR, 4.2)
+			draw_circle(p, 1.6, Color(0.15, 0.08, 0.03))
+		else:
+			_draw_marker(p, "diamond", BROKEN_STATION_COLOR, 6.0)
+			draw_line(p + Vector2(0.0, -2.6), p + Vector2(0.0, 0.8), Color(1.0, 0.95, 0.86), 1.8)
+			draw_circle(p + Vector2(0.0, 2.5), 1.1, Color(1.0, 0.95, 0.86))
 	if _has_player:
 		var pp := _w2s(_player_pos.x, _player_pos.z, org, org_w, sc)
 		if labels:
@@ -703,7 +759,7 @@ func _draw_valley_plan(org: Vector2, org_w: Vector2, sc: Vector2, labels: bool, 
 		_plan_label("Сарай", 8.6, -16.6, org, org_w, sc, 11)
 		_plan_label("Ручей", 22.0, -23.8, org, org_w, sc, 11)
 		_plan_label("мостик", -4.6, -26.2, org, org_w, sc, 9)
-		_plan_label("Навес", 10.2, 24.0, org, org_w, sc, 11)
+		_plan_label("Навес", 9.4, 26.0, org, org_w, sc, 11)
 		_plan_label("Дом Степана", 19.6, 8.0, org, org_w, sc, 11)
 		_plan_label("костёр", -3.6, -37.6, org, org_w, sc, 9)
 		_plan_label("← лесопилка", -68.0, 66.6, org, org_w, sc, 10)

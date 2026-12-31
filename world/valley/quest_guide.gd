@@ -16,6 +16,8 @@ extends Node3D
 ## работа для слабого ноутбука. Ромб при этом анимируется каждый кадр: это
 ## только поворот и сдвиг одного узла.
 
+const StoryQuestsScript := preload("res://core/story_quests.gd")
+
 ## Как часто пересобирать дорожку (секунды). 0.1 = 10 раз в секунду.
 const REFRESH_INTERVAL := 0.1
 ## Тиков в дорожке. Шаг подбирается под дистанцию, поэтому линия всегда
@@ -45,7 +47,7 @@ const MARKER_SPIN_SPEED := 1.1
 const STEPAN_POSITION := Vector3(19.4, 0.0, 14.4)
 const STEPAN_HEIGHT := 2.3
 ## Печь-котёл-бочка под навесом Степана.
-const BREW_POSITION := Vector3(18.5, 0.0, 18.5)
+const BREW_POSITION := Vector3(18.5, 0.0, 23.5)
 const BREW_HEIGHT := 2.0
 const PLOT_POSITION := Vector3(-7.0, 0.0, -2.4)
 const PLOT_HEIGHT := 1.6
@@ -54,7 +56,7 @@ const WORKBENCH_HEIGHT := 3.8
 ## Жители из ValleyBuilder (BABA_NINA_POSITION / MASTER_IGNAT_POSITION).
 const NINA_POSITION := Vector3(-5.5, 0.0, 18.0)
 const NINA_HEIGHT := 2.0
-const IGNAT_POSITION := Vector3(16.0, 0.0, 14.2)
+const IGNAT_POSITION := Vector3(15.4, 0.0, 19.8)
 const IGNAT_HEIGHT := 2.1
 ## Страница тетради за станками у дома Степана (valley.gd →
 ## NOTEBOOK_PAGE_POSITION). Если узел уже в дереве, точку берём у него, а это
@@ -68,6 +70,21 @@ const NOTEBOOK_PAGE_GROUP := "notebook_page"
 ## и с дороги.
 const SAWMILL_BLOCK_POSITION := Vector3(-140.0, 0.0, 59.0)
 const SAWMILL_BLOCK_HEIGHT := 2.4
+## Цели актов II–V (координаты совпадают с valley.gd / city_zone.gd):
+## утепление у сарая, купец Лыков у дороги, колесо Матвея, своя лавка,
+## кредитор у ящика и ярмарка в городе.
+const COLD_PREP_POSITION := Vector3(8.0, 0.0, -8.8)
+const COLD_PREP_HEIGHT := 1.8
+const MERCHANT_POSITION := Vector3(1.5, 0.0, 52.6)
+const MERCHANT_HEIGHT := 2.0
+const WHEEL_POSITION := Vector3(2.15, 0.0, -16.65)
+const WHEEL_HEIGHT := 1.4
+const ROADSIDE_SHOP_POSITION := Vector3(36.0, 0.0, 53.0)
+const ROADSIDE_SHOP_HEIGHT := 2.4
+const CREDITOR_POSITION := Vector3(10.8, 0.0, 52.8)
+const CREDITOR_HEIGHT := 2.0
+const FAIR_POSITION := Vector3(195.5, 0.0, 45.6)
+const FAIR_HEIGHT := 3.0
 
 ## Флаги, которые нужны только гиду (в Story их нет).
 const FLAG_SENT_FOR_PAGE := "stepan_sent_for_page"
@@ -219,10 +236,9 @@ func _tick_material() -> StandardMaterial3D:
 # Обновление цели
 # ---------------------------------------------------------------------------
 
-## Веха -> мировая точка. Ромб — только для учебных целей (первые шаги
-## знакомства с хозяйством, уроки Нины и Игната, страница тетради). Долговой
-## этап (pay_debt), финал и свободная игра маркер не показывают: игрок платит
-## сам. Исключение — Степан или страница тетради, если они ждут игрока.
+## Веха -> мировая точка. Ромб ведёт по целям актов: знакомство и хозяйство,
+## страница тетради, завал и утепление, Лыков/квесты троицы, ярмарка и шторм,
+## своя лавка и кредитор. Финал и свободная игра маркер не показывают.
 ## Пустой словарь — цель не показываем.
 func _resolve_target() -> Dictionary:
 	var step := String(WorldState.quest_step)
@@ -231,13 +247,31 @@ func _resolve_target() -> Dictionary:
 	# Акт I: тетрадь найдена, Степан ждёт, чтобы её принять.
 	if _flag(Story.FLAG_NOTEBOOK_FOUND) and not _flag(Story.FLAG_ACT1_DONE):
 		return _stepan_target()
-	# Степан отправил за страницей тетради, а её ещё нет.
-	if _flag(FLAG_SENT_FOR_PAGE) and not _flag(Story.FLAG_NOTEBOOK_FOUND):
+	# Степан отправил за страницей тетради (или уже заплатил за первую партию),
+	# а её ещё нет.
+	if not _flag(Story.FLAG_NOTEBOOK_FOUND) \
+			and (_flag(FLAG_SENT_FOR_PAGE) or _flag("stepan_reward_paid")):
 		return _notebook_page_target()
-	# Тоннель к лесопилке открыт (50 000 ₽, act2_done), а завал брёвен ещё не
-	# разобран — ведём к завалу за западным порталом.
-	if _flag(Story.FLAG_ACT2_DONE) and not _flag(Story.FLAG_SAWMILL_CLEARED):
+	# Акт II: ворота лесопилки открыты (50 000 ₽, sawmill_unlocked), завал
+	# ещё не разобран — ведём к завалу за западным порталом.
+	var sawmill_open := _flag(Story.FLAG_SAWMILL_UNLOCKED) or _flag(Story.FLAG_ACT2_DONE)
+	if sawmill_open and not _flag(Story.FLAG_SAWMILL_CLEARED):
 		return {"position": SAWMILL_BLOCK_POSITION, "height": SAWMILL_BLOCK_HEIGHT}
+	# Акт II: завал разобран, мастерская ещё не утеплена.
+	if _flag(Story.FLAG_SAWMILL_CLEARED) and not _flag(Story.FLAG_COLD_PREP_DONE):
+		return {"position": COLD_PREP_POSITION, "height": COLD_PREP_HEIGHT}
+	# Акт II: акт ещё не закрыт (не хватает 50 000 ₽ выплат) — платёж у Степана.
+	if _flag(Story.FLAG_ACT1_DONE) and not _flag(Story.FLAG_ACT2_DONE):
+		return _stepan_target()
+	# Акт III: Лыков, затем личные квесты троицы, затем выплата до 250 000 ₽.
+	if _flag(Story.FLAG_ACT2_DONE) and not _flag(Story.FLAG_ACT3_DONE):
+		return _act3_target()
+	# Акт IV: шторм (помощь у Степана) → ярмарка → выплата до 500 000 ₽.
+	if _flag(Story.FLAG_ACT3_DONE) and not _flag(Story.FLAG_ACT4_DONE):
+		return _act4_target()
+	# Акт V: своя лавка → кредитор → выплата до миллиона.
+	if _flag(Story.FLAG_ACT4_DONE) and not _flag(Story.FLAG_ACT5_DONE):
+		return _act5_target()
 	if step == Story.STEP_PAY_DEBT:
 		return {}
 	if step == Story.STEP_INTRO or step == Story.STEP_STEPAN_REWARD:
@@ -255,6 +289,42 @@ func _resolve_target() -> Dictionary:
 			return {"position": IGNAT_POSITION, "height": IGNAT_HEIGHT}
 		return {"position": WORKBENCH_POSITION, "height": WORKBENCH_HEIGHT}
 	return {}
+
+
+## Акт III: купец Лыков → колодец/колесо Степана → сбор Нины → установка Игната
+## → Степан (платёж до 250 000 ₽).
+func _act3_target() -> Dictionary:
+	if StoryQuestsScript.merchant_available():
+		return {"position": MERCHANT_POSITION, "height": MERCHANT_HEIGHT}
+	if not _flag(Story.FLAG_STEPAN_QUEST_DONE):
+		if _flag("stepan_well_cleaned") and not _flag("stepan_wheel_fixed"):
+			return {"position": WHEEL_POSITION, "height": WHEEL_HEIGHT}
+		return _stepan_target()
+	if not _flag(Story.FLAG_NINA_QUEST_DONE):
+		return {"position": NINA_POSITION, "height": NINA_HEIGHT}
+	if not _flag(Story.FLAG_IGNAT_QUEST_DONE):
+		return {"position": IGNAT_POSITION, "height": IGNAT_HEIGHT}
+	return _stepan_target()
+
+
+## Акт IV: шторм (бесплатная починка у Степана) → ярмарка в городе → выплата
+## до 500 000 ₽ (Степан).
+func _act4_target() -> Dictionary:
+	var stage := int(WorldState.quest_flags.get("fair_stage", 0))
+	if _flag("storm_active") or (stage >= 2 and not _flag(Story.FLAG_STORM_SURVIVED)):
+		return _stepan_target()
+	if stage < StoryQuestsScript.FAIR_STAGES.size():
+		return {"position": FAIR_POSITION, "height": FAIR_HEIGHT}
+	return _stepan_target()
+
+
+## Акт V: своя лавка у дороги → визит кредитора у ящика → выплата до миллиона.
+func _act5_target() -> Dictionary:
+	if not _flag(Story.FLAG_ROADSIDE_SHOP_OPEN):
+		return {"position": ROADSIDE_SHOP_POSITION, "height": ROADSIDE_SHOP_HEIGHT}
+	if not _flag(Story.FLAG_CREDITOR_VISIT_DONE):
+		return {"position": CREDITOR_POSITION, "height": CREDITOR_HEIGHT}
+	return _stepan_target()
 
 
 func _stepan_target() -> Dictionary:
