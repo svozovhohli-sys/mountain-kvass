@@ -1,11 +1,12 @@
-extends InteractableBase
+﻿extends InteractableBase
 ## Страница тетради деда на камне за сараем: [E] — подобрать.
 ##
 ## Первая страница старой тетради — намёк на рецепт горного кваса. Лежит на
 ## валуне в траве за задней стеной сарая: игрок видит тёплый золотистый огонёк
 ## из-за угла и сам решает подойти. Модель процедурная и не зависит от ассетов:
-## многогранный валун с мхом и камешками, скруглённый лист с загнутым уголком,
-## кожаная обложка с корешком и пять строк «чернил».
+## серый валун с мхом, лишайником и трещинами, стопка страниц в кожаной обложке
+## с корешком, латунными уголками, закладкой, тёмными чернильными строками
+## и гусиным пером.
 ##
 ## Подсказка и действие — как у остальных интерактивов долины. Лист появляется
 ## только после того, как Степан отправил за ним (stepan_sent_for_page), и
@@ -29,14 +30,20 @@ const FLAG_REWARD_PAID := "stepan_reward_paid"
 const NOTEBOOK_TEXT := "Страница 1: секрет горного кваса — выдержать рожь, " \
 	+ "остудить сусло в прохладе, не торопить брожение... Отнеси Деду Степану!"
 
-const STONE_COLOR := Color(0.54, 0.55, 0.52)
-const PAGE_COLOR := Color(0.94, 0.87, 0.66)
-const INK_COLOR := Color(0.36, 0.28, 0.18)
+const STONE_COLOR := Color(0.235, 0.245, 0.24)
+const STONE_DARK := Color(0.17, 0.18, 0.18)
+const CRACK_COLOR := Color(0.09, 0.09, 0.09)
+const LICHEN_COLOR := Color(0.30, 0.32, 0.26)
+const PAGE_COLOR := Color(0.37, 0.34, 0.28)
+const PAGE_EDGE_COLOR := Color(0.35, 0.32, 0.265)
+const INK_COLOR := Color(0.075, 0.06, 0.045)
 const GLOW_COLOR := Color(1.0, 0.84, 0.48)
-const COVER_COLOR := Color(0.36, 0.25, 0.15)
-const LEATHER_COLOR := Color(0.44, 0.30, 0.17)
+const COVER_COLOR := Color(0.30, 0.19, 0.10)
+const LEATHER_COLOR := Color(0.36, 0.22, 0.11)
 const BAND_COLOR := Color(0.80, 0.63, 0.30)
-const MOSS_COLOR := Color(0.25, 0.33, 0.16)
+const MOSS_COLOR := Color(0.12, 0.17, 0.085)
+const BOOKMARK_COLOR := Color(0.62, 0.10, 0.08)
+const QUILL_COLOR := Color(0.80, 0.75, 0.62)
 
 ## Камень: 0.9 × 0.36 × 0.72, верх на y = 0.36 — на нём лежит лист.
 const STONE_SIZE := Vector3(0.9, 0.36, 0.72)
@@ -47,36 +54,55 @@ const PAGE_LIFT := 0.37
 const PAGE_SIZE := Vector3(0.42, 0.02, 0.3)
 ## Мягкий золотистый свет: радиус 3 м по заданию, тень не нужна — у камня нет
 ## ничего, что стоило бы затенять, а теневой проход только тратит кадр.
-const GLOW_ENERGY := 1.0
+const GLOW_ENERGY := 0.08
 const GLOW_RANGE := 3.0
 ## Покачивание и «дыхание» огонька: маленькие амплитуды, чтобы лист не летал.
 const PAGE_SWAY := 0.05
-const GLOW_SWAY := 0.16
+const GLOW_SWAY := 0.06
+## Слабое собственное свечение бумаги: только чтобы лист не проваливался в тень.
+const PAGE_EMISSION := 0.015
 
 ## Лист (локально от центра листа): полуразмеры, толщина и параметры загнутого
 ## уголка (+X, +Z). Корешок и обложка чуть больше листа и лежат под ним.
 const SHEET_HALF := Vector2(0.205, 0.148)
 const SHEET_OFFSET_X := 0.014
 const SHEET_THICK := 0.008
-const CURL_LEN := 0.090
-const CURL_LIFT := 0.080
-const CURL_PULL := 0.040
+const CURL_LEN := 0.105
+const CURL_LIFT := 0.098
+const CURL_PULL := 0.050
 const COVER_HALF := Vector2(0.232, 0.166)
 const COVER_Y0 := -0.009
 const COVER_Y1 := 0.005
+const PAGES_Y0 := 0.003
+const PAGES_Y1 := 0.013
+const SHEET_Y0 := 0.013
+const INK_Y := 0.0205
 const SPINE_X := -0.222
 const SPINE_RADIUS := 0.014
 const INK_LEFT_X := -0.141
 const INK_RADIUS := 0.009
 const INK_THICK := 0.0035
-## Пять строк «чернил»: длина и Z центра (лист лежит в плоскости XZ).
+## Семь строк «чернил»: длина и Z центра (лист лежит в плоскости XZ).
 const INK_LINES := [
-	[0.250, -0.086],
-	[0.260, -0.041],
-	[0.230, 0.004],
-	[0.255, 0.049],
-	[0.150, 0.094],
+	[0.252, -0.094],
+	[0.262, -0.063],
+	[0.232, -0.032],
+	[0.258, -0.001],
+	[0.240, 0.030],
+	[0.214, 0.061],
+	[0.112, 0.096],
 ]
+## Доли слов в строке (в процентах) — пробелы делают запись рукописной.
+const INK_WORDS := [
+	[36, 27, 37],
+	[22, 30, 18, 30],
+	[40, 28, 32],
+	[26, 28, 20, 26],
+	[42, 24, 34],
+	[34, 28, 38],
+	[55, 45],
+]
+const INK_GAP := 0.012
 
 var _page_pivot: Node3D
 var _glow: OmniLight3D
@@ -132,16 +158,39 @@ func interact(_player: Node) -> void:
 # Модель и свет
 # ---------------------------------------------------------------------------
 
-## Валун: тело вращения с шумом по радиусу и высоте (гладкие нормали, 32
-## сегмента), плоская площадка сверху под лист. Плюс камешки и мох у подошвы.
+## Валун: тело вращения с шумом по радиусу и высоте (гладкие нормали),
+## плоская площадка сверху под книгу. Плюс камешки, мох, лишайник и трещины.
 func _build_stone() -> void:
 	var instance := MeshInstance3D.new()
 	instance.name = "Stone"
 	instance.mesh = _boulder_mesh()
-	instance.material_override = _mat(STONE_COLOR, 0.95)
+	instance.material_override = _mat(STONE_COLOR, 0.97)
 	# Лёгкий поворот: камень не читается «поставленной коробкой».
 	instance.rotation_degrees.y = STONE_YAW_DEG
 	add_child(instance)
+
+	# Трещины и лишайник в той же локальной системе, что и валун.
+	var deco := Node3D.new()
+	deco.name = "StoneDeco"
+	deco.rotation_degrees.y = STONE_YAW_DEG
+	add_child(deco)
+
+	var cracks := MeshInstance3D.new()
+	cracks.name = "Cracks"
+	cracks.mesh = _cracks_mesh()
+	cracks.material_override = _mat(CRACK_COLOR, 1.0)
+	deco.add_child(cracks)
+
+	var lichen := MeshInstance3D.new()
+	lichen.name = "Lichen"
+	lichen.mesh = _blobs_mesh([
+		[Vector3(-0.262, 0.360, 0.160), Vector3(0.055, 0.012, 0.045), 0.3],
+		[Vector3(-0.218, 0.360, 0.204), Vector3(0.034, 0.010, 0.030), -0.5],
+		[Vector3(-0.332, 0.205, 0.292), Vector3(0.048, 0.040, 0.022), 0.2],
+		[Vector3(0.250, 0.360, -0.192), Vector3(0.038, 0.011, 0.032), 0.7],
+	], 7, 3)
+	lichen.material_override = _mat(LICHEN_COLOR, 1.0)
+	deco.add_child(lichen)
 
 	var pebbles := MeshInstance3D.new()
 	pebbles.name = "Pebbles"
@@ -149,8 +198,9 @@ func _build_stone() -> void:
 		[Vector3(0.38, 0.032, 0.21), Vector3(0.075, 0.045, 0.062), 0.4],
 		[Vector3(-0.33, 0.036, -0.24), Vector3(0.07, 0.045, 0.085), -0.5],
 		[Vector3(-0.43, 0.024, 0.16), Vector3(0.05, 0.032, 0.05), 0.9],
-	])
-	pebbles.material_override = _mat(STONE_COLOR.darkened(0.12), 0.95)
+		[Vector3(0.42, 0.020, -0.15), Vector3(0.045, 0.028, 0.04), 0.2],
+	], 7, 3)
+	pebbles.material_override = _mat(STONE_DARK, 0.95)
 	add_child(pebbles)
 
 	var moss := MeshInstance3D.new()
@@ -160,7 +210,12 @@ func _build_stone() -> void:
 		[Vector3(-0.27, 0.025, 0.21), Vector3(0.11, 0.035, 0.09), -0.4],
 		[Vector3(-0.21, 0.025, -0.25), Vector3(0.12, 0.040, 0.08), 0.6],
 		[Vector3(0.18, 0.022, -0.27), Vector3(0.10, 0.030, 0.075), -0.2],
-	])
+		# Мох, наползший на плечо и задний склон валуна.
+		[Vector3(-0.255, 0.361, -0.135), Vector3(0.095, 0.015, 0.072), 0.2],
+		[Vector3(-0.105, 0.359, -0.222), Vector3(0.070, 0.012, 0.042), -0.3],
+		[Vector3(-0.405, 0.080, -0.070), Vector3(0.042, 0.050, 0.070), 0.3],
+		[Vector3(0.425, 0.070, -0.060), Vector3(0.030, 0.038, 0.050), -0.2],
+	], 7, 3)
 	moss.material_override = _mat(MOSS_COLOR, 1.0)
 	add_child(moss)
 
@@ -172,16 +227,15 @@ func _stone_wobble(angle: float, level: float) -> float:
 		+ 0.15 * sin(2.0 * angle - 1.1 + 0.5 * level)
 
 
-## Валун: 26 сегментов × 10 колец профиля; бока гуляют шумом (выступы, впадины,
+## Валун: 22 сегмента × 9 колец профиля; бока гуляют шумом (выступы, впадины,
 ## наклон плеч), а верхняя площадка остаётся ровной под обложку.
 func _boulder_mesh() -> ArrayMesh:
-	var segs := 26
+	var segs := 20
 	# Профиль (радиус, высота) в долях полуосей; верх — ровная площадка r=0.70.
 	var profile := [
-		Vector2(0.0, 0.0), Vector2(0.55, 0.0), Vector2(0.88, 0.11),
-		Vector2(0.99, 0.36), Vector2(1.0, 0.53), Vector2(0.98, 0.68),
-		Vector2(0.92, 0.82), Vector2(0.83, 0.92), Vector2(0.74, 0.98),
-		Vector2(0.70, 1.0), Vector2(0.0, 1.0),
+		Vector2(0.0, 0.0), Vector2(0.55, 0.0), Vector2(0.90, 0.12),
+		Vector2(1.0, 0.40), Vector2(1.0, 0.56), Vector2(0.97, 0.72),
+		Vector2(0.90, 0.85), Vector2(0.78, 0.95), Vector2(0.70, 1.0), Vector2(0.0, 1.0),
 	]
 	var hx := STONE_SIZE.x * 0.5
 	var hz := STONE_SIZE.z * 0.5
@@ -213,13 +267,65 @@ func _boulder_mesh() -> ArrayMesh:
 	return _smooth_mesh(verts, indices)
 
 
-## Набор эллипсоидов (камешки, мох): [позиция, полуоси, поворот вокруг Y].
-func _blobs_mesh(blobs: Array) -> ArrayMesh:
+## Трещины: тёмные узкие сколы, повторяющие эллипс валуна на передней (+Z) и
+## левой (-X) сторонах.
+func _cracks_mesh() -> ArrayMesh:
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hx := STONE_SIZE.x * 0.5
+	var hz := STONE_SIZE.z * 0.5
+	# Ломаные на передней грани: (x, y) в метрах.
+	var front := [
+		[-0.30, 0.27, -0.21, 0.215], [-0.21, 0.215, -0.245, 0.155],
+		[-0.245, 0.155, -0.145, 0.100], [-0.145, 0.100, -0.165, 0.045],
+		[-0.045, 0.255, 0.010, 0.200], [0.010, 0.200, -0.020, 0.140],
+		[-0.020, 0.140, 0.030, 0.095],
+	]
+	for s: Array in front:
+		var ax: float = float(s[0])
+		var ay: float = float(s[1])
+		var bx: float = float(s[2])
+		var by: float = float(s[3])
+		var mx := (ax + bx) * 0.5
+		var my := (ay + by) * 0.5
+		var frac := clampf(0.86 + my * 0.40, 0.86, 1.0)
+		var surf := hz * sqrt(maxf(0.06, 1.0 - pow(mx / (hx * 1.03), 2.0))) * frac
+		var d := Vector2(bx - ax, by - ay)
+		var xf := Transform3D(
+			Basis(Vector3(0.0, 0.0, 1.0), atan2(d.y, d.x)) * Basis.from_scale(Vector3(d.length() + 0.014, 0.011, 0.04)),
+			Vector3(mx, my, surf - 0.013))
+		tool.append_from(box, 0, xf)
+	# Ломаная на левой грани: (z, y).
+	var left := [
+		[0.085, 0.250, 0.035, 0.190], [0.035, 0.190, 0.090, 0.130],
+		[0.090, 0.130, 0.040, 0.068],
+	]
+	for s: Array in left:
+		var az: float = float(s[0])
+		var ay2: float = float(s[1])
+		var bz: float = float(s[2])
+		var by2: float = float(s[3])
+		var mz := (az + bz) * 0.5
+		var my2 := (ay2 + by2) * 0.5
+		var frac2 := clampf(0.86 + my2 * 0.40, 0.86, 1.0)
+		var surf2 := -hx * sqrt(maxf(0.06, 1.0 - pow(mz / (hz * 1.03), 2.0))) * frac2
+		var d2 := Vector2(bz - az, by2 - ay2)
+		var xf2 := Transform3D(
+			Basis(Vector3(1.0, 0.0, 0.0), atan2(-d2.y, d2.x)) * Basis.from_scale(Vector3(0.04, 0.011, d2.length() + 0.014)),
+			Vector3(surf2 + 0.013, my2, mz))
+		tool.append_from(box, 0, xf2)
+	return tool.commit()
+
+
+## Набор эллипсоидов (камешки, мох, лишайник): [позиция, полуоси, поворот вокруг Y].
+func _blobs_mesh(blobs: Array, segs: int = 7, rings: int = 3) -> ArrayMesh:
 	var ball := SphereMesh.new()
 	ball.radius = 1.0
 	ball.height = 2.0
-	ball.radial_segments = 9
-	ball.rings = 4
+	ball.radial_segments = segs
+	ball.rings = rings
 	var tool := SurfaceTool.new()
 	for blob in blobs:
 		var pos: Vector3 = blob[0]
@@ -262,13 +368,14 @@ func _build_page() -> void:
 	add_child(_page_pivot)
 
 	_page_material = StandardMaterial3D.new()
+	# Приглушённая бумага: тёплый пергамент, без пересвета в TOP.
 	_page_material.albedo_color = PAGE_COLOR
-	_page_material.roughness = 0.82
-	# Слабое свечение самой бумаги: лист заметен и в сумерках, но не светится
-	# как лампа — основной свет даёт OmniLight ниже.
+	_page_material.roughness = 0.9
+	# Слабое собственное свечение: лист заметен в сумерках, но не белеет
+	# пятном — основной свет даёт OmniLight ниже.
 	_page_material.emission_enabled = true
 	_page_material.emission = GLOW_COLOR
-	_page_material.emission_energy_multiplier = 0.25
+	_page_material.emission_energy_multiplier = PAGE_EMISSION
 
 	# Кожаная обложка под листом.
 	var cover := MeshInstance3D.new()
@@ -277,7 +384,15 @@ func _build_page() -> void:
 	cover.material_override = _mat(COVER_COLOR, 0.75)
 	_page_pivot.add_child(cover)
 
-	# Корешок: кожаный валик слева и два латунных бинта.
+	# Стопка страниц под верхним листом (видна с торца).
+	var pages := MeshInstance3D.new()
+	pages.name = "Pages"
+	pages.mesh = _rounded_slab(COVER_HALF.x - 0.018, COVER_HALF.y - 0.016, PAGES_Y0, PAGES_Y1,
+		0.03, 3, 1, false, true)
+	pages.material_override = _mat(PAGE_EDGE_COLOR, 0.9)
+	_page_pivot.add_child(pages)
+
+	# Корешок: кожаный валик, два латунных бинта и латунные уголки обложки.
 	var spine := MeshInstance3D.new()
 	spine.name = "Spine"
 	var roll := CylinderMesh.new()
@@ -295,43 +410,150 @@ func _build_page() -> void:
 	var bands := MeshInstance3D.new()
 	bands.name = "SpineBands"
 	var band_tool := SurfaceTool.new()
+	var band := CylinderMesh.new()
+	band.top_radius = SPINE_RADIUS + 0.0015
+	band.bottom_radius = SPINE_RADIUS + 0.0015
+	band.height = 0.012
+	band.radial_segments = 12
+	band.rings = 1
 	for bz in [-0.10, 0.10]:
-		var band := CylinderMesh.new()
-		band.top_radius = SPINE_RADIUS + 0.0015
-		band.bottom_radius = SPINE_RADIUS + 0.0015
-		band.height = 0.012
-		band.radial_segments = 12
-		band.rings = 1
 		band_tool.append_from(band, 0,
-			Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 0.0, bz)))
+			Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(SPINE_X, 0.0, bz)))
+	# Латунные уголки-накладки на углах обложки (кроме корешка).
+	var corner_box := BoxMesh.new()
+	corner_box.size = Vector3(0.042, 0.008, 0.042)
+	for cx: float in [COVER_HALF.x - 0.024, -COVER_HALF.x + 0.024]:
+		for cz: float in [COVER_HALF.y - 0.024, -COVER_HALF.y + 0.024]:
+			if cx < 0.0:
+				continue
+			band_tool.append_from(corner_box, 0, Transform3D(Basis.IDENTITY,
+				Vector3(cx, COVER_Y1 + 0.001, cz)))
 	bands.mesh = band_tool.commit()
 	bands.material_override = _band_material()
-	bands.position = Vector3(SPINE_X, 0.0, 0.0)
 	_page_pivot.add_child(bands)
 
-	# Лист: скруглённый, с загнутым уголком (+X, +Z).
+	# Лист: скруглённый, с загнутым уголком (+X, +Z), поверх стопки страниц.
 	var sheet := MeshInstance3D.new()
 	sheet.name = "Sheet"
-	sheet.mesh = _rounded_slab(SHEET_HALF.x, SHEET_HALF.y, 0.003, 0.003 + SHEET_THICK,
+	sheet.mesh = _rounded_slab(SHEET_HALF.x, SHEET_HALF.y, SHEET_Y0, SHEET_Y0 + SHEET_THICK,
 		0.03, 4, 1, true)
 	sheet.material_override = _page_material
 	sheet.position = Vector3(SHEET_OFFSET_X, 0.0, 0.0)
 	_page_pivot.add_child(sheet)
 
-	# Пять строк «чернил»: скруглённые штрихи-плашки, лежат на листе. Все строки
-	# одного цвета — один меш и одна поверхность.
-	var ink_parts: Array = []
+	# Семь строк «чернил» с пробелами между словами: плоские плашки поверх
+	# листа (по 2 треугольника на слово — дешевле прежних коробок).
+	var ink_tool := SurfaceTool.new()
+	ink_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index in INK_LINES.size():
 		var length: float = INK_LINES[index][0]
-		ink_parts.append([
-			_rounded_slab(length * 0.5, INK_RADIUS, 0.0, INK_THICK, INK_RADIUS, 1, 1, false, true),
-			Vector3(INK_LEFT_X + length * 0.5, 0.0085, float(INK_LINES[index][1])),
-		])
+		var tz: float = INK_LINES[index][1]
+		var parts: Array = INK_WORDS[index]
+		var sum := 0.0
+		for part: int in parts:
+			sum += float(part)
+		var usable := length - INK_GAP * float(parts.size() - 1)
+		var cursor := INK_LEFT_X
+		for part: int in parts:
+			var w := usable * float(part) / sum
+			_ink_quad(ink_tool, cursor, cursor + w, tz, INK_RADIUS, INK_Y + INK_THICK)
+			cursor += w + INK_GAP
+	# Тёмный стержень пера (рахис) — связывает перо с листом и даёт контраст.
+	var rib_a := Vector3(0.262, 0.0112, 0.112)
+	var rib_b := Vector3(0.297, 0.0238, -0.128)
+	var rib_side := Vector3((rib_b - rib_a).z, 0.0, -(rib_b - rib_a).x).normalized() * 0.006
+	_ink_strip(ink_tool, [rib_a - rib_side, rib_a + rib_side, rib_b + rib_side, rib_b - rib_side])
 	var ink := MeshInstance3D.new()
 	ink.name = "Ink"
-	ink.mesh = _merge_translated(ink_parts)
+	ink.mesh = ink_tool.commit()
 	ink.material_override = _ink_material()
 	_page_pivot.add_child(ink)
+
+	# Закладка: алая лента из-под листа через край обложки на камень.
+	var bookmark := MeshInstance3D.new()
+	bookmark.name = "Bookmark"
+	var ribbon := BoxMesh.new()
+	ribbon.size = Vector3.ONE
+	var bm_tool := SurfaceTool.new()
+	bm_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for part: Array in [
+		[Vector3(0.078, 0.025, -0.104), Vector3(0.044, 0.004, 0.092), 0.10],
+		[Vector3(0.088, 0.005, -0.178), Vector3(0.044, 0.004, 0.074), 0.16],
+		[Vector3(0.102, -0.0075, -0.238), Vector3(0.044, 0.004, 0.074), 0.30],
+	]:
+		var c: Vector3 = part[0]
+		var s: Vector3 = part[1]
+		bm_tool.append_from(ribbon, 0, Transform3D(
+			Basis(Vector3.UP, float(part[2])) * Basis.from_scale(s), c))
+	var bm := MeshInstance3D.new()
+	bm.name = "BookmarkMesh"
+	bm.mesh = bm_tool.commit()
+	bm.material_override = _mat(BOOKMARK_COLOR, 0.85)
+	bookmark.add_child(bm)
+	_page_pivot.add_child(bookmark)
+
+	# Гусиное перо на камне справа от книги: стержень и четыре доли опахала.
+	var quill := MeshInstance3D.new()
+	quill.name = "Quill"
+	quill.mesh = _quill_mesh()
+	quill.material_override = _mat(QUILL_COLOR, 0.7)
+	_page_pivot.add_child(quill)
+
+
+## Плашка «чернильного» слова на листе: горизонтальный прямоугольник, лицом вверх.
+func _ink_quad(tool: SurfaceTool, x0: float, x1: float, z: float, half_w: float, y: float) -> void:
+	_ink_strip(tool, [Vector3(x0, y, z - half_w), Vector3(x1, y, z - half_w),
+		Vector3(x1, y, z + half_w), Vector3(x0, y, z + half_w)])
+
+
+## Четырёхугольник «чернил» обеими сторонами (нормаль вверх) — виден и с земли,
+## и при взгляде сверху; поверхность плоская, поэтому дешевле коробки.
+func _ink_strip(tool: SurfaceTool, p: Array) -> void:
+	var a: Vector3 = p[0]
+	var b: Vector3 = p[1]
+	var c: Vector3 = p[2]
+	var d: Vector3 = p[3]
+	for tri: Array in [[a, b, c], [a, c, d], [a, c, b], [a, d, c]]:
+		for v: Vector3 in tri:
+			tool.set_normal(Vector3.UP)
+			tool.add_vertex(v)
+
+
+## Перо: стержень-ручка вдоль правого края книги и объёмное опахало из четырёх
+## долей, приподнятое над камнем, чтобы читалось и в TOP, и в боковых видах.
+func _quill_mesh() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shaft := CylinderMesh.new()
+	shaft.top_radius = 0.0088
+	shaft.bottom_radius = 0.0030
+	shaft.height = 0.318
+	shaft.radial_segments = 8
+	shaft.rings = 1
+	var a := Vector3(0.258, 0.000, 0.158)
+	var c := Vector3(0.300, 0.020, -0.150)
+	var dir := c - a
+	var shaft_basis := Basis(Quaternion(Vector3.UP, dir.normalized()))
+	tool.append_from(shaft, 0, Transform3D(shaft_basis, (a + c) * 0.5))
+	var vane := SphereMesh.new()
+	vane.radius = 1.0
+	vane.height = 2.0
+	vane.radial_segments = 8
+	vane.rings = 3
+	# Лопасти опахала: широкое перо у основания, уже к кончику; чуть развёрнуты
+	# ребром, чтобы давали объём в боковых видах.
+	var roll := Basis(Vector3.BACK, -0.22)
+	for part: Array in [
+		[Vector3(0.286, 0.0145, -0.022), Vector3(0.052, 0.012, 0.102), 0.10],
+		[Vector3(0.291, 0.0170, -0.070), Vector3(0.046, 0.011, 0.070), 0.12],
+		[Vector3(0.296, 0.0190, -0.108), Vector3(0.032, 0.009, 0.048), 0.14],
+		[Vector3(0.299, 0.0205, -0.136), Vector3(0.017, 0.007, 0.026), 0.15],
+	]:
+		var pos: Vector3 = part[0]
+		var radii: Vector3 = part[1]
+		tool.append_from(vane, 0, Transform3D(
+			roll * Basis(Vector3.UP, float(part[2])) * Basis.from_scale(radii), pos))
+	return tool.commit()
 
 
 ## Склеить меши с одинаковыми атрибутами (вершины/нормали/индексы), сдвинув каждый.
@@ -452,7 +674,7 @@ func _build_light() -> void:
 	_glow.light_color = GLOW_COLOR
 	_glow.light_energy = GLOW_ENERGY
 	_glow.omni_range = GLOW_RANGE
-	_glow.omni_attenuation = 1.2
+	_glow.omni_attenuation = 2.4
 	_glow.shadow_enabled = false
 	add_child(_glow)
 
@@ -495,4 +717,4 @@ func _process(delta: float) -> void:
 	if _glow != null:
 		_glow.light_energy = GLOW_ENERGY + sin(_time * 2.1) * GLOW_SWAY
 	if _page_material != null:
-		_page_material.emission_energy_multiplier = 0.25 + sin(_time * 2.1) * 0.05
+		_page_material.emission_energy_multiplier = PAGE_EMISSION + sin(_time * 2.1) * 0.006

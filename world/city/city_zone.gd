@@ -13,6 +13,7 @@ const AmbientNpcScript := preload("res://entities/npc/ambient_npc.gd")
 const HouseKitScript := preload("res://world/city/house_kit.gd")
 const PskovLandmarksScript := preload("res://world/city/pskov_landmarks.gd")
 const CityDecorScript := preload("res://world/city/city_decor.gd")
+const CityVolumeScript := preload("res://world/city/city_volume.gd")
 const CityWalkerScript := preload("res://world/city/city_walker.gd")
 const RoleNpcScript := preload("res://world/landmarks/role_npc.gd")
 const LampPoolScript := preload("res://world/lamp_pool.gd")
@@ -135,6 +136,9 @@ const SELLER_WINDOW_OPENING := Rect2(-1.40, 0.94, 1.36, 1.251)
 const SELLER_WINDOW_CLEAR := Rect2(-1.28, 0.98, 1.12, 1.12)
 
 var _prims := {}
+## Габариты зданий для запечённых AO-подтёков у цоколей: [{x, z, w, d}].
+var _house_footprints: Array = []
+var _night_cache := -1.0
 
 
 func _ready() -> void:
@@ -153,6 +157,20 @@ func _ready() -> void:
 	_build_residents()
 	_build_walkers()
 	_build_role_npcs()
+	_build_volume()
+	_apply_night_windows(true)
+
+
+## Тёплые окна светятся вечером/ночью по тем же границам дня, что и фонари.
+func _process(_delta: float) -> void:
+	_apply_night_windows(false)
+
+
+func _apply_night_windows(force: bool) -> void:
+	var night := LampPoolScript.night_factor(clampf(float(WorldState.time_of_day), 0.0, 1.0))
+	if force or absf(night - _night_cache) > 0.004:
+		_night_cache = night
+		HouseKitScript.set_night(night)
 
 
 ## Две точки города: лавка города (продажа кваса) и магазин товаров
@@ -1040,6 +1058,9 @@ func _build_houses() -> void:
 		collider.position = entry.get("pos", Vector3.ZERO)
 		body.add_child(collider)
 		add_child(body)
+		var fpos: Vector3 = entry.get("pos", Vector3.ZERO)
+		var fsize: Vector3 = entry.get("size", Vector3(4.0, 4.0, 4.0))
+		_house_footprints.append({"x": fpos.x, "z": fpos.z, "w": fsize.x, "d": fsize.z})
 		if entry.has("stack"):
 			stacks.append(entry["stack"])
 	_build_signs()
@@ -1088,6 +1109,7 @@ func _build_street_props() -> void:
 		"metal": _house_mat(Color(0.16, 0.17, 0.19), 0.5),
 		"foliage": _house_mat(Color(0.24, 0.38, 0.19), 0.95, Color(0, 0, 0), "leaves", 1.6),
 		"foliage_light": _house_mat(Color(0.34, 0.50, 0.25), 0.95, Color(0, 0, 0), "leaves", 1.8),
+		"foliage_olive": _house_mat(Color(0.33, 0.42, 0.17), 0.95, Color(0, 0, 0), "leaves", 1.7),
 		"trunk": _house_mat(Color(0.36, 0.26, 0.17), 0.95, Color(0, 0, 0), "wood", 2.0),
 	}
 	for key in mats:
@@ -1099,27 +1121,61 @@ func _build_street_props() -> void:
 		for lz: float in [62.8, 54.6]:
 			if lz < 59.0 and _in_parking(lx):
 				continue
-			_gcyl(geo, "metal", Vector3(lx, 1.75, lz), 0.065, 3.5)
+			_gcyl(geo, "metal", Vector3(lx, 1.75, lz), 0.065, 3.5, Vector3.ZERO, "tile")
 			_gbox(geo, "metal", Vector3(lx, 3.50, lz), Vector3(0.46, 0.06, 0.06))
 			_gcyl(geo, "lamp", Vector3(lx, 3.30, lz), 0.16, 0.30, Vector3.ZERO, "lantern")
 			_gcyl(geo, "metal", Vector3(lx, 3.52, lz), 0.22, 0.13, Vector3.ZERO, "cone")
 
-	# Липы: пешеходная улица Ленина, парк, скверы и дворы.
+	# Липы: пешеходная улица Ленина, парк, скверы и дворы — 3 формы кроны
+	# (облако / яйцевидная / разреженная), 2 породы зелени, разброс поворота.
+	var tree_index := 0
 	for raw in TREES:
 		var tx := float(raw[0])
 		var tz := float(raw[1])
 		var ts := float(raw[2])
-		_gcyl(geo, "trunk", Vector3(tx, 1.25 * ts, tz), 0.16 * ts, 2.5 * ts)
-		_geo_put(geo, "foliage", Transform3D.IDENTITY, Vector3(tx, 3.25 * ts, tz),
-			Vector3(1.45 * ts, 1.85 * ts, 1.45 * ts), Vector3.ZERO, "ball")
-		_geo_put(geo, "foliage_light", Transform3D.IDENTITY,
-			Vector3(tx + 0.5 * ts, 2.65 * ts, tz + 0.2 * ts),
-			Vector3(0.98 * ts, 1.15 * ts, 0.98 * ts), Vector3.ZERO, "ball")
-		_geo_put(geo, "foliage", Transform3D.IDENTITY,
-			Vector3(tx - 0.45 * ts, 2.75 * ts, tz - 0.25 * ts),
-			Vector3(0.88 * ts, 1.05 * ts, 0.88 * ts), Vector3.ZERO, "ball")
+		var h1 := HouseKitScript._hash2(tree_index, int(round(tx * 10.0)), 17)
+		var h2 := HouseKitScript._hash2(tree_index, int(round(tz * 10.0)), 43)
+		var variant := absi(int(floor(h1 * 3.0))) % 3
+		_gcyl(geo, "trunk", Vector3(tx, 1.35 * ts, tz), 0.14 * ts, 2.7 * ts, Vector3.ZERO, "tile")
+		_geo_put(geo, "trunk", Transform3D.IDENTITY, Vector3(tx, 0.35 * ts, tz),
+			Vector3(0.30 * ts, 0.7 * ts, 0.30 * ts), Vector3.ZERO, "cone")
+		_crown(geo, tx, tz, ts, variant, 1 if h2 > 0.62 else 0, h2 * TAU)
+		tree_index += 1
 
 	_finish_geo(geo, self, "CityGreenery")
+
+
+## Крона дерева: 3 формы (облако / яйцевидная / разреженная) и 2 породы зелени.
+func _crown(geo: Dictionary, tx: float, tz: float, ts: float, variant: int, species: int,
+		rot: float) -> void:
+	var c := cos(rot)
+	var s := sin(rot)
+	var dark := "foliage_olive" if species == 1 else "foliage"
+	var light := "foliage" if species == 1 else "foliage_light"
+	match variant:
+		0:
+			_crown_ball(geo, dark, tx, tz, ts, 0.0, 0.0, 3.35, 1.55, 1.45, 1.55, c, s)
+			_crown_ball(geo, light, tx, tz, ts, 0.78, 0.25, 3.0, 1.05, 1.10, 1.05, c, s)
+			_crown_ball(geo, dark, tx, tz, ts, -0.62, -0.36, 2.75, 1.0, 1.05, 1.0, c, s)
+			_crown_ball(geo, light, tx, tz, ts, 0.15, -0.2, 4.5, 1.0, 0.95, 1.0, c, s)
+		1:
+			_crown_ball(geo, dark, tx, tz, ts, 0.0, 0.0, 3.25, 1.28, 1.45, 1.28, c, s)
+			_crown_ball(geo, light, tx, tz, ts, 0.32, 0.22, 4.35, 1.05, 1.25, 1.05, c, s)
+			_crown_ball(geo, dark, tx, tz, ts, -0.15, -0.1, 5.35, 0.72, 1.0, 0.72, c, s)
+		_:
+			_crown_ball(geo, dark, tx, tz, ts, -0.68, 0.30, 2.85, 0.88, 0.82, 0.88, c, s)
+			_crown_ball(geo, light, tx, tz, ts, 0.66, -0.32, 2.95, 0.92, 0.86, 0.92, c, s)
+			_crown_ball(geo, light, tx, tz, ts, -0.28, -0.38, 3.92, 0.86, 0.9, 0.86, c, s)
+			_crown_ball(geo, dark, tx, tz, ts, 0.38, 0.34, 4.18, 0.82, 0.86, 0.82, c, s)
+			_crown_ball(geo, dark, tx, tz, ts, 0.0, 0.0, 5.05, 0.58, 0.68, 0.58, c, s)
+
+
+func _crown_ball(geo: Dictionary, mat: String, tx: float, tz: float, ts: float,
+		ox: float, oz: float, y: float, rx: float, ry: float, rz: float, c: float, s: float) -> void:
+	var dx := (ox * c - oz * s) * ts
+	var dz := (ox * s + oz * c) * ts
+	_geo_put(geo, mat, Transform3D.IDENTITY, Vector3(tx + dx, y * ts, tz + dz),
+		Vector3(rx * ts, ry * ts, rz * ts), Vector3.ZERO, "ball")
 
 
 ## Плафоны фонарей — только эмиссивный материал (`lamp`), поэтому реальный свет
@@ -1362,6 +1418,7 @@ func _build_residents() -> void:
 		npc.rotation_degrees.y = float(raw[3])
 		npc.set_body(Phase2PropsScript.build_citizen(coats[index % coats.size()],
 			hats[index % hats.size()]))
+		CityVolumeScript.add_person_shadow(npc, 0.56)
 		holder.add_child(npc)
 
 
@@ -1402,6 +1459,7 @@ func _build_walkers() -> void:
 		# при ходьбе (build_citizen лепит ноги в общий меш и не умеет шагать).
 		walker.set_body(Phase2PropsScript.build_citizen_walker(coats[index % coats.size()],
 			hats[index % hats.size()]))
+		CityVolumeScript.add_person_shadow(walker, 0.56)
 		holder.add_child(walker)
 
 
@@ -1438,7 +1496,49 @@ func _build_role_npcs() -> void:
 		npc.position = raw[3] as Vector3
 		npc.rotation_degrees.y = float(raw[4])
 		npc.set_body(Phase2PropsScript.build_citizen(raw[5] as Color, raw[6] as Color))
+		CityVolumeScript.add_person_shadow(npc, 0.56)
 		holder.add_child(npc)
+
+
+## Объём города на low: blob-тени под деревьями, фонарями, лавками и крупным
+## декором + запечённые AO-подтёки у цоколей домов и павильонов (city_volume.gd).
+func _build_volume() -> void:
+	var blobs: Array = []
+	for raw in TREES:
+		var ts := float(raw[2])
+		blobs.append(CityVolumeScript.blob_xf(float(raw[0]) + 0.35 * ts,
+			float(raw[1]) + 0.2 * ts, 3.6 * ts, 3.2 * ts))
+	for raw in LAMP_X:
+		var lx := float(raw)
+		for lz: float in [62.8, 54.6]:
+			if lz < 59.0 and _in_parking(lx):
+				continue
+			blobs.append(CityVolumeScript.blob_xf(lx, lz, 0.95, 0.95))
+	for raw in CityDecorScript.BENCHES:
+		blobs.append(CityVolumeScript.blob_xf(float(raw[0]), float(raw[1]) + 0.05, 2.5, 1.15,
+			deg_to_rad(float(raw[2]))))
+	for raw in CityDecorScript.REVIVAL_COLLIDERS:
+		var kind := String(raw[0])
+		var x := float(raw[1])
+		var z := float(raw[2])
+		var sx := float(raw[3])
+		var sz := float(raw[4])
+		if kind == "c":
+			blobs.append(CityVolumeScript.blob_xf(x, z, sx * 2.5, sx * 2.5))
+		else:
+			blobs.append(CityVolumeScript.blob_xf(x, z, sx * 1.35 + 0.3, sz * 1.35 + 0.3,
+				deg_to_rad(float(raw[5]))))
+	for sx in [CITY_SALES_POINT.x, CITY_SUPPLY_POINT.x]:
+		blobs.append(CityVolumeScript.blob_xf(float(sx), PAVILION_Z, 4.9, 4.1))
+	blobs.append(CityVolumeScript.blob_xf(FAIR_POINT.x - 3.0, FAIR_POINT.z - 1.2, 4.2, 2.8))
+	blobs.append(CityVolumeScript.blob_xf(FAIR_POINT.x + 3.0, FAIR_POINT.z - 1.2, 4.2, 2.8))
+	CityVolumeScript.build_shadows(self, blobs)
+
+	var footprints: Array = _house_footprints.duplicate()
+	for sx in [CITY_SALES_POINT.x, CITY_SUPPLY_POINT.x]:
+		footprints.append({"x": float(sx), "z": PAVILION_Z, "w": STALL_SIZE.x,
+			"d": STALL_SIZE.z, "ao": 0.8})
+	CityVolumeScript.build_ao(self, footprints)
 
 
 # ---------------------------------------------------------------------------

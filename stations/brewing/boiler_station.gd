@@ -507,13 +507,124 @@ func _build_upgrade_visual() -> Node3D:
 	b.box("brass", Vector3(0.575, 0.66, 0.05), Vector3(0.032, 0.036, 0.238))
 	b.cyl("iron", Vector3(0.58, 0.66, 0.05), 0.048, 0.048, 0.06, 10, Vector3(0.0, 0.0, 90.0))
 	b.ball("brass", Vector3(0.615, 0.66, 0.05), Vector3(0.022, 0.022, 0.022), 8, 4)
+	# --- Привод мешалки (левый борт, -X): стойка-кронштейн с подкосами и
+	# заклёпками, редуктор с двумя шестернями, шкивы с ремнём, вал мешалки с
+	# лопастями, рычаг и латунная табличка. x в ±0.64, y до 1.60 сохранены. ---
+	for lz: float in [-0.31, 0.05]:
+		b.beam("iron", Vector3(-0.50, 0.30, lz), Vector3(-0.55, 1.00, lz), 0.05)
+		b.box("iron", Vector3(-0.465, 0.295, lz), Vector3(0.17, 0.05, 0.10))
+		for bx: float in [-0.505, -0.425]:
+			b.ball("brass", Vector3(bx, 0.325, lz), Vector3(0.016, 0.016, 0.016), 6, 3)
+		for ry: float in [0.52, 0.78]:
+			var lx := lerpf(-0.50, -0.55, (ry - 0.30) / 0.70) - 0.034
+			b.ball("brass", Vector3(lx, ry, lz), Vector3(0.015, 0.015, 0.015), 6, 3)
+	b.beam("iron", Vector3(-0.512, 0.48, -0.31), Vector3(-0.535, 0.92, 0.05), 0.028)
+	b.beam("iron", Vector3(-0.512, 0.48, 0.05), Vector3(-0.535, 0.92, -0.31), 0.028)
+	b.beam("iron", Vector3(-0.53, 0.70, -0.31), Vector3(-0.53, 0.70, 0.05), 0.03)
+	for hz: float in [-0.26, 0.0]:
+		b.ball("brass", Vector3(-0.548, 0.70, hz), Vector3(0.014, 0.014, 0.014), 6, 3)
+	# Подкосы от редуктора к верхнему обручу бака с латунными накладками.
+	for side: float in [-1.0, 1.0]:
+		var band := Vector3(-0.36, 0.87, side * 0.355)
+		b.beam("iron", Vector3(-0.50, 1.00, side * 0.17 - 0.13), band, 0.028)
+		b.box("brass", Vector3(-0.345, 0.87, side * 0.35), Vector3(0.075, 0.06, 0.075))
+		b.ball("steel", Vector3(-0.345, 0.87, side * 0.40), Vector3(0.016, 0.016, 0.016), 6, 3)
+	# Редуктор: чугунный корпус, крышка с фланцами, шестерни на внешней грани.
+	b.box("iron", Vector3(-0.545, 1.16, -0.13), Vector3(0.11, 0.34, 0.46))
+	b.box("iron", Vector3(-0.545, 1.345, -0.13), Vector3(0.145, 0.026, 0.495))
+	b.box("iron", Vector3(-0.545, 0.992, -0.13), Vector3(0.145, 0.026, 0.495))
+	for rz: float in [-0.35, 0.09]:
+		for rx: float in [-0.605, -0.485]:
+			b.ball("brass", Vector3(rx, 1.345, rz), Vector3(0.014, 0.014, 0.014), 6, 3)
+	var gear_basis := Basis(Vector3.UP, -PI * 0.5)
+	_upgrade_gear(b, "brass", Vector3(-0.616, 1.105, -0.020), 0.098, 0.020, 0.030, 14, gear_basis)
+	_upgrade_gear(b, "steel", Vector3(-0.616, 1.230, -0.100), 0.048, 0.016, 0.030, 9, gear_basis)
+	b.cyl("iron", Vector3(-0.607, 1.105, -0.020), 0.030, 0.030, 0.022, 10, Vector3(0.0, 0.0, 90.0))
+	b.cyl("brass", Vector3(-0.631, 1.105, -0.020), 0.020, 0.020, 0.014, 8, Vector3(0.0, 0.0, 90.0))
+	b.cyl("iron", Vector3(-0.607, 1.230, -0.100), 0.022, 0.022, 0.022, 10, Vector3(0.0, 0.0, 90.0))
+	b.cyl("brass", Vector3(-0.631, 1.230, -0.100), 0.014, 0.014, 0.014, 8, Vector3(0.0, 0.0, 90.0))
+	# Латунная табличка с заклёпками и строками на передней грани редуктора.
+	b.box("brass", Vector3(-0.545, 1.235, 0.104), Vector3(0.085, 0.058, 0.010))
+	for rx: float in [-0.582, -0.508]:
+		for ry: float in [1.212, 1.258]:
+			b.ball("steel", Vector3(rx, ry, 0.110), Vector3(0.008, 0.008, 0.008), 5, 2)
+	b.box("soot", Vector3(-0.545, 1.243, 0.110), Vector3(0.058, 0.007, 0.004))
+	b.box("soot", Vector3(-0.545, 1.229, 0.110), Vector3(0.044, 0.007, 0.004))
+	# Рычаг с латунной рукоятью на крышке редуктора.
+	b.cyl("brass", Vector3(-0.545, 1.352, 0.058), 0.030, 0.030, 0.058, 10, Vector3(0.0, 0.0, 90.0))
+	b.tube("steel", [Vector3(-0.545, 1.355, 0.058), Vector3(-0.545, 1.455, 0.112)], 0.012, 6)
+	b.ball("brass", Vector3(-0.545, 1.468, 0.120), Vector3(0.027, 0.027, 0.027), 8, 4)
+	# Выходной вал и шкив-маховик с ремнём.
+	b.cyl("steel", Vector3(-0.495, 1.395, -0.12), 0.020, 0.020, 0.14, 10)
+	b.cyl("brass", Vector3(-0.495, 1.365, -0.12), 0.040, 0.034, 0.036, 12)
+	b.lathe("iron", Vector3(-0.495, 1.40, -0.12), [Vector2(0.104, -0.020), Vector2(0.124, -0.016),
+		Vector2(0.124, 0.016), Vector2(0.104, 0.020), Vector2(0.104, -0.020)], 18, Vector3.ZERO, false, false)
+	for i in 4:
+		var sa := TAU * float(i) / 4.0 + 0.4
+		b.box("iron", Vector3(-0.495 + cos(sa) * 0.067, 1.40, -0.12 + sin(sa) * 0.067),
+			Vector3(0.076, 0.020, 0.026), Vector3(0.0, -rad_to_deg(sa), 0.0))
+	b.cyl("brass", Vector3(-0.495, 1.40, -0.12), 0.042, 0.042, 0.062, 12)
+	b.ball("brass", Vector3(-0.495, 1.436, -0.12), Vector3(0.022, 0.022, 0.022), 6, 3)
+	# Вал мешалки: сальник с болтами на плече бака, подшипник, шкив и лопасти.
+	var sx := -0.24
+	var sz := 0.02
+	b.lathe("brass", Vector3(sx, 0.985, sz), [Vector2(0.080, 0.0), Vector2(0.080, 0.020),
+		Vector2(0.056, 0.034), Vector2(0.040, 0.036), Vector2(0.040, 0.085),
+		Vector2(0.054, 0.096), Vector2(0.054, 0.108), Vector2(0.032, 0.118)], 12, Vector3.ZERO, true, true)
+	for i in 6:
+		var ba := TAU * float(i) / 6.0
+		b.ball("steel", Vector3(sx + sin(ba) * 0.064, 1.014, sz + cos(ba) * 0.064),
+			Vector3(0.012, 0.012, 0.012), 5, 2)
+	b.cyl("steel", Vector3(sx, 1.285, sz), 0.019, 0.019, 0.53, 10)
+	b.cyl("brass", Vector3(sx, 1.245, sz), 0.034, 0.030, 0.05, 10)
+	b.lathe("brass", Vector3(sx, 1.40, sz), [Vector2(0.068, -0.018), Vector2(0.086, -0.014),
+		Vector2(0.086, 0.014), Vector2(0.068, 0.018), Vector2(0.068, -0.018)], 16, Vector3.ZERO, false, false)
+	b.cyl("brass", Vector3(sx, 1.40, sz), 0.068, 0.068, 0.018, 14)
+	b.cyl("brass", Vector3(sx, 1.40, sz), 0.036, 0.036, 0.05, 10)
+	for i in 4:
+		var fa := TAU * float(i) / 4.0
+		b.box("brass", Vector3(sx + cos(fa) * 0.095, 1.50, sz + sin(fa) * 0.095),
+			Vector3(0.19, 0.010, 0.058), Vector3(18.0, -rad_to_deg(fa), 0.0))
+	b.cyl("brass", Vector3(sx, 1.495, sz), 0.042, 0.038, 0.055, 10)
+	b.ball("brass", Vector3(sx, 1.545, sz), Vector3(0.026, 0.022, 0.026), 8, 4)
+	_up_belt(b, "leather", Vector2(-0.495, -0.12), 0.126, Vector2(sx, sz), 0.082, 1.40, 0.012)
+	# Латунная инструкция с заклёпками на баке под манометром.
+	var plate_rot := Vector3(0.0, -28.0, 0.0)
+	b.box("brass", Vector3(-0.233, 0.60, 0.438), Vector3(0.16, 0.085, 0.012), plate_rot)
+	for px: float in [-0.066, 0.066]:
+		for py: float in [-0.030, 0.030]:
+			b.ball("steel", Vector3(-0.233, 0.60, 0.438) + Basis.from_euler(plate_rot * (PI / 180.0))
+				* Vector3(px, py, 0.010), Vector3(0.008, 0.008, 0.008), 5, 2)
+	var plate_n := Basis.from_euler(plate_rot * (PI / 180.0)) * Vector3.BACK
+	for line_i in 3:
+		b.box("soot", Vector3(-0.233, 0.628 - 0.026 * float(line_i), 0.438)
+			+ plate_n * 0.008, Vector3(0.115 - 0.022 * float(line_i), 0.006, 0.004), plate_rot)
 	return KvassModels._finish(b, "UpgradeVisual")
 
 
-## Зубчатое колесо в плоскости XY (ось Z): teeth зубьев, root_r — радиус впадин,
+## Ремень по внешним касательным двух шкивов в горизонтальной плоскости XZ (y — высота).
+func _up_belt(b: KvassModels.Builder, key: String, ca: Vector2, ra: float,
+		cb: Vector2, rb: float, y: float, tube_r: float) -> void:
+	var d := cb - ca
+	var base := atan2(d.y, d.x)
+	var alpha := acos(clampf((ra - rb) / d.length(), -0.95, 0.95))
+	var pts: Array = []
+	var steps := 8
+	for i in steps + 1:
+		var a := base + alpha + (TAU - 2.0 * alpha) * float(i) / float(steps)
+		pts.append(Vector3(ca.x + cos(a) * ra, y, ca.y + sin(a) * ra))
+	for i in steps + 1:
+		var a := base - alpha + 2.0 * alpha * float(i) / float(steps)
+		pts.append(Vector3(cb.x + cos(a) * rb, y, cb.y + sin(a) * rb))
+	pts.append(pts[0])
+	b.tube(key, pts, tube_r, 5)
+
+
+## Зубчатое колесо в плоскости XY (ось Z); basis поворачивает его в другую плоскость
+## (для оси X — Basis(Vector3.UP, -PI/2)). teeth зубьев, root_r — радиус впадин,
 ## tooth_h — высота зуба, thick — толщина. Нормали боковых граней — плоские.
 func _upgrade_gear(b: KvassModels.Builder, key: String, center: Vector3, root_r: float,
-		tooth_h: float, thick: float, teeth: int) -> void:
+		tooth_h: float, thick: float, teeth: int, basis := Basis.IDENTITY) -> void:
 	var ring: Array[Vector3] = []
 	var step := TAU / float(teeth)
 	var offsets: Array[float] = [-0.30, -0.17, 0.17, 0.30]
@@ -531,6 +642,9 @@ func _upgrade_gear(b: KvassModels.Builder, key: String, center: Vector3, root_r:
 		var q: Vector3 = ring[(i + 1) % n]
 		var edge := (q - p).normalized()
 		var side_n := Vector3(edge.y, -edge.x, 0.0)
-		b.quad(key, center + p + back, center + q + back, center + q + front, center + p + front, side_n)
-		b.tri(key, center + front, center + p + front, center + q + front, Vector3.BACK, Vector3.BACK, Vector3.BACK)
-		b.tri(key, center + back, center + p + back, center + q + back, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD)
+		b.quad(key, center + basis * (p + back), center + basis * (q + back),
+			center + basis * (q + front), center + basis * (p + front), basis * side_n)
+		b.tri(key, center + basis * front, center + basis * (p + front), center + basis * (q + front),
+			basis * Vector3.BACK, basis * Vector3.BACK, basis * Vector3.BACK)
+		b.tri(key, center + basis * back, center + basis * (p + back), center + basis * (q + back),
+			basis * Vector3.FORWARD, basis * Vector3.FORWARD, basis * Vector3.FORWARD)

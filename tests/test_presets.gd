@@ -63,6 +63,7 @@ func _init() -> void:
 	_test_env_files()
 	_test_preset_availability()
 	_test_env_quality_flags()
+	_test_visual_core()
 	_test_apply_preset()
 	_test_forward_plus_quality()
 	_test_detect_preset()
@@ -266,6 +267,120 @@ func _test_env_quality_flags() -> void:
 		_check(
 			float(ultra.get("sdfgi_min_cell_size")) < float(high.get("sdfgi_min_cell_size")),
 			"env_ultra: ячейка SDFGI мельче, чем на High"
+		)
+
+
+## Visual core: low — производительный (тени/glow выкл, 0.75 масштаб, трава 0.5:
+## объём в городе дают blob-тени и AO), пост-обработка и туман согласованы во
+## всех env (без пересвета на high/ultra).
+func _test_visual_core() -> void:
+	print("\n[visual core: low и пост-обработка]")
+	var presets: Dictionary = _graphics.PRESETS
+	var low_cfg: Dictionary = presets["low"]
+	_check(not bool(low_cfg.get("shadows", true)), "low: тени солнца выключены (слабый GPU)")
+	_check_eq(int(low_cfg.get("shadow_mode", 0)), 1, "low: один каскад теней")
+	_check_eq(int(low_cfg.get("shadow_splits", 0)), 1, "low: shadow_splits == shadow_mode")
+	var low_shadow_dist := float(low_cfg.get("shadow_max_distance", 0.0))
+	_check(
+		low_shadow_dist >= 30.0 and low_shadow_dist <= 40.0,
+		"low: дистанция теней 30–40 м (получено %.1f)" % low_shadow_dist
+	)
+	var low_shadow_size := int(low_cfg.get("shadow_size", 0))
+	_check(
+		low_shadow_size >= 512 and low_shadow_size <= 1024,
+		"low: размер карты теней 512–1024 (получено %d)" % low_shadow_size
+	)
+	_check(not bool(low_cfg.get("glow", true)), "low: glow выключен")
+	_check_eq(float(low_cfg.get("scaling_3d", 0.0)), 0.75, "low: scaling_3d == 0.75")
+	_check(
+		absf(float(low_cfg.get("grass_density", 0.0)) - 0.5) < 0.001,
+		"low: grass_density == 0.5 (получено %.2f)" % float(low_cfg.get("grass_density", 0.0))
+	)
+	_check_eq(float(low_cfg.get("draw_distance", 0.0)), 60.0, "low: draw_distance == 60")
+
+	var expected_ambient := {"low": 0.62, "medium": 0.72, "high": 0.78, "ultra": 0.82}
+	var expected_fog_begin := {"low": 45.0, "medium": 50.0, "high": 50.0, "ultra": 55.0}
+	var expected_fog_end := {"low": 240.0, "medium": 280.0, "high": 320.0, "ultra": 340.0}
+	for preset_name in PRESET_NAMES:
+		var env := _load_env(preset_name)
+		_check(env != null, "env_%s.tres загружен (visual core)" % preset_name)
+		if env == null:
+			continue
+		var want_ambient := float(expected_ambient[preset_name])
+		_check(
+			absf(env.ambient_light_energy - want_ambient) < 0.005,
+			"env_%s: ambient_light_energy == %.2f (получено %.2f)" % [
+				preset_name, want_ambient, env.ambient_light_energy]
+		)
+		_check(
+			env.ambient_light_sky_contribution <= 0.65,
+			"env_%s: вклад неба в ambient <= 0.65 (получено %.2f)" % [
+				preset_name, env.ambient_light_sky_contribution]
+		)
+		_check(env.adjustment_enabled, "env_%s: adjustment включён" % preset_name)
+		_check(
+			env.adjustment_contrast >= 1.08 and env.adjustment_contrast <= 1.10,
+			"env_%s: contrast 1.08–1.10 (получено %.3f)" % [preset_name, env.adjustment_contrast]
+		)
+		_check(
+			env.adjustment_saturation >= 0.92 and env.adjustment_saturation <= 0.94,
+			"env_%s: saturation 0.92–0.94 (получено %.3f)" % [preset_name, env.adjustment_saturation]
+		)
+		_check(
+			absf(env.tonemap_exposure - 1.05) < 0.001,
+			"env_%s: tonemap_exposure == 1.05 (получено %.3f)" % [preset_name, env.tonemap_exposure]
+		)
+		_check(
+			absf(env.tonemap_white - 8.0) < 0.01,
+			"env_%s: tonemap_white == 8.0 (получено %.2f)" % [preset_name, env.tonemap_white]
+		)
+		_check(env.glow_enabled, "env_%s: glow включён" % preset_name)
+		_check(
+			absf(env.glow_intensity - 0.3) <= 0.02,
+			"env_%s: glow_intensity ~0.3 (получено %.2f)" % [preset_name, env.glow_intensity]
+		)
+		_check(
+			absf(env.glow_bloom - 0.05) <= 0.005,
+			"env_%s: glow_bloom ~0.05 (получено %.3f)" % [preset_name, env.glow_bloom]
+		)
+		_check(
+			env.glow_hdr_threshold >= 1.15 and env.glow_hdr_threshold <= 1.65,
+			"env_%s: glow_hdr_threshold 1.15–1.65 (получено %.2f)" % [
+				preset_name, env.glow_hdr_threshold]
+		)
+		var want_begin := float(expected_fog_begin[preset_name])
+		var want_end := float(expected_fog_end[preset_name])
+		_check(
+			absf(env.fog_depth_begin - want_begin) < 0.01,
+			"env_%s: fog_depth_begin == %.0f (получено %.1f)" % [preset_name, want_begin, env.fog_depth_begin]
+		)
+		_check(
+			absf(env.fog_depth_end - want_end) < 0.01,
+			"env_%s: fog_depth_end == %.0f (получено %.1f)" % [preset_name, want_end, env.fog_depth_end]
+		)
+		_check(
+			env.fog_aerial_perspective >= 0.45 and env.fog_aerial_perspective <= 0.65,
+			"env_%s: fog_aerial_perspective 0.45–0.65 (получено %.2f)" % [
+				preset_name, env.fog_aerial_perspective]
+		)
+		_check(
+			absf(env.fog_sun_scatter - 0.35) < 0.01,
+			"env_%s: fog_sun_scatter == 0.35 (получено %.2f)" % [preset_name, env.fog_sun_scatter]
+		)
+		_check(
+			env.fog_sky_affect >= 0.15 and env.fog_sky_affect <= 0.25,
+			"env_%s: fog_sky_affect 0.15–0.25 (получено %.2f)" % [preset_name, env.fog_sky_affect]
+		)
+
+	# Ambient растёт от пресета к пресету: low темнее medium, high/ultra не ниже medium.
+	var low_env := _load_env("low")
+	var medium_env := _load_env("medium")
+	var high_env := _load_env("high")
+	if low_env != null and medium_env != null and high_env != null:
+		_check(
+			low_env.ambient_light_energy < medium_env.ambient_light_energy
+			and medium_env.ambient_light_energy <= high_env.ambient_light_energy,
+			"ambient: low < medium <= high"
 		)
 
 

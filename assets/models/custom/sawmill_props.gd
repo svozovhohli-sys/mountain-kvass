@@ -575,4 +575,187 @@ static func build_revival_props() -> Node3D:
 		P._box(st, Vector3(bp.x + 0.12, 0.18, bp.y + 0.08), Vector3(0.06, 0.06, 0.06), red)
 	for gp in [Vector3(-178.8, 0.0, 63.2), Vector3(-178.8, 0.0, 67.2)]:
 		P._box(st, gp + Vector3(0.0, 1.3, 0.0), Vector3(0.09, 2.6, 0.09), WOOD_DARK)
+	_dressing(st)
 	return P._finish(st, "SawmillRevival")
+
+
+## Обжитой двор: поленницы вдоль дороги, малые штабели, бочки и ящики у навеса,
+## козлы, бочка-костёр, вторая гирлянда, столбы-фонари, печная труба и забор из
+## жердей по периметру с проёмами под дорогу и тропки. Всё — в тот же меш, что и
+## наполнение (0 лишних draw call). Координаты мировые.
+static func _dressing(st: SurfaceTool) -> void:
+	var bunting_colors := [
+		Color(0.80, 0.24, 0.20), Color(0.93, 0.86, 0.68), Color(0.24, 0.42, 0.64),
+		Color(0.25, 0.52, 0.34), Color(0.90, 0.72, 0.26),
+	]
+	# Поленницы на обочинах дороги (x -150…-165), лицом к проезду.
+	_log_row(st, Vector3(-159.2, 0.0, 53.9), Vector3(1.0, 0.0, 0.0), 4, 2)
+	_log_row(st, Vector3(-164.2, 0.0, 64.25), Vector3(1.0, 0.0, 0.0), 5, 3)
+	_log_row(st, Vector3(-152.4, 0.0, 64.15), Vector3(1.0, 0.0, 0.0), 4, 2)
+	# Малые штабели брёвен: у верстака и на южном краю двора.
+	_log_row(st, Vector3(-186.9, 0.0, 71.4), Vector3(0.0, 0.0, 1.0), 3, 2)
+	_log_row(st, Vector3(-165.6, 0.0, 76.4), Vector3(1.0, 0.0, 0.0), 3, 2)
+	# Срезки-кругляки у новой поленницы.
+	for sp in [Vector3(-155.5, 0.19, 65.2), Vector3(-156.1, 0.19, 65.8), Vector3(-155.1, 0.38, 65.7)]:
+		P._prism(st, sp + Vector3(-0.14, 0.0, 0.0), sp + Vector3(0.14, 0.0, 0.0),
+			Vector2(0.21, 0.19), Vector2(0.21, 0.19), 9, CUT)
+	# Бочки у опилочной кучи и ящики у восточной стены навеса.
+	for bp in [Vector3(-190.1, 0.0, 66.6), Vector3(-189.2, 0.0, 67.2)]:
+		_barrel(st, bp)
+	_crate(st, Vector3(-190.9, 0.34, 57.2), Vector3(0.68, 0.64, 0.66), 0.0)
+	_crate(st, Vector3(-190.86, 0.95, 57.16), Vector3(0.56, 0.50, 0.54), 0.22)
+	_crate(st, Vector3(-190.1, 0.25, 56.55), Vector3(0.50, 0.48, 0.48), -0.3)
+	# Козлы с бревном у верстака.
+	_sawhorse(st, Vector3(-187.3, 0.0, 67.6))
+	# Бочка-костёр со скамьёй-чурбаком у фургона (дым — SawmillZone).
+	_barrel(st, Vector3(-174.3, 0.0, 71.2), 0.30, 0.72, true)
+	P._prism(st, Vector3(-175.6, 0.0, 71.5), Vector3(-175.6, 0.42, 71.5),
+		Vector2(0.24, 0.24), Vector2(0.22, 0.22), 9, BARK)
+	P._prism(st, Vector3(-175.6, 0.42, 71.5), Vector3(-175.6, 0.44, 71.5),
+		Vector2(0.22, 0.22), Vector2(0.22, 0.22), 9, CUT)
+	# Колода-чурбак с топором.
+	P._prism(st, Vector3(-160.9, 0.0, 66.5), Vector3(-160.9, 0.5, 66.5),
+		Vector2(0.34, 0.34), Vector2(0.31, 0.31), 10, BARK)
+	P._prism(st, Vector3(-160.9, 0.5, 66.5), Vector3(-160.9, 0.52, 66.5),
+		Vector2(0.31, 0.31), Vector2(0.31, 0.31), 10, CUT)
+	P._box(st, Vector3(-160.62, 0.78, 66.44), Vector3(0.05, 0.82, 0.05), WOOD,
+		Basis(Vector3(0, 0, 1), -0.42))
+	P._box(st, Vector3(-160.44, 0.56, 66.44), Vector3(0.26, 0.13, 0.045), IRON,
+		Basis(Vector3(0, 0, 1), -0.42))
+	# Печная труба на западном скате навеса (дым — SawmillZone._build_smoke).
+	P._prism(st, Vector3(-200.4, 4.2, 53.6), Vector3(-200.4, 6.1, 53.6),
+		Vector2(0.11, 0.11), Vector2(0.10, 0.10), 8, IRON)
+	P._prism(st, Vector3(-200.4, 4.5, 53.6), Vector3(-200.4, 4.68, 53.6),
+		Vector2(0.19, 0.19), Vector2(0.16, 0.16), 8, RUST)
+	P._prism(st, Vector3(-200.4, 6.1, 53.6), Vector3(-200.4, 6.26, 53.6),
+		Vector2(0.18, 0.18), Vector2(0.05, 0.05), 8, RUST)
+	# Столбы-фонари: северная обочина у въезда во двор и у верстака.
+	_lamp_post(st, Vector3(-176.2, 0.0, 54.6), Vector3(0.0, 0.0, 1.0))
+	_lamp_post(st, Vector3(-184.8, 0.0, 69.9), Vector3(1.0, 0.0, 0.0))
+	# Вторая гирлянда-флажки: от столба флагов к новой жерди и от угла навеса.
+	P._box(st, Vector3(-173.0, 1.4, 67.8), Vector3(0.10, 2.8, 0.10), WOOD_DARK)
+	_bunting(st, Vector3(-178.8, 2.56, 67.15), Vector3(-173.0, 2.70, 67.8), 0.22, 7, bunting_colors)
+	P._box(st, Vector3(-188.6, 1.5, 65.0), Vector3(0.10, 3.0, 0.10), WOOD_DARK)
+	_bunting(st, Vector3(-194.2, 3.42, 64.2), Vector3(-188.6, 2.94, 65.0), 0.26, 8, bunting_colors)
+	# Забор из жердей по периметру двора. Проёмы: дорога на востоке (z 53.5…64.5),
+	# тропки на север (x -166…-161) и на юг (x -171…-165). Коллизий нет: забор —
+	# декор, проходы и проезд пикапа остаются свободными.
+	_fence(st, Vector2(-206.0, 43.5), Vector2(-166.0, 43.5))
+	_fence(st, Vector2(-161.0, 43.5), Vector2(-146.0, 43.5))
+	_fence(st, Vector2(-146.0, 43.5), Vector2(-146.0, 53.5))
+	_fence(st, Vector2(-146.0, 64.5), Vector2(-146.0, 82.0))
+	_fence(st, Vector2(-206.0, 82.0), Vector2(-171.0, 82.0))
+	_fence(st, Vector2(-165.0, 82.0), Vector2(-146.0, 82.0))
+	_fence(st, Vector2(-206.0, 43.5), Vector2(-206.0, 82.0))
+
+
+## Бочка: клёпки-тулово, два обруча, крышка; brazier — бочка-костёр с углями.
+static func _barrel(st: SurfaceTool, base: Vector3, radius := 0.28, height := 0.86,
+		brazier := false) -> void:
+	P._prism(st, base, base + Vector3(0.0, height, 0.0),
+		Vector2(radius, radius), Vector2(radius * 1.07, radius * 1.07), 10,
+		IRON.darkened(0.28) if brazier else WOOD)
+	for hy in [height * 0.20, height * 0.80]:
+		P._prism(st, base + Vector3(0.0, hy, 0.0), base + Vector3(0.0, hy + 0.06, 0.0),
+			Vector2(radius * 1.15, radius * 1.15), Vector2(radius * 1.15, radius * 1.15), 10,
+			RUST if brazier else IRON)
+	if brazier:
+		# Зола и оранжево-красные головешки поверх.
+		P._prism(st, base + Vector3(0.0, height - 0.05, 0.0), base + Vector3(0.0, height + 0.01, 0.0),
+			Vector2(radius * 0.92, radius * 0.92), Vector2(radius * 0.84, radius * 0.84), 10, SOOT)
+		for e in 5:
+			var ea := float(e) * 1.25 + 0.4
+			var ep := base + Vector3(cos(ea) * radius * 0.44, height + 0.02, sin(ea) * radius * 0.44)
+			P._box(st, ep, Vector3(0.14, 0.07, 0.11),
+				Color(1.0, 0.42, 0.10) if e % 2 == 0 else Color(1.0, 0.64, 0.18),
+				Basis(Vector3.UP, ea))
+	else:
+		P._prism(st, base + Vector3(0.0, height, 0.0), base + Vector3(0.0, height + 0.02, 0.0),
+			Vector2(radius * 1.02, radius * 1.02), Vector2(radius * 1.02, radius * 1.02), 10, CUT)
+
+
+## Ящик из светлых досок в тёмной обвязке по верху и низу.
+static func _crate(st: SurfaceTool, center: Vector3, size: Vector3, yaw: float) -> void:
+	var basis := Basis(Vector3.UP, yaw)
+	P._box(st, center, size, WOOD_LIGHT if yaw == 0.0 else WOOD, basis)
+	for sy in [-0.5, 0.5]:
+		P._box(st, center + basis * Vector3(0.0, size.y * float(sy) * 0.9, 0.0),
+			Vector3(size.x + 0.04, 0.055, size.z + 0.04), WOOD_DARK, basis)
+	P._box(st, center + basis * Vector3(0.0, size.y * 0.5, 0.0),
+		Vector3(0.07, 0.03, size.z + 0.04), WOOD_DARK, basis)
+
+
+## Козлы для пилки дров: две пары перекрещенных ножек и бревно поверху.
+static func _sawhorse(st: SurfaceTool, base: Vector3) -> void:
+	for sx in [-0.72, 0.72]:
+		for sz in [-1.0, 1.0]:
+			P._box(st, base + Vector3(sx, 0.40, 0.16 * float(sz)), Vector3(0.08, 0.9, 0.07),
+				WOOD_DARK, Basis(Vector3.RIGHT, -0.38 * float(sz)))
+	P._prism(st, base + Vector3(-1.15, 0.86, 0.0), base + Vector3(1.15, 0.86, 0.0),
+		Vector2(0.24, 0.24), Vector2(0.22, 0.22), 9, BARK)
+	for ex in [-1.16, 1.13]:
+		P._prism(st, base + Vector3(ex, 0.86, 0.0), base + Vector3(ex + 0.03, 0.86, 0.0),
+			Vector2(0.21, 0.21), Vector2(0.19, 0.19), 9, CUT)
+
+
+## Столб-фонарь: жердь, кронштейн с подвесом, плафон и колпак.
+## Свет — тёплый OmniLight ночного пула в SawmillZone (точка на 0.14 ниже плафона).
+static func _lamp_post(st: SurfaceTool, base: Vector3, arm: Vector3) -> void:
+	P._prism(st, base, base + Vector3(0.0, 3.0, 0.0), Vector2(0.10, 0.10), Vector2(0.07, 0.07), 8, WOOD_DARK)
+	P._box(st, base + Vector3(0.0, 2.28, 0.0), Vector3(0.12, 0.05, 0.12), IRON)
+	var dir := arm.normalized()
+	var top := base + Vector3(0.0, 2.86, 0.0)
+	var tip := top + dir * 0.42
+	P._box(st, (top + tip) * 0.5, Vector3(0.44, 0.05, 0.05), IRON,
+		Basis(Vector3.UP, atan2(-dir.z, dir.x)))
+	P._box(st, Vector3(tip.x, 2.97, tip.z), Vector3(0.03, 0.24, 0.03), IRON)
+	P._box(st, Vector3(tip.x, 2.95, tip.z), Vector3(0.18, 0.24, 0.18), VAN_LIGHT)
+	P._box(st, Vector3(tip.x, 3.09, tip.z), Vector3(0.26, 0.05, 0.26), IRON)
+
+
+## Провисающая гирлянда флажков-плашек между двумя точками (статика, без ветра).
+static func _bunting(st: SurfaceTool, a: Vector3, b: Vector3, sag: float, count: int,
+		colors: Array) -> void:
+	var delta := b - a
+	var flat := Vector3(delta.x, 0.0, delta.z)
+	var length := flat.length()
+	if length < 0.8:
+		return
+	var dir := flat / length
+	var basis := Basis(Vector3.UP, atan2(-dir.z, dir.x))
+	var rope := Color(0.20, 0.15, 0.10)
+	var segs := maxi(8, count * 2)
+	var prev := a
+	for i in segs:
+		var t := float(i + 1) / float(segs)
+		var p := a + delta * t - Vector3.UP * (sag * 4.0 * t * (1.0 - t))
+		P._box(st, (prev + p) * 0.5, Vector3((p - prev).length() + 0.02, 0.022, 0.022), rope, basis)
+		prev = p
+	for i in count:
+		var t := (float(i) + 0.5) / float(count)
+		var c := a + delta * t - Vector3.UP * (sag * 4.0 * t * (1.0 - t))
+		P._box(st, c + Vector3(0.0, -0.11, 0.0), Vector3(0.03, 0.19, 0.24),
+			colors[i % colors.size()] as Color, basis)
+
+
+## Отрезок забора из жердей: столбы-жерди через ~2.6 м и две жерди-перекладины.
+static func _fence(st: SurfaceTool, a: Vector2, b: Vector2) -> void:
+	var delta := b - a
+	var length := delta.length()
+	if length < 0.2:
+		return
+	var dir := delta / length
+	var basis := Basis(Vector3.UP, atan2(-dir.y, dir.x))
+	var spans := maxi(1, int(round(length / 2.6)))
+	var step := length / float(spans)
+	for i in spans + 1:
+		var p := a + dir * (step * float(i))
+		var h := 1.22 + 0.07 * sin(float(i) * 2.3 + a.x * 0.31 + a.y * 0.17)
+		P._prism(st, Vector3(p.x, 0.0, p.y), Vector3(p.x + 0.03 * sin(float(i) * 1.7), h, p.y),
+			Vector2(0.075, 0.075), Vector2(0.055, 0.055), 6, WOOD_DARK)
+	for i in spans:
+		var mid := a + dir * (step * (float(i) + 0.5))
+		for k in 2:
+			var ry := 0.44 + 0.50 * float(k) + 0.03 * sin(float(i * 3 + k) + a.x * 0.2)
+			P._box(st, Vector3(mid.x, ry, mid.y), Vector3(step + 0.18, 0.085, 0.085),
+				WOOD if (i + k) % 2 == 0 else WOOD_LIGHT, basis)

@@ -51,7 +51,9 @@ const PALETTE := {
 	"lamp": Color(1.0, 0.84, 0.50),
 	# Окна и двери
 	"glass": Color(0.12, 0.18, 0.24),
-	"glass_warm": Color(0.58, 0.44, 0.24),
+	# Тёплое окно: днём тёмное стекло, вечером светится (см. _warm_material/set_night).
+	"glass_warm": Color(0.25, 0.20, 0.12),
+	"glass_glint": Color(0.60, 0.70, 0.78),
 	"door_red": Color(0.45, 0.16, 0.13),
 	"door_green": Color(0.20, 0.36, 0.22),
 	"door_blue": Color(0.20, 0.30, 0.44),
@@ -70,17 +72,19 @@ const PALETTE := {
 
 ## Материалы с особой настройкой (блеск/эмиссия).
 const ROUGH := {
-	"glass": 0.15, "glass_warm": 0.25, "lamp": 0.3, "brass": 0.35, "metal": 0.45,
-	"iron": 0.5, "roof_red": 0.8, "roof_brown": 0.85, "roof_slate": 0.75,
+	"glass": 0.15, "glass_warm": 0.22, "glass_glint": 0.08, "lamp": 0.3, "brass": 0.35,
+	"metal": 0.45, "iron": 0.5, "roof_red": 0.8, "roof_brown": 0.85, "roof_slate": 0.75,
 	"roof_green": 0.75, "wood": 0.9, "wood_light": 0.9, "wood_dark": 0.9,
 }
 const EMISSIVE := {
 	"lamp": Color(1.0, 0.70, 0.34),
-	"glass_warm": Color(0.45, 0.32, 0.16),
 }
+## Доля тёплых (светящихся вечером) окон среди обычных.
+const WARM_CHANCE := 0.36
 
 static var _prims: Dictionary = {}
 static var _textures: Dictionary = {}
+static var _warm_mat: StandardMaterial3D
 
 
 ## Новая пустая заготовка батча: {tools: {mat: SurfaceTool}, mats: {mat: Material}, extra: []}.
@@ -186,10 +190,61 @@ static func pattern_of(key: String) -> Array:
 	return []
 
 
+## Общий материал тёплых окон: один на весь город, энергию свечения ведёт set_night().
+static func _warm_material() -> StandardMaterial3D:
+	if _warm_mat != null:
+		return _warm_mat
+	var m := StandardMaterial3D.new()
+	m.albedo_color = PALETTE["glass_warm"]
+	m.roughness = float(ROUGH["glass_warm"])
+	m.metallic = 0.22
+	m.metallic_specular = 0.45
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.72, 0.38)
+	m.emission_energy_multiplier = 0.03
+	_warm_mat = m
+	return m
+
+
+## Вечернее свечение тёплых окон: 0 — день (тёмное стекло), 1 — ночь.
+static func set_night(night: float) -> void:
+	if _warm_mat != null:
+		_warm_mat.emission_energy_multiplier = lerpf(0.03, 1.9, clampf(night, 0.0, 1.0))
+
+
+## Детерминированный выбор стекла окна: ~36% обычных окон тёплые (светятся вечером).
+static func glass_for(glass_mat: String, x: float, y: float, z: float) -> String:
+	if glass_mat != "glass":
+		return glass_mat
+	var h := _hash2(int(floor(x * 3.1)) + int(floor(z * 1.7)), int(floor(y * 4.3) + 59), 29)
+	return "glass_warm" if h < WARM_CHANCE else "glass"
+
+
+## Тип переплёта окна (0 — крест, 1 — Т с двумя створками, 2 — 2×2 сетка).
+static func window_kind(x: float, y: float, z: float) -> int:
+	return int(_hash2(int(floor(x * 2.3)), int(floor(y * 3.1 + z * 1.7)), 71) * 3.0) % 3
+
+
 static func ensure_materials(geo: Dictionary) -> void:
 	var mats: Dictionary = geo["mats"]
 	for key in PALETTE:
 		if mats.has(key):
+			continue
+		if key == "glass_warm":
+			mats[key] = _warm_material()
+			continue
+		if key == "glass_glint":
+			var glint := StandardMaterial3D.new()
+			glint.albedo_color = PALETTE[key]
+			glint.roughness = float(ROUGH[key])
+			glint.metallic = 0.55
+			glint.metallic_specular = 0.6
+			glint.cull_mode = BaseMaterial3D.CULL_DISABLED
+			glint.emission_enabled = true
+			glint.emission = Color(0.55, 0.66, 0.78)
+			glint.emission_energy_multiplier = 0.12
+			mats[key] = glint
 			continue
 		var material := StandardMaterial3D.new()
 		material.albedo_color = PALETTE[key]
@@ -368,23 +423,53 @@ static func chimney(geo: Dictionary, x: float, y_base: float, z: float, height: 
 
 
 ## Окно на фасаде (front = -1.0 северный ряд / +1.0 южный ряд).
-## Ставит стекло, раму (наличники), подоконник, ставни и ящик с цветами.
+## Ставит стекло (тёмное с бликом или тёплое), профилированный наличник с
+## сандриком и подоконником, переплёт одного из 3 типов, ставни с жиковинами
+## и ящик с цветами.
 static func window_front(geo: Dictionary, x: float, y: float, z: float, front: float,
 		w: float = 0.85, h: float = 1.0, trim: String = "white_trim",
 		shutter: String = "", glass_mat: String = "glass", flowers: String = "") -> void:
 	var fz := z + front * 0.03
-	box(geo, glass_mat, Vector3(x, y, fz), Vector3(w, h, 0.08))
-	# Рама: верх, низ, бока и переплёт.
-	box(geo, trim, Vector3(x, y + h * 0.5 + 0.05, fz + front * 0.02), Vector3(w + 0.22, 0.10, 0.14))
-	box(geo, trim, Vector3(x, y - h * 0.5 - 0.04, fz + front * 0.05), Vector3(w + 0.30, 0.10, 0.24))
-	box(geo, trim, Vector3(x, y, fz + front * 0.02), Vector3(0.05, h, 0.10))
-	box(geo, trim, Vector3(x, y, fz + front * 0.02), Vector3(w, 0.05, 0.10))
+	var glass_key := glass_for(glass_mat, x, y, z)
+	var kind := window_kind(x, y, z)
+	box(geo, glass_key, Vector3(x, y, fz), Vector3(w, h, 0.08))
+	# Косой блик на тёмном стекле (на тёплых окнах не нужен).
+	if glass_key == "glass" and w >= 0.6:
+		box(geo, "glass_glint", Vector3(x - w * 0.18, y + h * 0.12, fz + front * 0.055),
+			Vector3(w * 0.20, h * 0.52, 0.012), Vector3(0.0, 0.0, -0.42))
+	# Наличник: боковые доски, двухступенчатый сандрик, подоконник с apron.
 	for side: float in [-1.0, 1.0]:
-		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.05), y, fz + front * 0.02),
-			Vector3(0.10, h + 0.10, 0.14))
-		if not shutter.is_empty():
-			box(geo, shutter, Vector3(x + side * (w * 0.5 + 0.26), y, fz + front * 0.035),
-				Vector3(0.32, h + 0.04, 0.06))
+		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.075), y, fz + front * 0.035),
+			Vector3(0.15, h + 0.24, 0.18))
+		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.155), y - h * 0.5 + 0.02, fz + front * 0.03),
+			Vector3(0.05, h * 0.62, 0.14))
+		box(geo, trim, Vector3(x + side * (w * 0.5 + 0.155), y + h * 0.5 - 0.06, fz + front * 0.03),
+			Vector3(0.05, h * 0.62, 0.14))
+	box(geo, trim, Vector3(x, y + h * 0.5 + 0.085, fz + front * 0.05),
+		Vector3(w + 0.44, 0.12, 0.20))
+	box(geo, trim, Vector3(x, y + h * 0.5 + 0.165, fz + front * 0.075),
+		Vector3(w + 0.60, 0.06, 0.30))
+	box(geo, trim, Vector3(x, y - h * 0.5 - 0.045, fz + front * 0.075),
+		Vector3(w + 0.46, 0.10, 0.30))
+	box(geo, trim, Vector3(x, y - h * 0.5 - 0.125, fz + front * 0.035),
+		Vector3(w + 0.28, 0.07, 0.16))
+	# Переплёт: стойка, поперечина-фрамуга; тип 1 — вторая стойка, тип 2 — сетка 2×2.
+	box(geo, trim, Vector3(x, y, fz + front * 0.03), Vector3(0.065, h, 0.08))
+	box(geo, trim, Vector3(x, y + h * 0.10, fz + front * 0.03), Vector3(w, 0.06, 0.08))
+	if kind >= 1:
+		box(geo, trim, Vector3(x + w * 0.25, y, fz + front * 0.028), Vector3(0.045, h, 0.07))
+	if kind == 2 and w >= 0.7:
+		box(geo, trim, Vector3(x - w * 0.25, y, fz + front * 0.028), Vector3(0.045, h, 0.07))
+	# Ставни: полотно, две филёнки-планки и кованые жиковины.
+	if not shutter.is_empty():
+		for side: float in [-1.0, 1.0]:
+			var sx := x + side * (w * 0.5 + 0.31)
+			box(geo, shutter, Vector3(sx, y, fz + front * 0.045), Vector3(0.36, h + 0.06, 0.06))
+			box(geo, trim, Vector3(sx, y + h * 0.30, fz + front * 0.08), Vector3(0.28, 0.035, 0.02))
+			box(geo, trim, Vector3(sx, y - h * 0.30, fz + front * 0.08), Vector3(0.28, 0.035, 0.02))
+			for hy: float in [-0.28, 0.28]:
+				box(geo, "iron", Vector3(x + side * (w * 0.5 + 0.13), y + h * hy, fz + front * 0.06),
+					Vector3(0.10, 0.045, 0.05))
 	if not flowers.is_empty():
 		box(geo, "wood", Vector3(x, y - h * 0.5 - 0.17, z + front * 0.16), Vector3(w + 0.12, 0.14, 0.20))
 		ball(geo, "foliage", Vector3(x, y - h * 0.5 - 0.06, z + front * 0.16), Vector3(w * 0.42, 0.07, 0.09))
@@ -398,17 +483,33 @@ static func window_side(geo: Dictionary, x: float, y: float, z: float, side: flo
 		w: float = 0.85, h: float = 1.0, trim: String = "white_trim",
 		shutter: String = "", glass_mat: String = "glass") -> void:
 	var sx := x + side * 0.03
-	box(geo, glass_mat, Vector3(sx, y, z), Vector3(0.08, h, w))
-	box(geo, trim, Vector3(sx + side * 0.02, y + h * 0.5 + 0.05, z), Vector3(0.14, 0.10, w + 0.22))
-	box(geo, trim, Vector3(sx + side * 0.05, y - h * 0.5 - 0.04, z), Vector3(0.24, 0.10, w + 0.30))
-	box(geo, trim, Vector3(sx + side * 0.02, y, z), Vector3(0.10, h, 0.05))
-	box(geo, trim, Vector3(sx + side * 0.02, y, z), Vector3(0.10, 0.05, w))
+	var glass_key := glass_for(glass_mat, x + side * 13.0, y, z + 7.0)
+	box(geo, glass_key, Vector3(sx, y, z), Vector3(0.08, h, w))
+	if glass_key == "glass" and w >= 0.6:
+		box(geo, "glass_glint", Vector3(sx + side * 0.045, y + h * 0.12, z - w * 0.18),
+			Vector3(0.012, h * 0.52, w * 0.20), Vector3(0.42, 0.0, 0.0))
 	for k: float in [-1.0, 1.0]:
-		box(geo, trim, Vector3(sx + side * 0.02, y, z + k * (w * 0.5 + 0.05)),
-			Vector3(0.14, h + 0.10, 0.10))
-		if not shutter.is_empty():
-			box(geo, shutter, Vector3(sx + side * 0.035, y, z + k * (w * 0.5 + 0.26)),
-				Vector3(0.06, h + 0.04, 0.32))
+		box(geo, trim, Vector3(sx + side * 0.035, y, z + k * (w * 0.5 + 0.075)),
+			Vector3(0.18, h + 0.24, 0.15))
+		box(geo, trim, Vector3(sx + side * 0.03, y - h * 0.5 + 0.02, z + k * (w * 0.5 + 0.155)),
+			Vector3(0.14, h * 0.62, 0.05))
+		box(geo, trim, Vector3(sx + side * 0.03, y + h * 0.5 - 0.06, z + k * (w * 0.5 + 0.155)),
+			Vector3(0.14, h * 0.62, 0.05))
+	box(geo, trim, Vector3(sx + side * 0.05, y + h * 0.5 + 0.085, z), Vector3(0.20, 0.12, w + 0.44))
+	box(geo, trim, Vector3(sx + side * 0.075, y + h * 0.5 + 0.165, z), Vector3(0.30, 0.06, w + 0.60))
+	box(geo, trim, Vector3(sx + side * 0.075, y - h * 0.5 - 0.045, z), Vector3(0.30, 0.10, w + 0.46))
+	box(geo, trim, Vector3(sx + side * 0.035, y - h * 0.5 - 0.125, z), Vector3(0.16, 0.07, w + 0.28))
+	box(geo, trim, Vector3(sx + side * 0.03, y, z), Vector3(0.08, h, 0.065))
+	box(geo, trim, Vector3(sx + side * 0.03, y + h * 0.10, z), Vector3(0.08, 0.06, w))
+	if not shutter.is_empty():
+		for k: float in [-1.0, 1.0]:
+			var sz := z + k * (w * 0.5 + 0.31)
+			box(geo, shutter, Vector3(sx + side * 0.045, y, sz), Vector3(0.06, h + 0.06, 0.36))
+			box(geo, trim, Vector3(sx + side * 0.08, y + h * 0.30, sz), Vector3(0.02, 0.035, 0.28))
+			box(geo, trim, Vector3(sx + side * 0.08, y - h * 0.30, sz), Vector3(0.02, 0.035, 0.28))
+			for hy: float in [-0.28, 0.28]:
+				box(geo, "iron", Vector3(sx + side * 0.06, y + h * hy, z + k * (w * 0.5 + 0.13)),
+					Vector3(0.05, 0.045, 0.10))
 
 
 ## Сегментная арка-архивольт над проёмом: count клинчатых камней по дуге эллипса

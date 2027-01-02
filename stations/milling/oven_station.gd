@@ -236,77 +236,204 @@ func _on_machine_crafted(machine_id: String) -> void:
 		_refresh_upgrade_visual()
 
 
-## Сухарорезка: дубовый столик с точеными ножками и нижней полкой, разделочный
-## щит из реек, чугунная стойка с шарниром и латунной шестернёй, рычаг с
-## ножом-гильотиной и деревянной рукоятью, буханка и нарезанные ломти.
+## Сухарорезка: дубовый столик с точеными ножками, проножками, царгами и нагелями,
+## нижняя полка с корзиной, буханками и мешочком муки; разделочный щит из реек с
+## торцевыми планками и желобком; чугунная стойка с шарниром, латунной шестернёй,
+## храповиком с собачкой и кривошипом; рычаг-гильотина с направляющими, обухом,
+## заклёпками, предохранителем и точёной рукоятью; буханка с надрезами и мукой,
+## двухцветные ломти с корочкой и крошки.
 func _build_upgrade_visual() -> Node3D:
 	var b := KvassModels.Builder.new()
 	var at := Vector3(-0.72, 0.0, 0.90)
-	# Столик: точеные ножки, царги и нижняя полка из трёх досок.
+	# Столик: фигурные точёные ножки с пояском и капителью.
 	for x: float in [-0.245, 0.245]:
 		for z: float in [-0.125, 0.125]:
 			b.lathe("dark", at + Vector3(x, 0.0, z), [Vector2(0.042, 0.0),
-				Vector2(0.042, 0.030), Vector2(0.034, 0.045), Vector2(0.031, 0.10),
-				Vector2(0.036, 0.30), Vector2(0.038, 0.50), Vector2(0.030, 0.55),
-				Vector2(0.030, 0.625), Vector2(0.042, 0.645), Vector2(0.042, 0.660)],
-				14, Vector3.ZERO, true, false)
+				Vector2(0.042, 0.028), Vector2(0.035, 0.044), Vector2(0.031, 0.070),
+				Vector2(0.040, 0.098), Vector2(0.030, 0.125), Vector2(0.027, 0.200),
+				Vector2(0.031, 0.265), Vector2(0.041, 0.300), Vector2(0.041, 0.326),
+				Vector2(0.029, 0.352), Vector2(0.026, 0.450), Vector2(0.031, 0.505),
+				Vector2(0.025, 0.540), Vector2(0.027, 0.590), Vector2(0.036, 0.622),
+				Vector2(0.042, 0.640), Vector2(0.042, 0.660)], 14, Vector3.ZERO, true, false)
+	# Царги под столешницей.
 	for z: float in [-0.125, 0.125]:
 		b.box("oak", at + Vector3(0.0, 0.635, z), Vector3(0.50, 0.050, 0.028))
 	for x: float in [-0.245, 0.245]:
 		b.box("oak", at + Vector3(x, 0.635, 0.0), Vector3(0.028, 0.050, 0.26))
 		b.box("oak", at + Vector3(x, 0.170, 0.0), Vector3(0.028, 0.030, 0.26))
+	# Точёные продольные проножки между передними и задними ножками.
+	for x: float in [-0.245, 0.245]:
+		b.lathe("dark", at + Vector3(x, 0.105, -0.125), [Vector2(0.015, 0.0),
+			Vector2(0.022, 0.030), Vector2(0.015, 0.060), Vector2(0.013, 0.125),
+			Vector2(0.022, 0.190), Vector2(0.015, 0.220), Vector2(0.022, 0.250)],
+			10, Vector3(90.0, 0.0, 0.0), false, false)
+	# Нагели в узлах царг и проножек.
+	for x: float in [-0.245, 0.245]:
+		for z: float in [-0.125, 0.125]:
+			b.cyl("oak_dark", at + Vector3(x + signf(x) * 0.016, 0.635, z),
+				0.008, 0.008, 0.012, 6, Vector3(0.0, 0.0, 90.0))
+			b.cyl("oak_dark", at + Vector3(x + signf(x) * 0.016, 0.170, z),
+				0.007, 0.007, 0.012, 6, Vector3(0.0, 0.0, 90.0))
+	for z: float in [-0.125, 0.125]:
+		for x: float in [-0.170, 0.170]:
+			b.cyl("oak_dark", at + Vector3(x, 0.635, z + signf(z) * 0.016),
+				0.008, 0.008, 0.012, 6, Vector3(90.0, 0.0, 0.0))
+	# Нижняя полка из трёх досок с передним бортиком.
 	for i in 3:
 		b.box("pine", at + Vector3(0.0, 0.195, -0.082 + 0.082 * float(i)),
-			Vector3(0.44, 0.020, 0.080))
-	# Столешница из трёх дубовых досок (верх на y = 0.705).
+			Vector3(0.44, 0.020, 0.078))
+	b.box("oak", at + Vector3(0.0, 0.207, 0.125), Vector3(0.44, 0.026, 0.012))
+	# Столешница из трёх дубовых досок с торцевыми планками (верх на y = 0.705).
 	for i in 3:
 		b.box("oak", at + Vector3(0.0, 0.6825, -0.119 + 0.119 * float(i)),
-			Vector3(0.62, 0.045, 0.118))
-	# Разделочный щит из пяти реек (верх на y = 0.731).
+			Vector3(0.62, 0.045, 0.116))
+	for x: float in [-0.310, 0.310]:
+		b.box("oak_dark", at + Vector3(x, 0.6825, 0.0), Vector3(0.016, 0.048, 0.356))
+	# Разделочный щит из пяти реек (верх на y = 0.731), торцевые рейки и желобок.
 	for i in 5:
 		b.box("oak" if i % 2 == 0 else "pine", at + Vector3(-0.184 + 0.092 * float(i), 0.718, 0.0),
 			Vector3(0.090, 0.026, 0.270))
-	# Чугунная подошва на столешнице, стойка и проушины шарнира.
+	for x: float in [-0.230, 0.230]:
+		b.box("oak_dark", at + Vector3(x, 0.720, 0.0), Vector3(0.020, 0.030, 0.278))
+		b.cyl("brass", at + Vector3(x, 0.720, 0.090), 0.006, 0.006, 0.010, 6, Vector3(90.0, 0.0, 0.0))
+		b.cyl("brass", at + Vector3(x, 0.720, -0.090), 0.006, 0.006, 0.010, 6, Vector3(90.0, 0.0, 0.0))
+	for x: float in [-0.188, 0.188]:
+		b.box("dark", at + Vector3(x, 0.7315, 0.0), Vector3(0.008, 0.004, 0.200))
+	for z: float in [-0.100, 0.100]:
+		b.box("dark", at + Vector3(0.0, 0.7315, z), Vector3(0.384, 0.004, 0.008))
+	# Чугунная подошва на столешнице с болтами, стойка с косынкой и проушины шарнира.
 	var hx := -0.266
 	var hy := 0.930
-	b.box("iron", at + Vector3(hx, 0.711, 0.0), Vector3(0.062, 0.012, 0.170))
-	for z: float in [-0.070, 0.070]:
-		b.ball("brass", at + Vector3(hx, 0.718, z), Vector3(0.007, 0.007, 0.007), 8, 4, false)
+	b.box("iron", at + Vector3(hx, 0.711, 0.0), Vector3(0.070, 0.012, 0.180))
+	for sx: float in [-0.024, 0.024]:
+		for z: float in [-0.074, 0.074]:
+			b.cyl("brass", at + Vector3(hx + sx, 0.721, z), 0.009, 0.009, 0.010, 6)
+	b.box("iron", at + Vector3(hx - 0.034, 0.774, 0.0), Vector3(0.014, 0.125, 0.070),
+		Vector3(0.0, 0.0, -34.0))
+	b.cyl("brass", at + Vector3(hx - 0.052, 0.735, 0.0), 0.007, 0.007, 0.078, 6, Vector3(90.0, 0.0, 0.0))
 	b.lathe("iron", at + Vector3(hx, 0.717, 0.0), [Vector2(0.036, 0.0), Vector2(0.036, 0.010),
 		Vector2(0.026, 0.018), Vector2(0.023, 0.190), Vector2(0.027, 0.214),
 		Vector2(0.034, 0.220), Vector2(0.034, 0.232)], 16, Vector3.ZERO, true, false)
 	var hinge := at + Vector3(hx, hy, 0.0)
 	for z: float in [-0.034, 0.034]:
 		b.box("iron", hinge + Vector3(0.0, -0.005, z), Vector3(0.050, 0.075, 0.018))
+		b.cyl("brass", hinge + Vector3(0.0, 0.0, z * 1.30), 0.021, 0.021, 0.012, 12, Vector3(90.0, 0.0, 0.0))
 	b.cyl("brass", hinge, 0.016, 0.016, 0.112, 14, Vector3(90.0, 0.0, 0.0))
 	b.ball("brass", hinge + Vector3(0.0, 0.0, -0.056), Vector3(0.018, 0.018, 0.012), 10, 4, false)
 	# Латунная шестерня на оси шарнира (спереди) с чугунной ступицей.
 	b.cyl("iron", hinge + Vector3(0.0, 0.0, 0.048), 0.022, 0.022, 0.036, 14, Vector3(90.0, 0.0, 0.0))
-	_upgrade_gear(b, "brass", hinge + Vector3(0.0, 0.0, 0.065), 0.044, 0.010, 0.020, 14)
+	_upgrade_gear(b, "brass", hinge + Vector3(0.0, 0.0, 0.065), 0.046, 0.011, 0.020, 16)
 	b.ball("steel", hinge + Vector3(0.0, 0.0, 0.076), Vector3(0.012, 0.012, 0.008), 10, 4, false)
-	# Рычаг (угол 22°), стальная гильотина с обухом и заклёпками.
+	# Храповик сзади: зубчатое колесо, собачка на шарнире-кронштейне и пружина.
+	_upgrade_gear(b, "steel", hinge + Vector3(0.0, 0.0, -0.060), 0.028, 0.009, 0.012, 10)
+	b.box("iron", hinge + Vector3(-0.052, 0.020, -0.056), Vector3(0.018, 0.032, 0.030))
+	b.box("iron", hinge + Vector3(-0.040, 0.004, -0.062), Vector3(0.052, 0.014, 0.012),
+		Vector3(0.0, 0.0, -50.0))
+	b.ball("brass", hinge + Vector3(-0.052, 0.020, -0.074), Vector3(0.010, 0.010, 0.008), 8, 4, false)
+	b.box("brass", hinge + Vector3(-0.036, 0.036, -0.066), Vector3(0.040, 0.006, 0.006),
+		Vector3(0.0, 0.0, -22.0))
+	# Рукоять-кривошип на переднем торце оси шестерни с точёной деревянной ручкой.
+	var crank_a := deg_to_rad(-120.0)
+	var crank_end := hinge + Vector3(cos(crank_a) * 0.070, sin(crank_a) * 0.070, 0.086)
+	b.box("iron", (hinge + Vector3(0.0, 0.0, 0.086) + crank_end) * 0.5,
+		Vector3(0.022, 0.086, 0.012), Vector3(0.0, 0.0, 150.0))
+	b.ball("brass", hinge + Vector3(0.0, 0.0, 0.086), Vector3(0.016, 0.016, 0.010), 10, 4, false)
+	b.cyl("brass", crank_end + Vector3(0.0, 0.0, 0.004), 0.018, 0.018, 0.014, 10, Vector3(90.0, 0.0, 0.0))
+	b.lathe("oak", crank_end + Vector3(0.0, 0.0, 0.010), [Vector2(0.012, 0.0),
+		Vector2(0.018, 0.008), Vector2(0.021, 0.030), Vector2(0.018, 0.060),
+		Vector2(0.012, 0.076), Vector2(0.016, 0.094), Vector2(0.012, 0.104)],
+		12, Vector3(90.0, 0.0, 0.0), true, true)
+	# Рычаг (угол 22°): балка, направляющие штанги, обух, гильотина.
 	var dir := Vector3(cos(deg_to_rad(22.0)), sin(deg_to_rad(22.0)), 0.0)
 	var perp := Vector3(dir.y, -dir.x, 0.0)
 	b.box("iron", hinge + dir * 0.230, Vector3(0.460, 0.050, 0.026), Vector3(0.0, 0.0, 22.0))
+	for z: float in [-0.054, 0.054]:
+		b.cyl("steel", hinge + dir * 0.240 + perp * 0.036 + Vector3(0.0, 0.0, z),
+			0.008, 0.008, 0.300, 8, Vector3(0.0, 0.0, -68.0))
+	for s: float in [0.085, 0.395]:
+		b.box("iron", hinge + dir * s + perp * 0.036, Vector3(0.034, 0.070, 0.138),
+			Vector3(0.0, 0.0, 22.0))
 	b.box("steel", hinge + dir * 0.250 + perp * 0.066, Vector3(0.330, 0.085, 0.010),
+		Vector3(0.0, 0.0, 22.0))
+	b.box("steel", hinge + dir * 0.250 + perp * 0.112, Vector3(0.330, 0.016, 0.004),
 		Vector3(0.0, 0.0, 22.0))
 	b.box("iron", hinge + dir * 0.250 + perp * 0.034, Vector3(0.340, 0.022, 0.026),
 		Vector3(0.0, 0.0, 22.0))
 	for s: float in [0.105, 0.200, 0.295, 0.390]:
 		b.ball("brass", hinge + dir * s + perp * 0.034 + Vector3(0.0, 0.0, 0.014),
 			Vector3(0.006, 0.006, 0.006), 8, 4, false)
-	# Деревянная рукоять с латунной обоймой на конце рычага.
+	# Предохранитель: дубовый башмак на режущей кромке и защёлка у шарнира.
+	b.box("oak_dark", hinge + dir * 0.250 + perp * 0.128, Vector3(0.270, 0.022, 0.024),
+		Vector3(0.0, 0.0, 22.0))
+	for s: float in [0.140, 0.360]:
+		b.box("brass", hinge + dir * s + perp * 0.118, Vector3(0.016, 0.036, 0.032),
+			Vector3(0.0, 0.0, 22.0))
+	b.tube("iron", [hinge + Vector3(-0.020, 0.040, 0.046), hinge + dir * 0.040 + Vector3(0.0, 0.030, 0.046),
+		hinge + dir * 0.085 + Vector3(0.0, 0.016, 0.046)], 0.006, 6)
+	b.ball("brass", hinge + dir * 0.085 + Vector3(0.0, 0.016, 0.056), Vector3(0.012, 0.012, 0.010), 8, 4, false)
+	# Деревянная рукоять с латунной обоймой и навершием на конце рычага.
 	b.cyl("brass", hinge + dir * 0.445, 0.024, 0.024, 0.034, 14, Vector3(0.0, 0.0, -68.0))
 	b.lathe("oak", hinge + dir * 0.440, [Vector2(0.024, 0.0), Vector2(0.030, 0.008),
-		Vector2(0.033, 0.040), Vector2(0.029, 0.090), Vector2(0.022, 0.118),
-		Vector2(0.012, 0.128)], 14, Vector3(0.0, 0.0, -68.0), true, true)
-	# Круглая буханка и четыре отрезанных ломтя (эллипсоиды, стоят на щите).
-	b.ball("bread", at + Vector3(-0.060, 0.787, 0.0), Vector3(0.082, 0.056, 0.056), 20, 10, false)
+		Vector2(0.034, 0.040), Vector2(0.031, 0.082), Vector2(0.024, 0.112),
+		Vector2(0.030, 0.126), Vector2(0.022, 0.148), Vector2(0.010, 0.156)],
+		14, Vector3(0.0, 0.0, -68.0), true, true)
+	b.cyl("brass", hinge + dir * 0.580, 0.016, 0.016, 0.014, 10, Vector3(0.0, 0.0, -68.0))
+	# Круглая буханка с надрезами и присыпкой мукой.
+	var loaf := at + Vector3(-0.085, 0.787, 0.0)
+	b.ball("bread", loaf, Vector3(0.082, 0.056, 0.056), 20, 10, false)
+	for i in 3:
+		b.box("oak_dark", loaf + Vector3(-0.036 + 0.036 * float(i), 0.050, 0.0),
+			Vector3(0.009, 0.010, 0.066), Vector3(0.0, -35.0 + 35.0 * float(i), 0.0))
+	for i in 6:
+		var fa := TAU * float(i) / 6.0
+		b.ball("paper", loaf + Vector3(cos(fa) * 0.040, 0.050 - absf(sin(fa)) * 0.012, sin(fa) * 0.026),
+			Vector3(0.016, 0.004, 0.012), 6, 3, false)
+	# Четыре ломтя: корка (bread) и светлый срез (linen), плюс крошки на щите.
 	for i in 4:
 		var sz := 0.020 + 0.012 * float(i % 2)
-		b.ball("bread", at + Vector3(0.060 + 0.040 * float(i), 0.785, sz),
-			Vector3(0.010, 0.054, 0.046), 18, 8, false)
+		var slice_center := at + Vector3(0.055 + 0.040 * float(i), 0.786, sz)
+		b.ball("bread", slice_center, Vector3(0.011, 0.054, 0.046), 14, 7, false)
+		b.ball("linen", slice_center, Vector3(0.0125, 0.047, 0.039), 14, 7, false)
+	for i in 9:
+		var ca := float(i) * 2.1
+		b.ball("bread", at + Vector3(0.045 + 0.028 * float(i % 5) + cos(ca) * 0.02,
+			0.7345, 0.055 * sin(ca)), Vector3(0.006, 0.004, 0.005), 5, 3, false)
+	# Полка: корзина с буханками и мешочек муки.
+	_upgrade_basket(b, "oak_light", at + Vector3(0.125, 0.205, 0.0))
+	_upgrade_sack(b, at + Vector3(-0.130, 0.205, -0.010), 0.92)
 	return KvassModels._finish(b, "UpgradeVisual")
+
+
+## Плетёная корзина с двумя буханками на нижней полке (стоит на origin.y).
+func _upgrade_basket(b: KvassModels.Builder, key: String, origin: Vector3) -> void:
+	b.lathe(key, origin, [Vector2(0.062, 0.0), Vector2(0.082, 0.012), Vector2(0.090, 0.045),
+		Vector2(0.086, 0.080), Vector2(0.078, 0.086), Vector2(0.074, 0.080),
+		Vector2(0.078, 0.045), Vector2(0.058, 0.012)], 14, Vector3.ZERO, true, false)
+	for hy: float in [0.026, 0.060]:
+		b.lathe("oak_dark", origin + Vector3(0.0, hy, 0.0), [Vector2(0.085, 0.0),
+			Vector2(0.091, 0.006), Vector2(0.085, 0.012)], 14, Vector3.ZERO, false, false)
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		b.box("oak_dark", origin + Vector3(sin(a) * 0.084, 0.045, cos(a) * 0.084),
+			Vector3(0.010, 0.072, 0.010), Vector3(0.0, rad_to_deg(a), 0.0))
+	b.tube("oak_dark", [origin + Vector3(-0.080, 0.074, 0.0), origin + Vector3(-0.052, 0.112, 0.0),
+		origin + Vector3(0.052, 0.112, 0.0), origin + Vector3(0.080, 0.074, 0.0)], 0.008, 6)
+	b.ball("bread", origin + Vector3(-0.026, 0.078, 0.004), Vector3(0.046, 0.030, 0.038), 12, 6, false)
+	b.ball("bread", origin + Vector3(0.036, 0.074, -0.006), Vector3(0.040, 0.028, 0.034), 12, 6, false)
+
+
+## Мешочек муки с перевязкой и присыпкой (стоит на origin.y).
+func _upgrade_sack(b: KvassModels.Builder, origin: Vector3, scale: float) -> void:
+	b.lathe("linen", origin, [Vector2(0.050 * scale, 0.0), Vector2(0.064 * scale, 0.020),
+		Vector2(0.066 * scale, 0.066), Vector2(0.052 * scale, 0.096),
+		Vector2(0.024 * scale, 0.110)], 10, Vector3.ZERO, true, false)
+	b.lathe("leather", origin + Vector3(0.0, 0.102, 0.0), [Vector2(0.020, 0.0),
+		Vector2(0.030, 0.008), Vector2(0.020, 0.016)], 10, Vector3.ZERO, false, false)
+	b.lathe("linen", origin + Vector3(0.0, 0.114, 0.0), [Vector2(0.018, 0.0),
+		Vector2(0.034, 0.018), Vector2(0.022, 0.032)], 10, Vector3.ZERO, true, false)
+	b.ball("paper", origin + Vector3(0.004, 0.146, 0.0), Vector3(0.022, 0.012, 0.022), 8, 4, false)
+	b.box("paper", origin + Vector3(0.0, 0.050, 0.060 * scale), Vector3(0.060, 0.034, 0.008))
+	b.box("red", origin + Vector3(0.0, 0.050, 0.065 * scale), Vector3(0.036, 0.008, 0.004))
 
 
 ## Зубчатое колесо в плоскости XY (ось Z): root_r — радиус впадин, tooth_h —

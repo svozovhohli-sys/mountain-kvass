@@ -45,6 +45,7 @@ extends MinigameBase
 ## плашки не требует.
 
 const HaggleScript := preload("res://ui/haggle_minigame.gd")
+const KvassThemeScript := preload("res://ui/kvass_theme.gd")
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
 const ValleyContractsScript := preload("res://core/contracts.gd")
 const ExportOrdersScript := preload("res://core/export_orders.gd")
@@ -123,7 +124,7 @@ const GRAIN_MIN_FACTOR := 0.7
 
 const ICON_PX := 64
 const CARD_MIN_WIDTH := 392.0
-const CARD_BG := Color(0.125, 0.135, 0.155, 1.0)
+const CARD_BG := Color(0.10, 0.088, 0.072, 1.0)
 const SELL_ACCENT := Color(0.46, 0.72, 0.5)
 const MARKET_ACCENT := Color(0.78, 0.66, 0.36)
 const DISABLED_ACCENT := Color(0.36, 0.36, 0.38)
@@ -138,11 +139,11 @@ const BOX_SEPARATION := 8
 const CARD_SEPARATION := 8
 const CARD_PAD_X := 10.0
 const CARD_PAD_Y := 8.0
-const TITLE_FONT_SIZE := 20
-const MONEY_FONT_SIZE := 14
-const SECTION_FONT_SIZE := 15
-const HINT_FONT_SIZE := 13
-const STATUS_FONT_SIZE := 13
+const TITLE_FONT_SIZE := 24
+const MONEY_FONT_SIZE := 16
+const SECTION_FONT_SIZE := 16
+const HINT_FONT_SIZE := 14
+const STATUS_FONT_SIZE := 14
 ## Покупки дороже этой суммы и «Продать все» спрашивают подтверждение.
 const CONFIRM_PRICE := 10000
 const ICON_DEFAULT_PX := 56
@@ -1012,6 +1013,8 @@ func _consume(item_id: String, qty: int) -> bool:
 
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if theme == null:
+		theme = KvassThemeScript.get_theme()
 
 	var dim := ColorRect.new()
 	dim.color = Color(0.05, 0.06, 0.07, 0.5)
@@ -1194,7 +1197,7 @@ func _build_confirm_layer() -> void:
 	box.add_theme_constant_override("separation", 12)
 	margin.add_child(box)
 
-	_confirm_label = _make_label("", 15, Color(0.96, 0.93, 0.85), true)
+	_confirm_label = _make_label("", 16, Color(0.96, 0.93, 0.85), true)
 	_confirm_label.custom_minimum_size = Vector2(400, 0)
 	box.add_child(_confirm_label)
 
@@ -1490,7 +1493,7 @@ func _add_sell_card(
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 
-	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(title, 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(subtitle, HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label("%s ₽ · у вас: %d" % [format_money(price), have], STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 	if haggle_action.is_valid() and not has_self_checkout():
@@ -1717,7 +1720,7 @@ func _add_forest_card(good: Dictionary) -> void:
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 
-	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(_item_name(item_id), 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label("Скупка: %s ₽ за шт." % format_money(price), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label("у вас: %d" % have, STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 
@@ -1756,7 +1759,7 @@ func _add_infusion_card(kind: String) -> void:
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 
-	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(String(data["name"]), 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(
 		"Нужно: %s ×1 + %s ×1" % [_item_name(BOTTLE), _item_name(ingredient)],
 		HINT_FONT_SIZE,
@@ -1809,7 +1812,7 @@ func _add_self_checkout_card() -> void:
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 
-	info.add_child(_make_label(String(data["name"]), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(String(data["name"]), 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(String(data.get("description", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	if owned:
 		info.add_child(_make_label("Куплено · продажа без торга", STATUS_FONT_SIZE, Color(0.66, 0.9, 0.62)))
@@ -1847,7 +1850,7 @@ func _add_supply_card(good: Dictionary) -> void:
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
 
-	info.add_child(_make_label(_item_name(item_id), 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(_item_name(item_id), 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(_used_by_text(item_id), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label("%s ₽ · у вас: %d" % [format_money(price), have], STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 
@@ -2156,7 +2159,7 @@ func _add_upgrade_card(icon_kind: String, title: String, description: String,
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 2)
 	row.add_child(info)
-	info.add_child(_make_label(title, 14, Color(0.96, 0.93, 0.85)))
+	info.add_child(_make_label(title, 16, Color(0.96, 0.93, 0.85)))
 	info.add_child(_make_label(description, HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 	info.add_child(_make_label(cost_text, STATUS_FONT_SIZE, Color(0.88, 0.92, 0.66)))
 	if has_button and action.is_valid():
@@ -2193,7 +2196,7 @@ func _render_recipes() -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_constant_override("separation", 2)
 		row.add_child(info)
-		info.add_child(_make_label(String(entry["name"]), 14, Color(0.96, 0.93, 0.85)))
+		info.add_child(_make_label(String(entry["name"]), 16, Color(0.96, 0.93, 0.85)))
 		info.add_child(_make_label(String(entry.get("description", "")), HINT_FONT_SIZE, Color(0.72, 0.76, 0.7), true))
 		var cost_text := "Куплено" if owned else "%s ₽" % format_money(price)
 		if locked:

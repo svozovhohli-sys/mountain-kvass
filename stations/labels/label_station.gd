@@ -126,49 +126,108 @@ func ready_bottle_count(_player: Node = null) -> int:
 
 func _build_upgrade_visual() -> void:
 	var b := KvassModels.Builder.new()
-	# Дубовая подставка (низ на y = -0.005: доска стола 0.845, коврик 0.85).
-	b.box("oak", Vector3(0.0, 0.005, -0.005), Vector3(0.200, 0.020, 0.200))
-	b.box("iron", Vector3(0.0, 0.022, -0.005), Vector3(0.172, 0.014, 0.176))
+	# Станина: точёные фигурные ножки, плита с латунной окантовкой и винтами.
+	for fx: float in [-0.070, 0.070]:
+		for fz: float in [-0.060, 0.060]:
+			b.lathe("iron", Vector3(fx, 0.0, fz), [Vector2(0.024, 0.0), Vector2(0.027, 0.006),
+				Vector2(0.018, 0.015), Vector2(0.016, 0.025), Vector2(0.023, 0.031)],
+				10, Vector3.ZERO, true, true)
+	b.box("oak", Vector3(0.0, 0.030, 0.0), Vector3(0.200, 0.022, 0.184))
+	b.box("iron", Vector3(0.0, 0.021, 0.0), Vector3(0.164, 0.012, 0.150))
+	for bz: float in [-0.0925, 0.0925]:
+		b.box("brass", Vector3(0.0, 0.031, bz), Vector3(0.180, 0.009, 0.005))
+	for bx: float in [-0.1002, 0.1002]:
+		b.box("brass", Vector3(bx, 0.031, 0.0), Vector3(0.005, 0.009, 0.170))
 	for sx: float in [-1.0, 1.0]:
-		b.cyl("brass", Vector3(sx * 0.068, 0.031, 0.072), 0.009, 0.009, 0.010, 10)
-		b.cyl("brass", Vector3(sx * 0.068, 0.031, -0.075), 0.009, 0.009, 0.010, 10)
-	# Стопка чистых этикеток под штампом.
+		b.cyl("brass", Vector3(sx * 0.086, 0.043, 0.076), 0.010, 0.010, 0.005, 8)
+		b.cyl("brass", Vector3(sx * 0.086, 0.043, -0.076), 0.010, 0.010, 0.005, 8)
+	# Латунная табличка с заклёпками на переднем торце плиты.
+	b.box("brass", Vector3(0.0, 0.030, 0.0962), Vector3(0.070, 0.012, 0.004))
+	for nx: float in [-0.028, 0.028]:
+		b.ball("steel", Vector3(nx, 0.030, 0.099), Vector3(0.004, 0.004, 0.002), 5, 2)
+	# Станина-скоба пресса (смещена влево): две стойки, траверса, латунные щёчки.
+	for ux: float in [-0.086, -0.018]:
+		b.box("iron", Vector3(ux, 0.126, -0.079), Vector3(0.030, 0.190, 0.026))
+		var px := ux + (-0.019 if ux < -0.05 else 0.019)
+		b.box("brass", Vector3(px, 0.130, -0.079), Vector3(0.005, 0.115, 0.022))
+		for ry: float in [0.086, 0.130, 0.174]:
+			b.ball("steel", Vector3(px + signf(px) * 0.003, ry, -0.079), Vector3(0.006, 0.006, 0.006), 5, 2)
+	b.box("iron", Vector3(-0.052, 0.225, -0.036), Vector3(0.104, 0.032, 0.112))
+	b.box("iron", Vector3(-0.052, 0.209, -0.036), Vector3(0.088, 0.010, 0.092))
+	for rx: float in [-0.094, -0.010]:
+		for ry: float in [0.219, 0.231]:
+			b.ball("brass", Vector3(rx, ry, 0.022), Vector3(0.007, 0.007, 0.006), 5, 2)
+	# Прижимная плита: стальная колодка, латунная подошва, красная подушка штампа,
+	# направляющие штыри с латунными втулками и винт с гайкой на траверсе.
+	for gx: float in [-0.088, -0.016]:
+		b.cyl("steel", Vector3(gx, 0.155, -0.012), 0.007, 0.007, 0.125, 8)
+		b.cyl("brass", Vector3(gx, 0.214, -0.012), 0.013, 0.013, 0.024, 10)
+	b.cyl("steel", Vector3(-0.052, 0.160, 0.0), 0.015, 0.015, 0.128, 10)
+	b.cyl("brass", Vector3(-0.052, 0.203, 0.0), 0.024, 0.024, 0.012, 12)
+	b.lathe("brass", Vector3(-0.052, 0.241, 0.0), [Vector2(0.030, 0.0), Vector2(0.030, 0.012),
+		Vector2(0.020, 0.018), Vector2(0.020, 0.028), Vector2(0.0, 0.028)], 12, Vector3.ZERO, true, false)
+	b.box("iron", Vector3(-0.052, 0.082, 0.0), Vector3(0.058, 0.024, 0.060))
+	b.box("brass", Vector3(-0.052, 0.064, 0.0), Vector3(0.050, 0.010, 0.052))
+	b.box("red", Vector3(-0.052, 0.0545, 0.0), Vector3(0.042, 0.009, 0.044))
+	# Рычаг с точёной рукоятью и тягой к прижимной плите.
+	b.box("iron", Vector3(0.008, 0.243, -0.040), Vector3(0.030, 0.018, 0.052))
+	for ez: float in [-0.055, -0.025]:
+		b.box("iron", Vector3(0.018, 0.256, ez), Vector3(0.026, 0.042, 0.009))
+	b.cyl("brass", Vector3(0.019, 0.270, -0.040), 0.011, 0.011, 0.050, 10, Vector3(90.0, 0.0, 0.0))
+	b.box("steel", Vector3(0.020, 0.2785, 0.024), Vector3(0.016, 0.020, 0.132), Vector3(-7.6, 0.0, 0.0))
+	b.lathe("oak", Vector3(0.020, 0.279, 0.086), [Vector2(0.0, 0.0), Vector2(0.014, 0.0),
+		Vector2(0.019, 0.008), Vector2(0.021, 0.024), Vector2(0.018, 0.040), Vector2(0.0, 0.046)],
+		12, Vector3(82.4, 0.0, 0.0), false, false)
+	b.ball("brass", Vector3(0.020, 0.273, 0.026), Vector3(0.012, 0.012, 0.012), 6, 3)
+	b.box("brass", Vector3(-0.029, 0.102, 0.012), Vector3(0.014, 0.022, 0.018))
+	b.tube("steel", [Vector3(0.020, 0.272, 0.026), Vector3(-0.029, 0.106, 0.012)], 0.008, 6)
+	b.ball("brass", Vector3(-0.029, 0.106, 0.012), Vector3(0.012, 0.012, 0.012), 6, 3)
+	# Катушка с лентой этикеток в скобе между стойками: ось, бумажный рулон,
+	# рисунки на торце, лента вниз к плите, ролик-подача и напечатанные этикетки.
+	b.box("iron", Vector3(-0.052, 0.152, -0.080), Vector3(0.100, 0.030, 0.020))
+	b.cyl("brass", Vector3(-0.052, 0.152, -0.044), 0.007, 0.007, 0.056, 8, Vector3(90.0, 0.0, 0.0))
+	b.ball("brass", Vector3(-0.052, 0.152, -0.014), Vector3(0.011, 0.011, 0.011), 6, 3)
+	b.lathe("paper", Vector3(-0.052, 0.152, -0.064), [Vector2(0.0, 0.0), Vector2(0.031, 0.002),
+		Vector2(0.034, 0.010), Vector2(0.034, 0.030), Vector2(0.031, 0.038), Vector2(0.0, 0.040)],
+		16, Vector3(90.0, 0.0, 0.0), true, true)
+	for i in 4:
+		var ra := TAU * float(i) / 4.0 + 0.4
+		var rp := Vector3(-0.052 + cos(ra) * 0.019, 0.152 + sin(ra) * 0.019, -0.0222)
+		b.box("paper", rp, Vector3(0.015, 0.012, 0.003), Vector3(0.0, 0.0, rad_to_deg(ra)))
+		b.box("red" if i % 2 == 0 else "ochre", rp + Vector3(0.0, 0.0, 0.002),
+			Vector3(0.011, 0.003, 0.002), Vector3(0.0, 0.0, rad_to_deg(ra)))
+	var tape_a := Vector3(-0.052, 0.118, -0.026)
+	var tape_c := Vector3(-0.052, 0.049, -0.010)
+	var tape_basis := Basis.looking_at((tape_c - tape_a).normalized(), Vector3.BACK)
+	b.box("paper", (tape_a + tape_c) * 0.5, Vector3(0.046, 0.004, tape_a.distance_to(tape_c)),
+		tape_basis.get_euler() * (180.0 / PI))
+	b.box("paper", Vector3(0.002, 0.0465, 0.0), Vector3(0.168, 0.003, 0.044))
+	b.box("paper", Vector3(0.088, 0.050, 0.0), Vector3(0.012, 0.003, 0.044), Vector3(0.0, 0.0, 38.0))
+	# Напечатанные этикетки на ленте (свежая — сразу справа от плиты).
+	for li in 3:
+		var lx: float = [-0.006, 0.050, 0.074][li]
+		var ink: String = ["red", "ochre", "green"][li]
+		b.box("paper", Vector3(lx, 0.0492, 0.0), Vector3(0.022, 0.003, 0.032))
+		b.box(ink, Vector3(lx, 0.0512, -0.010), Vector3(0.022, 0.002, 0.007))
+		b.box("soot", Vector3(lx - 0.002, 0.0512, 0.003), Vector3(0.013, 0.002, 0.004))
+		b.box("soot", Vector3(lx - 0.004, 0.0512, 0.010), Vector3(0.009, 0.002, 0.003))
+	# Латунный подающий ролик с прижимными стойками.
+	b.cyl("brass", Vector3(0.028, 0.059, 0.0), 0.008, 0.008, 0.054, 10, Vector3(90.0, 0.0, 0.0))
+	for pz: float in [-0.030, 0.030]:
+		b.box("brass", Vector3(0.028, 0.050, pz), Vector3(0.012, 0.020, 0.006))
+	# Стопка готовых этикеток и две готовые бутылочки с этикетками.
 	for i in 5:
-		b.box("paper", Vector3(0.0, 0.0308 + 0.0036 * float(i), -0.018),
-			Vector3(0.100, 0.0034, 0.070), Vector3(0.0, 3.0 * float(i % 3) - 3.0, 0.0))
-	# Латунный лоток с красной штемпельной подушкой на переднем крае.
-	b.box("brass", Vector3(0.0, 0.032, 0.058), Vector3(0.112, 0.006, 0.050))
-	for sz: float in [-1.0, 1.0]:
-		b.box("brass", Vector3(0.0, 0.042, 0.058 + sz * 0.022), Vector3(0.112, 0.014, 0.006))
-	for sx: float in [-1.0, 1.0]:
-		b.box("brass", Vector3(sx * 0.053, 0.042, 0.058), Vector3(0.006, 0.014, 0.038))
-	b.box("red", Vector3(0.0, 0.039, 0.058), Vector3(0.098, 0.008, 0.036))
-	# Задние стойки станины и траверса.
-	for sx: float in [-1.0, 1.0]:
-		b.lathe("iron", Vector3(sx * 0.052, 0.029, -0.078), [Vector2(0.020, 0.0),
-			Vector2(0.020, 0.008), Vector2(0.013, 0.014), Vector2(0.011, 0.060),
-			Vector2(0.011, 0.125), Vector2(0.016, 0.136), Vector2(0.016, 0.150),
-			Vector2(0.012, 0.154)], 12, Vector3.ZERO, true, true)
-	b.box("iron", Vector3(0.0, 0.190, -0.045), Vector3(0.150, 0.026, 0.090))
-	# Латунная гайка, винт с резьбой и вороток с точёными рукоятями.
-	b.lathe("brass", Vector3(0.0, 0.203, -0.020), [Vector2(0.028, 0.0), Vector2(0.028, 0.010),
-		Vector2(0.020, 0.016), Vector2(0.020, 0.024)], 14, Vector3.ZERO, false, true)
-	var thread: Array = []
-	for i in 10:
-		thread.append(Vector2(0.0095, 0.010 * float(i)))
-		thread.append(Vector2(0.0135, 0.010 * float(i) + 0.005))
-	thread.append(Vector2(0.0135, 0.097))
-	b.lathe("brass", Vector3(0.0, 0.080, -0.020), thread, 12, Vector3.ZERO, false, false)
-	b.cyl("steel", Vector3(0.0, 0.218, -0.020), 0.011, 0.011, 0.030, 12)
-	b.cyl("steel", Vector3(0.0, 0.232, -0.020), 0.008, 0.008, 0.160, 10, Vector3(0.0, 0.0, 90.0))
-	b.cyl("brass", Vector3(0.0, 0.228, -0.020), 0.020, 0.020, 0.022, 14)
-	for sx: float in [-1.0, 1.0]:
-		b.lathe("pine", Vector3(sx * 0.038, 0.232, -0.020), [Vector2(0.015, 0.0),
-			Vector2(0.019, 0.008), Vector2(0.021, 0.022), Vector2(0.019, 0.036),
-			Vector2(0.015, 0.044)], 14, Vector3(0.0, 0.0, -sx * 90.0), true, true)
-	# Штемпельная головка: стальная колодка и красная подушка штампа.
-	b.box("iron", Vector3(0.0, 0.074, -0.020), Vector3(0.104, 0.016, 0.072))
-	b.box("red", Vector3(0.0, 0.060, -0.020), Vector3(0.086, 0.010, 0.056))
+		b.box("paper", Vector3(0.026, 0.0435 + 0.0038 * float(i), 0.072),
+			Vector3(0.044, 0.0034, 0.030), Vector3(0.0, 3.0 * float(i % 3) - 3.0, 0.0))
+	b.box("red", Vector3(0.026, 0.0635, 0.062), Vector3(0.044, 0.0016, 0.007), Vector3(0.0, 3.0, 0.0))
+	b.box("soot", Vector3(0.024, 0.0638, 0.074), Vector3(0.028, 0.0014, 0.005), Vector3(0.0, 3.0, 0.0))
+	for bpos: Vector3 in [Vector3(0.074, 0.041, 0.034), Vector3(0.052, 0.041, 0.052)]:
+		b.lathe("amber", bpos, [Vector2(0.0, 0.0), Vector2(0.013, 0.0), Vector2(0.014, 0.006),
+			Vector2(0.014, 0.042), Vector2(0.010, 0.056), Vector2(0.0075, 0.066),
+			Vector2(0.0075, 0.072), Vector2(0.009, 0.074)], 10, Vector3.ZERO, false, true)
+		b.cyl("paper", bpos + Vector3(0.0, 0.026, 0.0), 0.0146, 0.0146, 0.024, 10)
+		b.box("red", bpos + Vector3(0.0, 0.026, 0.0142), Vector3(0.016, 0.005, 0.002))
+		b.cyl("brass", bpos + Vector3(0.0, 0.076, 0.0), 0.008, 0.008, 0.007, 8)
 	# Собранные KvassModels меши (по ноде на материал) сливаем в 2 поверхности.
 	var source := KvassModels._finish(b, "UpgradeVisual")
 	_bake_parts = {}

@@ -29,6 +29,7 @@ extends Control
 @onready var quit_button: Button = $Panel/Margin/VBox/QuitButton
 
 const ShopCatalogScript := preload("res://data/shop_catalog.gd")
+const KvassThemeScript := preload("res://ui/kvass_theme.gd")
 
 ## Подсказка на заблокированных пресетах: на GL Compatibility High/Ultra
 ## молча игнорируются (SDFGI/SSIL/volumetric), поэтому кнопки выключены
@@ -62,6 +63,8 @@ var _controls_layer: Control = null
 
 func _ready() -> void:
 	add_to_group("pause_menu")
+	if theme == null:
+		theme = KvassThemeScript.get_theme()
 	resume_button.pressed.connect(close)
 	save_button.pressed.connect(_on_save_pressed)
 	load_button.pressed.connect(_on_load_pressed)

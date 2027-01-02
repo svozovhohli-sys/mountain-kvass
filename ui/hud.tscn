@@ -1,6 +1,13 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://ui/hud.gd" id="1_hud"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debt_fill"]
+bg_color = Color(0.94, 0.64, 0.34, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [node name="HUD" type="CanvasLayer"]
 process_mode = 3
@@ -39,16 +46,13 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -260.0
-offset_top = 20.0
-offset_right = 260.0
-offset_bottom = 74.0
+offset_left = -320.0
+offset_top = 26.0
+offset_right = 320.0
+offset_bottom = 78.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 0.96, 0.85, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 autowrap_mode = 2
@@ -61,115 +65,151 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -260.0
-offset_top = 76.0
-offset_right = 260.0
-offset_bottom = 102.0
+offset_left = -320.0
+offset_top = 82.0
+offset_right = 320.0
+offset_bottom = 108.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_colors/font_color = Color(0.85, 0.9, 1, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.86, 0.88, 0.84, 1)
+theme_override_font_sizes/font_size = 14
 horizontal_alignment = 1
 autowrap_mode = 2
 clip_text = true
 
-[node name="StatsBox" type="VBoxContainer" parent="Root"]
+[node name="StatsCard" type="Panel" parent="Root"]
 layout_mode = 1
-offset_left = 18.0
-offset_top = 12.0
-offset_right = 360.0
-offset_bottom = 200.0
+offset_left = 14.0
+offset_top = 14.0
+offset_right = 334.0
+offset_bottom = 154.0
 mouse_filter = 2
-theme_override_constants/separation = 0
+
+[node name="StatsBox" type="Control" parent="Root"]
+layout_mode = 1
+offset_left = 14.0
+offset_top = 14.0
+offset_right = 334.0
+offset_bottom = 154.0
+mouse_filter = 2
 
 [node name="DayLabel" type="Label" parent="Root/StatsBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.94, 0.82, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 15
+layout_mode = 0
+offset_left = 14.0
+offset_top = 10.0
+offset_right = 180.0
+offset_bottom = 36.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 18
 text = "День 1"
 clip_text = true
 
-[node name="ActLabel" type="Label" parent="Root/StatsBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.86, 0.8, 0.66, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 12
-text = "Акт I — Первый ковш"
-clip_text = true
-
 [node name="TimeLabel" type="Label" parent="Root/StatsBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.94, 0.82, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 13
+layout_mode = 0
+offset_left = 200.0
+offset_top = 10.0
+offset_right = 306.0
+offset_bottom = 36.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94, 0.73, 0.33, 1)
+theme_override_font_sizes/font_size = 18
 text = "07:12"
+horizontal_alignment = 2
 clip_text = true
 
 [node name="MoneyLabel" type="Label" parent="Root/StatsBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.78, 0.92, 0.7, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 14
+layout_mode = 0
+offset_left = 14.0
+offset_top = 42.0
+offset_right = 306.0
+offset_bottom = 68.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.72, 0.9, 0.62, 1)
+theme_override_font_sizes/font_size = 18
 text = "Деньги: 0 ₽"
 clip_text = true
 
 [node name="DebtLabel" type="Label" parent="Root/StatsBox"]
 visible = false
-layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.72, 0.66, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
+layout_mode = 0
+offset_left = 14.0
+offset_top = 72.0
+offset_right = 306.0
+offset_bottom = 94.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94, 0.56, 0.46, 1)
 theme_override_font_sizes/font_size = 14
 text = "Долг: 1 000 000 ₽"
 clip_text = true
 
 [node name="DebtStageLabel" type="Label" parent="Root/StatsBox"]
 visible = false
-layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.9, 0.78, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 3
-theme_override_font_sizes/font_size = 12
+layout_mode = 0
+offset_left = 14.0
+offset_top = 95.0
+offset_right = 306.0
+offset_bottom = 115.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.76, 0.7, 0.58, 1)
+theme_override_font_sizes/font_size = 14
 text = "Этап 1: 0 / 10 000 ₽"
 clip_text = true
 
+[node name="DebtProgress" type="ProgressBar" parent="Root/StatsBox"]
+visible = false
+layout_mode = 0
+offset_left = 14.0
+offset_top = 120.0
+offset_right = 306.0
+offset_bottom = 128.0
+mouse_filter = 2
+theme_override_styles/fill = SubResource("StyleBoxFlat_debt_fill")
+value = 0.0
+show_percentage = false
+
 [node name="DebtTotalLabel" type="Label" parent="Root/StatsBox"]
 visible = false
-layout_mode = 2
+layout_mode = 0
+offset_right = 40.0
+offset_bottom = 23.0
+mouse_filter = 2
 theme_override_colors/font_color = Color(0.7, 0.7, 0.66, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 3
-theme_override_font_sizes/font_size = 11
+theme_override_font_sizes/font_size = 14
 text = "Всего долг: 1 000 000 ₽"
+
+[node name="ActLabel" type="Label" parent="Root/StatsBox"]
+visible = false
+layout_mode = 0
+offset_top = 10.0
+offset_right = 120.0
+offset_bottom = 30.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.86, 0.8, 0.66, 1)
+theme_override_font_sizes/font_size = 14
+text = "Акт I — Первый ковш"
 clip_text = true
 
 [node name="PerfBox" type="PanelContainer" parent="Root"]
+visible = false
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -238.0
-offset_top = 12.0
+offset_left = -234.0
+offset_top = 14.0
 offset_right = -14.0
-offset_bottom = 118.0
+offset_bottom = 136.0
 grow_horizontal = 0
 mouse_filter = 2
 
 [node name="Margin" type="MarginContainer" parent="Root/PerfBox"]
 layout_mode = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 8
-theme_override_constants/margin_top = 4
-theme_override_constants/margin_right = 8
-theme_override_constants/margin_bottom = 4
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
 
 [node name="Lines" type="VBoxContainer" parent="Root/PerfBox/Margin"]
 layout_mode = 2
@@ -178,65 +218,110 @@ theme_override_constants/separation = 0
 
 [node name="FpsLabel" type="Label" parent="Root/PerfBox/Margin/Lines"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 13
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.82, 0.9, 0.94, 1)
+theme_override_font_sizes/font_size = 14
 text = "FPS: --"
 
 [node name="MsLabel" type="Label" parent="Root/PerfBox/Margin/Lines"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 13
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.82, 0.9, 0.94, 1)
+theme_override_font_sizes/font_size = 14
 text = "ms: --"
 
 [node name="DrawLabel" type="Label" parent="Root/PerfBox/Margin/Lines"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 13
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.82, 0.9, 0.94, 1)
+theme_override_font_sizes/font_size = 14
 text = "Draw calls: --"
 
 [node name="TrisLabel" type="Label" parent="Root/PerfBox/Margin/Lines"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 13
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.82, 0.9, 0.94, 1)
+theme_override_font_sizes/font_size = 14
 text = "Tris: --"
 
 [node name="PresetLabel" type="Label" parent="Root/PerfBox/Margin/Lines"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.85, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 13
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.82, 0.9, 0.94, 1)
+theme_override_font_sizes/font_size = 14
 text = "Preset: --"
 
 [node name="Notifications" type="VBoxContainer" parent="Root"]
 layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -374.0
+offset_top = 14.0
+offset_right = -14.0
+offset_bottom = 270.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+alignment = 0
+
+[node name="QuestCard" type="Panel" parent="Root"]
+layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 18.0
-offset_top = -320.0
-offset_right = 420.0
-offset_bottom = -170.0
+offset_left = 14.0
+offset_top = -136.0
+offset_right = 498.0
+offset_bottom = -14.0
 grow_vertical = 0
 mouse_filter = 2
-alignment = 2
+
+[node name="QuestTitle" type="Label" parent="Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 30.0
+offset_top = -126.0
+offset_right = 482.0
+offset_bottom = -106.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94, 0.73, 0.33, 1)
+theme_override_font_sizes/font_size = 14
+text = "ДЕЛО"
+clip_text = true
 
 [node name="QuestLabel" type="Label" parent="Root"]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 18.0
-offset_top = -160.0
-offset_right = 600.0
-offset_bottom = -14.0
+offset_left = 30.0
+offset_top = -102.0
+offset_right = 482.0
+offset_bottom = -46.0
 grow_vertical = 0
 mouse_filter = 2
-theme_override_colors/font_color = Color(1, 0.92, 0.74, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 15
+theme_override_font_sizes/font_size = 18
 text = "Дело: -"
 autowrap_mode = 2
-vertical_alignment = 2
+clip_text = true
+
+[node name="QuestProgress" type="ProgressBar" parent="Root"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 30.0
+offset_top = -38.0
+offset_right = 482.0
+offset_bottom = -28.0
+grow_vertical = 0
+mouse_filter = 2
+value = 0.0
+show_percentage = false
 
 [node name="CarriedLabel" type="Label" parent="Root"]
 layout_mode = 1
@@ -245,17 +330,15 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -220.0
-offset_top = -46.0
-offset_right = 220.0
-offset_bottom = -16.0
+offset_left = -300.0
+offset_top = -48.0
+offset_right = 300.0
+offset_bottom = -18.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.9, 0.7, 1)
-theme_override_colors/font_outline_color = Color(0, 0, 0, 0.8)
-theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 15
+theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 
 [node name="FadeRect" type="ColorRect" parent="Root"]

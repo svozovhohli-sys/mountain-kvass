@@ -12,9 +12,9 @@ const DEFAULT_PRESET := "medium"
 ## (KvassModels.make_mountain_ring_mesh, гребень на 115 м, внешний склон на 130 м)
 ## должен попадать в кадр на любом пресете, иначе долина «обрывается» в туман.
 const SKYLINE_FAR := 280.0
-## Группа травяного поля (MultiMesh). Пресет «Низкие» уменьшает у него
-## visible_instance_count: трава — самый массовый декор долины, и треть пучков
-## можно убрать без потери картинки. Имя повторено в world/valley/valley_builder.gd.
+## Поле травы уменьшает visible_instance_count только на «Низких» (0.75 —
+## дальняя четверть пучков уходит, двор остаётся плотным).
+## Имя повторено в world/valley/valley_builder.gd.
 const GRASS_FIELD_GROUP := "grass_field"
 ## Идентификаторы рендер-метода. Ultra — только для Forward+: SDFGI/SSIL/
 ## volumetric на GL Compatibility молча игнорируются, а 4× MSAA и теневой атлас
@@ -88,8 +88,9 @@ const ULTRA_HINTS: Array[String] = [
 ##                            FSR — только Forward+; на GL откатывается к bilinear;
 ##   grass_density          — доля пучков травы, которые рисуются (1.0 — все).
 ##                            Трава — самый массовый MultiMesh: на «Низких»
-##                            половина пучков уходит, поле остаётся плотным
-##                            вблизи и редеет к горизонту, где его съедает туман.
+##                            четверть дальних пучков уходит, поле остаётся
+##                            плотным вблизи и редеет к горизонту, где его
+##                            съедает туман.
 ##   renderer               — "any" | "forward_plus": на каком рендере пресет
 ##                            вообще предлагается (get_available_presets);
 ##   mesh_detail            — множитель числа сегментов процедурных моделей
@@ -104,6 +105,8 @@ const PRESETS := {
 	"low": {
 		"renderer": "any",
 		"environment": "res://world/lighting/env_low.tres",
+		# Тени/glow/полный масштаб на low стоили ~4× FPS на HD 8670M (город 10 fps):
+		# объём в городе дают blob-тени и AO, тени солнца — на medium+.
 		"shadows": false,
 		"shadow_mode": 1,
 		"shadow_splits": 1,

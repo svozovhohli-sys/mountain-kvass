@@ -56,6 +56,9 @@ const ROOF_THICKNESS := 0.2
 const ROOF_OVERHANG := 0.5
 ## Одна текстура на 2 м мира.
 const TEX_PER_METRE := 0.5
+## Земля (материал "grass"): один тайл на 5 м мира — крупнее и без «плиточной»
+## сетки на лугу. Остальные батчи остаются на TEX_PER_METRE.
+const GROUND_TEX_PER_METRE := 0.2
 ## Оконное стекло (Фаза 2.7): один шейдер на все окна. Он не трогает экранные,
 ## глубинные и радианс-текстуры, поэтому одинаково валиден и в forward_plus,
 ## и в gl_compatibility.
@@ -191,7 +194,7 @@ const YARD_DECOR: Array = [
 ## Пеньки и группы валунов на открытой поляне (вне троп, дороги и построек).
 const MEADOW_STUMPS: Array = [
 	Vector2(17.4, -9.0), Vector2(19.0, -13.6), Vector2(-17.6, -9.4), Vector2(-18.4, 8.2),
-	Vector2(-9.0, 17.0), Vector2(12.6, 30.0),
+	Vector2(-9.0, 17.0), Vector2(11.5, 32.5),   # 11.5, 32.5 — в стороне от тропы в хутор
 ]
 const MEADOW_BOULDERS: Array = [
 	Vector2(18.6, -4.2), Vector2(15.4, -15.4), Vector2(-17.0, -13.0), Vector2(-13.0, 13.4),
@@ -318,24 +321,54 @@ var _path_join_ends: Array = []
 ## Тропинки: [точка A, точка B, ширина]. По этому же списку трава и камни
 ## понимают, где земля протоптана. Каждый торец утоплен в соседнее полотно,
 ## перекрёсток или пол постройки: на земле не торчит обрубок, а между
-## тропинками не остаётся клина травы.
+## тропинками не остаётся клина травы. Ширина 1.1–1.3 м — узкая протоптанная
+## стёжка, а не проспект.
+## Тропы в хутор, к лавке и к почтовому ящику разбиты на колена, потому что
+## прямая линия срезала бы мастерскую Степана (плита x 12.2…24.8, z 20.8…26.2),
+## западный забор хутора (x = 36.5, z 29.1…40) и бокс ларька у дороги (x 34.5…37.5,
+## z 52.1…53.9). Прямой отрезок «к мосту» через (0.6, 18.9) → (0, −17.2) шёл бы
+## сквозь дом героя (x −4…4, z −3.5…3.5), веранду и площадку-перекрёсток, поэтому
+## вместо дубля к мосту (маршрут двор → сарай → мостик уже есть) добавлен
+## недостающий соединитель двух развилок (0, 15.4) → (0.6, 18.9).
 const PATH_SEGMENTS: Array = [
-	# Перекрёсток у веранды -> север, к тропе на дорогу.
-	[Vector3(0.0, 0.0, 8.4), Vector3(0.0, 0.0, 15.4), 1.8],
+	# Перекрёсток у веранды -> север, к развилке у хуторской тропы.
+	[Vector3(0.0, 0.0, 8.4), Vector3(0.0, 0.0, 15.4), 1.3],
 	# Перекрёсток -> огород: торец утоплен в дорожку между грядками.
-	[Vector3(-1.2, 0.0, 8.2), Vector3(-7.5, 0.0, -0.2), 1.4],
+	[Vector3(-1.2, 0.0, 8.2), Vector3(-7.5, 0.0, -0.2), 1.2],
 	# Перекрёсток -> сарай: торец утоплен в дощатый пол сарая.
-	[Vector3(2.0, 0.0, 8.2), Vector3(11.4, 0.0, -9.7), 1.4],
+	[Vector3(2.0, 0.0, 8.2), Vector3(11.4, 0.0, -9.7), 1.2],
 	# Тропа на дорогу -> навес мастерской. Торец упирается в западный край
 	# каменной плиты мастерской (x = 12.2) на середине её глубины (z = 23.5):
 	# полотно доходит до плиты между столбами навеса, а игрок дальше идёт по
 	# камню к печи; Игнат встречает его в 5 м восточнее торца.
-	[Vector3(0.6, 0.0, 18.9), Vector3(11.9, 0.0, 23.5), 1.5],
+	[Vector3(0.6, 0.0, 18.9), Vector3(11.9, 0.0, 23.5), 1.25],
 	# Двор -> ручей: торец утоплен в грунт ложбины у мостика. Конец тропы
 	# держим на бровке берега (2.8 м от оси): дальше начинается склон ложбины,
 	# и плоское полотно повисло бы над ним.
 	[Vector3(7.2, 0.0, -1.7), Vector3(0.0, 0.0, -17.2), 1.2],
+	# Развилка -> хутор: колено идёт южнее плиты мастерской (запас 2 м от края
+	# плиты и кровли), второй отрезок выходит к воротам хутора (x = 36.5, z = 27.5).
+	[Vector3(0.0, 0.0, 15.4), Vector3(12.0, 0.0, 29.0), 1.2],
+	[Vector3(12.0, 0.0, 29.0), Vector3(36.5, 0.0, 27.5), 1.2],
+	# Ворота хутора -> лавка у дороги: обходим западный забор хутора (x = 36.5)
+	# на 1.4–2.2 м и останавливаемся в 0.3 м перед боксом ларька (z = 52.1).
+	[Vector3(36.5, 0.0, 27.5), Vector3(34.3, 0.0, 30.0), 1.2],
+	[Vector3(34.3, 0.0, 30.0), Vector3(35.9, 0.0, 51.8), 1.2],
+	# Развилка -> почта: к почтовому ящику на обочине (8.9, 55.5).
+	[Vector3(0.0, 0.0, 15.4), Vector3(8.9, 0.0, 55.5), 1.2],
+	# Лавка -> почта: вдоль обочины дороги (z 53.0…55.5), впереди ларька.
+	[Vector3(33.5, 0.0, 53.0), Vector3(8.9, 0.0, 55.5), 1.2],
+	# Соединитель развилок (0, 15.4) и (0.6, 18.9): без него между полотнами
+	# тропы на дорогу и тропы к мастерской оставалась дыра в 3.5 м без полотна.
+	[Vector3(0.0, 0.0, 15.4), Vector3(0.6, 0.0, 18.9), 1.2],
 ]
+## Шаг поперечных сечений полотна тропы (м) и полосы дёрна по краю.
+const PATH_STEP := 0.4
+const PATH_EDGE_STEP := 0.6
+## Тёмная полоса дёрна/камней по краю тропы: выступ за кромку полотна (м) и
+## насколько она ниже полотна (м), чтобы не мерцать с ним и читаться бортиком.
+const PATH_EDGE_WIDTH := 0.25
+const PATH_EDGE_DROP := 0.005
 
 # --- Растительность и камни (MultiMesh) ---
 const VEGETATION_SEED := 48271
@@ -348,10 +381,15 @@ const GRASS_FIELD_GROUP := "grass_field"
 ## а GRASS_RADIUS_POWER даёт лёгкий спад плотности к дальним краям:
 ## r = R * u^0.68, то есть у центра трава гуще, чем у леса.
 const GRASS_RADIUS := 86.0
-const GRASS_TARGET := 3000
+const GRASS_TARGET := 6000
 const GRASS_RADIUS_POWER := 0.68
-const GRASS_SCALE := Vector2(0.75, 1.35)
+const GRASS_SCALE := Vector2(0.95, 1.7)
 const FLOWER_SCALE := Vector2(0.85, 1.25)
+## Камыш у ручья: тот же пучок травы, но вытянутый в высоту (3.5–5×) и
+## тонированный болотным цветом; кувшинки — плоские диски-листья на воде.
+## Новых текстур и батчей нет.
+const REED_COUNT := 220
+const LILY_CLUSTERS := 14
 ## Обочина тропинки, на которую не заходят кусты и валуны (крона куста шире
 ## его центра, поэтому одной полуширины полотна мало).
 const PATH_CLEARANCE := 0.8
@@ -426,6 +464,9 @@ const VEGETATION_BLOCK_RECTS: Array = [
 	# Поляна лесной стоянки за ручьём (Снимок 21): кострище, скамейки, поленница
 	# и ульи. Трава, кусты и случайные валуны не лезут в костёр и под скамейки.
 	Vector4(-8.0, -40.0, 11.5, -26.0),
+	# Хутор (x 36.5…58, z 20…40): у него своя площадка и своя растительность,
+	# трава и валуны долины не лезут в станки и под забор.
+	Vector4(36.3, 19.8, 58.2, 40.2),
 ]
 
 ## Площадки травы: [центр (x, z), размер (x, z), сколько]. Гуще всего — двор
@@ -458,6 +499,15 @@ const FLOWER_CLUSTERS: Array = [
 	Vector2(17.0, -7.0), Vector2(16.4, -12.6), Vector2(20.2, -10.4), Vector2(-17.8, -11.0),
 	Vector2(-17.2, 6.4), Vector2(-11.0, 15.2), Vector2(-8.0, 24.0), Vector2(10.4, 27.0),
 	Vector2(14.6, -3.4),
+	# Опушки рощ, берега ручья и обочины новых троп (хутор, лавка, почта).
+	Vector2(11.0, 27.0), Vector2(-3.4, 22.0), Vector2(4.4, 31.0), Vector2(15.4, -24.6),
+	Vector2(18.6, -30.2), Vector2(9.2, -30.8), Vector2(26.0, -25.4), Vector2(31.6, -31.0),
+	Vector2(33.8, 22.0), Vector2(32.8, 24.4), Vector2(29.4, 43.0), Vector2(24.6, 50.6),
+	Vector2(13.0, 50.8), Vector2(4.0, 47.4), Vector2(6.8, 37.0), Vector2(-2.4, 37.6),
+	Vector2(-27.0, 34.0), Vector2(-30.6, 44.0), Vector2(-22.0, 22.6), Vector2(-36.0, 18.0),
+	Vector2(-40.0, -12.0), Vector2(-28.0, -24.0), Vector2(-12.0, -26.0), Vector2(-10.0, -30.0),
+	Vector2(28.0, -4.0), Vector2(46.0, 4.0), Vector2(40.0, -12.0), Vector2(-24.0, 4.0),
+	Vector2(10.6, -16.4), Vector2(-10.2, -16.8),
 ]
 
 ## Кустики: вдоль заборов, у берегов ручья и за мастерской.
@@ -476,6 +526,14 @@ const BUSH_AREAS: Array = [
 	[Vector2(-13.0, 16.0), Vector2(9.0, 7.0), 6],
 	[Vector2(-9.0, 29.0), Vector2(10.0, 9.0), 5],
 	[Vector2(14.0, 28.0), Vector2(7.0, 8.0), 4],
+	# Опушки новых рощ, берега ручья и обочины троп к хутору, лавке и почте.
+	[Vector2(13.0, -27.0), Vector2(8.0, 4.0), 5],
+	[Vector2(30.0, 32.0), Vector2(6.0, 8.0), 5],
+	[Vector2(28.0, 49.0), Vector2(10.0, 4.0), 5],
+	[Vector2(-30.0, 32.0), Vector2(10.0, 6.0), 5],
+	[Vector2(-24.0, -30.0), Vector2(12.0, 6.0), 5],
+	[Vector2(42.0, -12.0), Vector2(8.0, 5.0), 4],
+	[Vector2(4.0, 42.0), Vector2(5.0, 10.0), 4],
 ]
 
 ## Камни: берега ручья (южный/северный) и обочины дороги; склоны гор — кольцом.
@@ -488,32 +546,55 @@ const ROCK_AREAS: Array = [
 	[Vector2(17.6, -12.0), Vector2(4.0, 12.0), 4],
 	[Vector2(-18.0, -6.0), Vector2(3.0, 12.0), 3],
 	[Vector2(-12.0, 20.0), Vector2(10.0, 10.0), 4],
+	# Берег у берёзовой рощи, обочины дороги и опушки западных рощ.
+	[Vector2(12.0, -25.0), Vector2(10.0, 3.0), 4],
+	[Vector2(26.0, 50.0), Vector2(12.0, 3.0), 4],
+	[Vector2(-30.0, 24.0), Vector2(8.0, 8.0), 4],
+	[Vector2(34.0, 34.0), Vector2(4.0, 8.0), 3],
+	[Vector2(-44.0, 30.0), Vector2(8.0, 8.0), 4],
 ]
 
 # --- Лес / горы ---
-## Лес густой: 281 дерево вместо прежних 138 (2.04×) — за двором и за ручьём
-## больше не остаётся голых зелёных полей. Все три породы — процедурные меши
-## KvassModels: ель (make_pine_tree_mesh), берёза (make_birch_tree_mesh) и она же
-## в тёмной зелени как лиственный «дуб». Меши по ~300–340 треугольников,
-## то есть весь лес — 3 MultiMesh, 3 draw calls.
-const PINE_COUNT := 152
-## Лиственные «дубы» (меш берёзы в плотной тёмной зелени) — вторая порода леса.
-const OAK_COUNT := 84
-## Берёзы — тёплые акценты внутри ельника и дубравы, поэтому их меньше.
-const BIRCH_COUNT := 45
-## Доля посадок, принудительно уведённых в северную половину кольца (z < 0):
-## именно за ручьём (z < -22) лес должен читаться стеной, когда игрок выходит с
-## мостика. Остальные деревья сажаются равномерно по всему кольцу.
-const NORTH_FOREST_BIAS := 0.35
+## Лес — не ровное кольцо, а 10 рощ (FOREST_GROVES): ельники стеной за ручьём,
+## берёзовая роща у (14, −28), дубравы у дороги и за сараем, опушка у хутора.
+## Внутри рощи стволы стоят плотно, между рощами — луга и проходы.
+## Породы — процедурные меши KvassModels (ель, берёза и она же в тёмной зелени
+## как «дуб»), меши общие на все инстансы: 3 MultiMesh по чанкам, ~300 стволов.
+## Два класса размера: молодняк 3–4.5 м и зрелые 9–12 м; ~3.5% — сухостой
+## (свой простой меш-ствол с обломанными сучьями в коричневом материале).
+## У каждого дерева свой per-instance оттенок (MultiMesh.use_colors, разброс
+## яркости и тепла), поэтому рощи не читаются одинаковыми «игрушками».
+## Формат рощи: [центр, радиус, сколько, [доля ели, доля дуба, доля берёзы]].
+const FOREST_GROVES: Array = [
+	[Vector2(-20.0, -40.0), 19.0, 62, [0.85, 0.10, 0.05]],  # ельник стеной за ручьём (запад)
+	[Vector2(22.0, -40.0), 17.0, 52, [0.80, 0.05, 0.15]],   # ельник стеной за ручьём (восток)
+	[Vector2(14.0, -28.0), 9.0, 26, [0.10, 0.15, 0.75]],    # берёзовая роща у (14, −28)
+	[Vector2(-42.0, -8.0), 13.0, 28, [0.70, 0.20, 0.10]],   # ельник у западного склона
+	[Vector2(44.0, -6.0), 13.0, 30, [0.25, 0.65, 0.10]],    # дубрава за сараем
+	[Vector2(-34.0, 40.0), 14.0, 32, [0.20, 0.55, 0.25]],   # дубрава у дороги (запад)
+	[Vector2(22.0, 46.0), 8.0, 18, [0.10, 0.30, 0.60]],     # берёзовая роща у почты
+	[Vector2(31.0, 37.0), 8.0, 18, [0.10, 0.35, 0.55]],     # опушка у хутора
+	[Vector2(40.0, -34.0), 12.0, 22, [0.90, 0.05, 0.05]],   # ельник северо-восточный
+	[Vector2(-48.0, 14.0), 11.0, 16, [0.75, 0.15, 0.10]],   # ельник юго-западный
+]
 const FOREST_SEED := 20261226
-const TREE_MIN_RADIUS := 22.0
-## Внешняя кромка леса ближе к подножию хребта (92 м): между лесом и горами
-## остаётся только узкая полоса луга, а не пустая зелёная равнина.
-const TREE_MAX_RADIUS := 58.0
-## Высота инстанса: масштаб не константа, а считается по AABB меша
-## KvassModels (целевая высота / высота модели), чтобы дерево получилось
-## 5.9–8.2 м, а куст и валун — 0.46–0.79 и 0.22–0.56 м.
-const TREE_HEIGHT := Vector2(5.9, 8.2)
+## Высота инстанса (м): молодняк 3–4.5 м, зрелые 9–12 м. Масштаб считается по
+## AABB меша KvassModels (целевая высота / высота модели), поэтому породы разной
+## высоты получают одинаковый класс размера.
+const TREE_HEIGHT_YOUNG := Vector2(3.0, 4.5)
+const TREE_HEIGHT_MATURE := Vector2(9.0, 12.0)
+## Доля молодняка в рощах и доля сухостоя среди всех стволов.
+const TREE_YOUNG_SHARE := 0.4
+const DEADWOOD_SHARE := 0.035
+const DEAD_TREE_HEIGHT := Vector2(6.5, 9.5)
+## Минимальная дистанция между стволами в роще (м): деревья не растут из одного места.
+const TREE_SPACING := 1.1
+## Зоны, куда лес не садится: хутор (у него своя площадка), поляна стоянки и т.д.
+## — задаются TREE_CLEAR_CIRCLES и проверками _tree_blocked.
+const TREE_CLEAR_RECTS: Array = [
+	Vector4(36.0, 19.5, 58.4, 40.4),   # хутор (x 36.5…58, z 20…40) с запасом на забор
+	Vector4(2.4, 53.2, 9.8, 59.0),     # почтовый ящик и указатель у дороги
+]
 ## Кусты, речные камни и валуны у гор — процедурные меши KvassModels
 ## (make_bush_mesh / make_rock_mesh): одна поверхность = 1 draw call на тип.
 ## Целевая высота инстанса (м): куст ~0.66 м, валун — 0.21–0.56 м.
@@ -692,7 +773,10 @@ func _setup_units() -> void:
 	_unit_cyl.top_radius = 0.5
 	_unit_cyl.bottom_radius = 0.5
 	_unit_cyl.height = 1.0
-	_unit_cyl.radial_segments = 12
+	# 8 сегментов вместо 12: брёвна срубов, заборные жерди и колодезные кольца
+	# остаются круглыми на глаз (лоу-поли), а статика долины экономит ~2.6 тыс.
+	# треугольников — это запас под новые тропы и бортики в бюджете 30 000.
+	_unit_cyl.radial_segments = 8
 	_unit_cyl.rings = 1
 	_unit_ball.radius = 0.5
 	_unit_ball.height = 1.0
@@ -750,20 +834,23 @@ func _setup_materials() -> void:
 	# тонирует карту в тёплую уютную палитру долины (трава теплее, дерево —
 	# охра, камень без холодного серо-синего фото-шума).
 	_materials["grass"] = _material(
-		Color(0.90, 0.88, 0.82), 0.97, 0.0,
+		Color(0.76, 0.80, 0.58), 0.97, 0.0,
 		grass_pbr[0], grass_pbr[1], 0.85, grass_pbr[2]
 	)
 	_materials["dirt"] = _material(
 		Color(0.86, 0.82, 0.77), 0.96, 0.0,
 		ground_pbr[0], ground_pbr[1], 0.9, ground_pbr[2]
 	)
-	# Тропа светлее дороги: тот же грунт с «выгоревшим» множителем.
+	# Тропа — тёмный влажный грунт: раньше светлый множитель 0.85/0.80/0.70
+	# делал её почти белой «плиточной» лентой на фоне луга. 0.58/0.50/0.38
+	# (roughness 0.98) читается протоптанной землёй.
 	_materials["path"] = _material(
-		Color(0.85, 0.80, 0.70), 0.96, 0.0,
+		Color(0.58, 0.50, 0.38), 0.98, 0.0,
 		ground_pbr[0], ground_pbr[1], 0.9, ground_pbr[2]
 	)
+	# Тёмная земля: грунт грядок, бортики-дёрн по краям троп и колеи дороги.
 	_materials["soil"] = _material(
-		Color(0.68, 0.57, 0.44), 0.96, 0.0,
+		Color(0.44, 0.38, 0.30), 0.98, 0.0,
 		ground_pbr[0], ground_pbr[1], 0.9, ground_pbr[2]
 	)
 	# Доски: швы плашек рельефные (normal_scale 0.9), оттенок уходит в тёплую
@@ -855,7 +942,10 @@ func _setup_materials() -> void:
 		var triplanar: StandardMaterial3D = _materials[key]
 		triplanar.uv1_triplanar = true
 		triplanar.uv1_triplanar_sharpness = 2.0
-		triplanar.uv1_scale = Vector3.ONE * TEX_PER_METRE
+		# Земля — крупнее тайл (GROUND_TEX_PER_METRE = 0.2, один тайл на 5 м):
+		# на 2 м рисунок травы читался мелкой «плиткой» и повторялся на лугу.
+		triplanar.uv1_scale = Vector3.ONE * (GROUND_TEX_PER_METRE
+			if key == "grass" else TEX_PER_METRE)
 	# Вода ловит блики: roughness 0.48 вместо матовых 0.85 — на глади появляется
 	# отражение неба и солнечная дорожка. Рябь по-прежнему в текстуре, а «течение»
 	# даёт сдвиг uv1_offset в valley.gd. Нормаль слабее (0.8), иначе рябь на
@@ -1597,27 +1687,27 @@ func _append_ground_quad(vertices: PackedVector3Array, normals: PackedVector3Arr
 		na: Vector3, nb: Vector3, nc: Vector3, nd: Vector3) -> void:
 	vertices.append(a)
 	normals.append(na)
-	uvs.append(Vector2(a.x, a.z) * TEX_PER_METRE)
+	uvs.append(Vector2(a.x, a.z) * GROUND_TEX_PER_METRE)
 	faces.append(a)
 	vertices.append(b)
 	normals.append(nb)
-	uvs.append(Vector2(b.x, b.z) * TEX_PER_METRE)
+	uvs.append(Vector2(b.x, b.z) * GROUND_TEX_PER_METRE)
 	faces.append(b)
 	vertices.append(c)
 	normals.append(nc)
-	uvs.append(Vector2(c.x, c.z) * TEX_PER_METRE)
+	uvs.append(Vector2(c.x, c.z) * GROUND_TEX_PER_METRE)
 	faces.append(c)
 	vertices.append(b)
 	normals.append(nb)
-	uvs.append(Vector2(b.x, b.z) * TEX_PER_METRE)
+	uvs.append(Vector2(b.x, b.z) * GROUND_TEX_PER_METRE)
 	faces.append(b)
 	vertices.append(d)
 	normals.append(nd)
-	uvs.append(Vector2(d.x, d.z) * TEX_PER_METRE)
+	uvs.append(Vector2(d.x, d.z) * GROUND_TEX_PER_METRE)
 	faces.append(d)
 	vertices.append(c)
 	normals.append(nc)
-	uvs.append(Vector2(c.x, c.z) * TEX_PER_METRE)
+	uvs.append(Vector2(c.x, c.z) * GROUND_TEX_PER_METRE)
 	faces.append(c)
 
 
@@ -3416,6 +3506,15 @@ func _path(a: Vector3, b: Vector3, width: float, index: int) -> void:
 	var center := (a_ext + b_ext) * 0.5
 	var tier := _register_path(center, flat_ext.length(), width, yaw)
 	_add("path", _path_ribbon_mesh(a_ext, b_ext, width, tier), Transform3D.IDENTITY)
+	# Тёмная полоса дёрна/камней по краю: та же лента, но шире на PATH_EDGE_WIDTH
+	# с каждой стороны и чуть ниже полотна (центр её перекрывает, наружу выходит
+	# ровный тёмный бортик). Отдельного батча не заводим — идёт в "soil", иначе
+	# статика вышла бы за 24 батча теста Шага 2. Шаг грубее: бортик плоский и
+	# тянется вдоль ровной ложбинки, а ступень растёт на 1 мм на tier, чтобы
+	# перекрывающиеся бортики разных троп не мерцали.
+	var edge_lift := -PATH_EDGE_DROP + float(tier) * 0.001
+	_add("soil", _path_ribbon_mesh(a_ext, b_ext, width + PATH_EDGE_WIDTH * 2.0,
+		tier, PATH_EDGE_STEP, edge_lift), Transform3D.IDENTITY)
 
 
 ## Лента полотна: поперечные пары вершин с шагом ~0.4 м, верх каждой пары —
@@ -3424,14 +3523,15 @@ func _path(a: Vector3, b: Vector3, width: float, index: int) -> void:
 ## под грунт — трава проступала поперёк тропы. Нормали берутся из рельефа, UV
 ## мировые (их всё равно пересчитает _world_uv_mesh), а тангенты заданы по X —
 ## как у прочих батчей, чтобы карта нормалей грунта работала.
-func _path_ribbon_mesh(a: Vector3, b: Vector3, width: float, tier: int) -> ArrayMesh:
+func _path_ribbon_mesh(a: Vector3, b: Vector3, width: float, tier: int,
+		step: float = PATH_STEP, lift_delta: float = 0.0) -> ArrayMesh:
 	var flat := Vector2(b.x - a.x, b.z - a.z)
 	var length := flat.length()
 	var dir := flat / length
 	var perp := Vector2(-dir.y, dir.x)
 	var half_width := width * 0.5
-	var steps := maxi(1, int(ceil(length / 0.4)))
-	var lift := PATH_GROUND_LIFT + float(tier) * PATH_TIER_STEP
+	var steps := maxi(1, int(ceil(length / step)))
+	var lift := PATH_GROUND_LIFT + float(tier) * PATH_TIER_STEP + lift_delta
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -3722,71 +3822,168 @@ func _build_forest() -> void:
 	var pines: Array[Transform3D] = []
 	var oaks: Array[Transform3D] = []
 	var birches: Array[Transform3D] = []
+	var pine_colors := PackedColorArray()
+	var oak_colors := PackedColorArray()
+	var birch_colors := PackedColorArray()
 	_forest_trunks.clear()
 
-	# Породы раздаём не броском «65% ель», а планом ровно на PINE_COUNT /
-	# OAK_COUNT / BIRCH_COUNT посадок: иначе на новом зерне лес легко уходил бы
-	# целиком в ельник, а берёзы пропадали бы с картинки. План перемешиваем тем
-	# же потоком rng (Array.shuffle() берёт глобальный RNG и ломал бы повторяемость),
-	# поэтому на глаз ели, дубы и берёзы стоят вперемешку, а не полосами.
-	var plan: Array[int] = []
-	for i in PINE_COUNT:
-		plan.append(0)
-	for i in OAK_COUNT:
-		plan.append(1)
-	for i in BIRCH_COUNT:
-		plan.append(2)
-	for i in range(plan.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var swap: int = plan[i]
-		plan[i] = plan[j]
-		plan[j] = swap
+	# 10 рощ (FOREST_GROVES): внутри рощи точки равномерны по диску, но не ближе
+	# TREE_SPACING друг к другу. Между рощами — луга и проходы, а не сплошное кольцо.
+	for grove: Array in FOREST_GROVES:
+		var center: Vector2 = grove[0]
+		var radius: float = float(grove[1])
+		var want := int(grove[2])
+		var weights: Array = grove[3]
+		var made := 0
+		var attempts := 0
+		while made < want and attempts < want * 40:
+			attempts += 1
+			var angle := rng.randf() * TAU
+			var point := center + Vector2(cos(angle), sin(angle)) * radius * sqrt(rng.randf())
+			if _tree_blocked(Vector3(point.x, 0.0, point.y)) \
+					or _too_close(_forest_trunks, point, TREE_SPACING):
+				continue
+			var species := _pick_species(rng, weights)
+			var mesh: Mesh = meshes[species]
+			if mesh == null:
+				continue
+			made += 1
+			# Два класса размера: молодняк 3–4.5 м (у 40% стволов) и зрелые 9–12 м.
+			var young := rng.randf() < TREE_YOUNG_SHARE
+			var height := rng.randf_range(TREE_HEIGHT_YOUNG.x, TREE_HEIGHT_YOUNG.y) if young \
+				else rng.randf_range(TREE_HEIGHT_MATURE.x, TREE_HEIGHT_MATURE.y)
+			# Масштаб считаем от AABB меша KvassModels: основание ствола — ровно
+			# на terrain_height (offset вычитаем на случай «утопленной» модели).
+			var box := mesh.get_aabb()
+			var factor := height / maxf(box.size.y, 0.001)
+			var ground := terrain_height(point.x, point.y) - box.position.y * factor
+			var transform := Transform3D(
+				Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * factor),
+				Vector3(point.x, ground, point.y))
+			var color := _tree_instance_color(rng)
+			_forest_trunks.append(point)
+			if species == 0:
+				pines.append(transform)
+				pine_colors.append(color)
+			elif species == 1:
+				oaks.append(transform)
+				oak_colors.append(color)
+			else:
+				birches.append(transform)
+				birch_colors.append(color)
 
-	var next := 0
-	var attempts := 0
-	while next < plan.size() and attempts < 20000:
-		attempts += 1
+	# Сухостой: ~3.5% стволов, голый коричневый ствол с обломанными сучьями.
+	var total_trees := pines.size() + oaks.size() + birches.size()
+	var dead_want := int(round(float(total_trees) * DEADWOOD_SHARE))
+	var dead_mesh := _dead_tree_mesh()
+	var dead_transforms: Array[Transform3D] = []
+	var dead_colors := PackedColorArray()
+	var dead_attempts := 0
+	while dead_transforms.size() < dead_want and dead_attempts < dead_want * 40:
+		dead_attempts += 1
+		var grove: Array = FOREST_GROVES[rng.randi_range(0, FOREST_GROVES.size() - 1)]
+		var center: Vector2 = grove[0]
+		var radius: float = float(grove[1])
 		var angle := rng.randf() * TAU
-		var radius := lerpf(TREE_MIN_RADIUS, TREE_MAX_RADIUS, sqrt(rng.randf()))
-		# За ручьём лес гуще: часть посадок намеренно уводим в северную половину
-		# кольца (sin < 0 → z < 0, там и z < -22). Когда игрок сходит с мостика,
-		# перед ним стена леса, а не редкие стволы на склоне.
-		if rng.randf() < NORTH_FOREST_BIAS:
-			angle = PI + rng.randf() * PI
-		var position := Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
-		if _tree_blocked(position):
+		var point := center + Vector2(cos(angle), sin(angle)) * radius * sqrt(rng.randf())
+		if _tree_blocked(Vector3(point.x, 0.0, point.y)) \
+				or _too_close(_forest_trunks, point, TREE_SPACING):
 			continue
-
-		# Масштаб считаем от AABB меша KvassModels: целевая высота TREE_HEIGHT
-		# (5.9–8.2 м), поэтому фиксированный множитель не нужен.
-		var species: int = plan[next]
-		next += 1
-		var mesh: Mesh = meshes[species]
-		if mesh == null:
-			continue
-		var box := mesh.get_aabb()
-		var factor := rng.randf_range(TREE_HEIGHT.x, TREE_HEIGHT.y) / maxf(box.size.y, 0.001)
-		# Основание ствола — ровно на terrain_height: у мешей AABB начинается с
-		# y = 0, но offset вычитаем на случай, если модель «утоплена» в начале
-		# координат: тогда пятка всё равно сядет на рельеф.
-		var ground := terrain_height(position.x, position.z) - box.position.y * factor
-		var transform := Transform3D(
+		var box := dead_mesh.get_aabb()
+		var factor := rng.randf_range(DEAD_TREE_HEIGHT.x, DEAD_TREE_HEIGHT.y) \
+			/ maxf(box.size.y, 0.001)
+		var ground := terrain_height(point.x, point.y) - box.position.y * factor
+		dead_transforms.append(Transform3D(
 			Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * factor),
-			Vector3(position.x, ground, position.z))
-		_forest_trunks.append(Vector2(position.x, position.z))
-		if species == 0:
-			pines.append(transform)
-		elif species == 1:
-			oaks.append(transform)
-		else:
-			birches.append(transform)
+			Vector3(point.x, ground, point.y)))
+		dead_colors.append(_tree_instance_color(rng))
+		_forest_trunks.append(point)
 
 	# Тень включена: у каждой модели одна поверхность. Лес режется на 4 чанка
 	# (квадранты по XZ): у каждого свой AABB, и камера отсекает невидимые
 	# четверти леса, а не рисует весь MultiMesh, если в кадре хоть одно дерево.
-	_add_multimesh_chunked(pine_mesh, pines, "Pines", 2)
-	_add_multimesh_chunked(oak_mesh, oaks, "Oaks", 2)
-	_add_multimesh_chunked(birch_mesh, birches, "Birches", 2)
+	_add_multimesh_chunked(pine_mesh, pines, "Pines", 2, null, true, pine_colors)
+	_add_multimesh_chunked(oak_mesh, oaks, "Oaks", 2, null, true, oak_colors)
+	_add_multimesh_chunked(birch_mesh, birches, "Birches", 2, null, true, birch_colors)
+	# Сухостой — в своём держателе: тест Шага 2 перебирает прямых детей
+	# ValleyBuilder и ждёт среди MultiMesh только Pines/Oaks/Birches.
+	if not dead_transforms.is_empty():
+		var dead_holder := Node3D.new()
+		dead_holder.name = "Deadwood"
+		add_child(dead_holder)
+		_add_multimesh_chunked(dead_mesh, dead_transforms, "DeadWood", 2,
+			dead_holder, true, dead_colors)
+
+
+## Выбор породы по долям [ель, дуб, берёза] из FOREST_GROVES.
+func _pick_species(rng: RandomNumberGenerator, weights: Array) -> int:
+	var roll := rng.randf()
+	var acc := 0.0
+	for i in weights.size():
+		acc += float(weights[i])
+		if roll <= acc:
+			return i
+	return weights.size() - 1
+
+
+## Per-instance оттенок дерева (MultiMesh.use_colors): яркость 0.86–1.08 и лёгкий
+## перекос в тепло/холод. Умножается на запечённый цвет вершин меша.
+func _tree_instance_color(rng: RandomNumberGenerator) -> Color:
+	var value := rng.randf_range(0.86, 1.08)
+	var warm := rng.randf_range(-0.06, 0.05)
+	return Color(
+		clampf(value + warm, 0.80, 1.12),
+		clampf(value, 0.80, 1.12),
+		clampf(value - warm, 0.80, 1.12))
+
+
+## Сухостой: голый ствол с тремя обломанными сучьями, без листвы. Одна
+## поверхность (один чанк MultiMesh), коричневый цвет запечён в ARRAY_COLOR —
+## материал как у деревьев KvassModels (vertex_color_use_as_albedo + sRGB),
+## поэтому цвет инстанса (use_colors) умножается на него так же.
+func _dead_tree_mesh() -> ArrayMesh:
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.09
+	trunk.bottom_radius = 0.30
+	trunk.height = 1.0
+	trunk.radial_segments = 6
+	trunk.rings = 1
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Ствол 5.2 м, низ в y = 0 (как у деревьев KvassModels).
+	tool.append_from(trunk, 0, Transform3D(
+		Basis.IDENTITY.scaled(Vector3(1.0, 5.2, 1.0)), Vector3(0.0, 2.6, 0.0)))
+	# Обломанные сучья: короткие тонкие цилиндры, наклонённые вверх-в стороны.
+	for branch: Array in [
+		[Vector3(0.0, 3.0, 0.0), Vector3(0.75, 0.35, 0.55), 1.6],
+		[Vector3(0.0, 3.8, 0.0), Vector3(-0.6, 0.5, -0.65), 1.3],
+		[Vector3(0.0, 4.4, 0.0), Vector3(0.3, 0.7, -0.45), 1.0],
+	]:
+		var from: Vector3 = branch[0]
+		var dir := (branch[1] as Vector3).normalized()
+		var length: float = float(branch[2])
+		var side := Vector3.UP.cross(dir).normalized()
+		var up := dir.cross(side).normalized()
+		tool.append_from(trunk, 0, Transform3D(
+			Basis(side, dir, up).scaled(Vector3(0.28, length, 0.28)),
+			from + dir * (length * 0.5)))
+	var raw := tool.commit()
+	var arrays := raw.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors := PackedColorArray()
+	colors.resize(verts.size())
+	colors.fill(Color(0.50, 0.40, 0.29))
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = 0.97
+	material.metallic_specular = 0.045
+	_with_rim(material)
+	mesh.surface_set_material(0, material)
+	return mesh
 
 
 func _tree_blocked(position: Vector3) -> bool:
@@ -3794,12 +3991,16 @@ func _tree_blocked(position: Vector3) -> bool:
 	for entry in TREE_CLEAR_CIRCLES:
 		if flat.distance_to(entry[0]) < float(entry[1]):
 			return true
+	for entry in TREE_CLEAR_RECTS:
+		var rect: Vector4 = entry
+		if flat.x > rect.x and flat.x < rect.z and flat.y > rect.y and flat.y < rect.w:
+			return true
 	if absf(position.z - STREAM_Z) < 4.5 and position.x < 47.0 and position.x > -75.0:
 		return true
 	if absf(position.z - ROAD_Z) < 5.5:
 		return true
-	# Лес густой, поэтому стволы не должны вставать на тропинки: иначе с
-	# утроенной плотностью дерево оказывается посреди тропы.
+	# Стволы не должны вставать на тропинки (полотно + бортик + запас): иначе
+	# дерево оказывается посреди тропы.
 	if _on_path(flat, 1.6):
 		return true
 	return false
@@ -3875,7 +4076,12 @@ func _add_multimesh_chunked(mesh: Mesh, transforms: Array[Transform3D], base_nam
 		var bin: Dictionary = bins[key]
 		(bin["t"] as Array[Transform3D]).append(t)
 		if use_colors:
-			(bin["c"] as PackedColorArray).append(colors[i % colors.size()])
+			# PackedColorArray — тип-значение: append прямо в словаре менял бы
+			# копию, поэтому вынимаем, дописываем и кладём обратно. Без этого
+			# цвет инстансов чанков терялся (use_colors оставался false).
+			var bin_colors: PackedColorArray = bin["c"]
+			bin_colors.append(colors[i % colors.size()])
+			bin["c"] = bin_colors
 	for key in bins:
 		var bin2: Dictionary = bins[key]
 		var node := _add_multimesh(mesh, bin2["t"], "%s_%d_%d" % [base_name, int(key) % grid, int(key) / grid],
@@ -4043,6 +4249,25 @@ func _build_vegetation() -> void:
 		tuft.add_to_group(GRASS_FIELD_GROUP)
 	_add_multimesh_chunked(flower_mesh, _flower_transforms(_vegetation_rng(2)),
 		"WildFlowers", 2, holder, false, PackedColorArray(), 44.0)
+	# Камыш по берегам ручья: те же пучки травы, вытянутые в высоту и тонированные
+	# в болотно-оливковый; кувшинки — плоские диски-листья на глади воды. Свои
+	# MultiMesh-чанки в holder, на бюджеты статики и леса не влияют.
+	var reed_transforms: Array[Transform3D] = []
+	var reed_colors := PackedColorArray()
+	_reed_transforms(_vegetation_rng(7), reed_transforms, reed_colors)
+	var reed_tufts := _add_multimesh_chunked(grass_mesh, reed_transforms,
+		"Reeds", 2, holder, false, reed_colors, 48.0)
+	for reed in reed_tufts:
+		reed.material_override = _grass_shader_material()
+	var lily_material := _material(Color(0.40, 0.56, 0.30), 0.92, 0.0)
+	lily_material.vertex_color_use_as_albedo = true
+	var lily_mesh := _lily_mesh()
+	lily_mesh.surface_set_material(0, lily_material)
+	var lily_transforms: Array[Transform3D] = []
+	var lily_colors := PackedColorArray()
+	_lily_transforms(_vegetation_rng(8), lily_transforms, lily_colors)
+	_add_multimesh_chunked(lily_mesh, lily_transforms, "Lilies", 2, holder, false,
+		lily_colors, 46.0)
 	var bush_transforms := _bush_transforms(_vegetation_rng(3))
 	_add_multimesh_chunked(bush_mesh, bush_transforms, "Bushes", 2, holder, false,
 		PackedColorArray(), 80.0)
@@ -4133,6 +4358,85 @@ func _grass_shader_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	return material
+
+
+## Камыш: пучки по кромке воды обоих берегов ручья (высота над водой
+## STREAM_WATER_LEVEL − 0.08…+0.16), вне мостика и водяного колеса. Пучок —
+## тот же меш травы, растянутый по высоте в 3.4–5.2 раза (1.1–1.7 м).
+func _reed_transforms(rng: RandomNumberGenerator, out: Array[Transform3D],
+		colors: PackedColorArray) -> void:
+	var attempts := 0
+	while out.size() < REED_COUNT and attempts < REED_COUNT * 20:
+		attempts += 1
+		var x := rng.randf_range(-43.0, 43.0)
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var z := STREAM_Z + side * rng.randf_range(1.5, 2.5)
+		if absf(x) < 2.3 and absf(z - STREAM_Z) < 3.0:
+			continue  # мостик
+		if x > -6.8 and x < -1.8 and z < STREAM_Z:
+			continue  # водяное колесо и его козлы на северном берегу
+		if _in_building(Vector2(x, z)):
+			continue
+		var ground := terrain_height(x, z)
+		if ground < STREAM_WATER_LEVEL - 0.08 or ground > STREAM_WATER_LEVEL + 0.16:
+			continue
+		var spread := rng.randf_range(0.75, 1.15)
+		var height := rng.randf_range(3.4, 5.2)
+		out.append(Transform3D(
+			Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(spread, height, spread)),
+			Vector3(x, ground - 0.02, z)))
+		var value := rng.randf_range(0.72, 0.98)
+		colors.append(Color(clampf(value + 0.10, 0.0, 1.0), value,
+			clampf(value - 0.30, 0.0, 1.0)))
+
+
+## Кувшинки: LILY_CLUSTERS куртинок по 4–6 листьев на глади ручья у берегов
+## (глубина больше ~0.1 м), вне мостика и водяного колеса.
+func _lily_transforms(rng: RandomNumberGenerator, out: Array[Transform3D],
+		colors: PackedColorArray) -> void:
+	for cluster in LILY_CLUSTERS:
+		var cx := rng.randf_range(-40.0, 40.0)
+		if absf(cx) < 3.0:
+			cx += 4.0 if cx >= 0.0 else -4.0
+		if cx > -7.4 and cx < -1.0:
+			cx = 6.0
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var cz := STREAM_Z + side * rng.randf_range(0.75, 1.55)
+		for i in rng.randi_range(4, 6):
+			var x := cx + rng.randf_range(-1.3, 1.3)
+			var z := clampf(cz + rng.randf_range(-0.45, 0.45),
+				STREAM_Z - 1.9, STREAM_Z + 1.9)
+			if absf(x) < 2.4 or (x > -7.2 and x < -1.2):
+				continue
+			if terrain_height(x, z) > STREAM_WATER_LEVEL - 0.10:
+				continue
+			var size := rng.randf_range(0.42, 0.78)
+			out.append(Transform3D(
+				Basis(Vector3.UP, rng.randf() * TAU).scaled(
+					Vector3(size, 0.014, size * rng.randf_range(0.82, 1.0))),
+				Vector3(x, STREAM_WATER_LEVEL + 0.012, z)))
+			var value := rng.randf_range(0.80, 1.05)
+			colors.append(Color(value * 0.92, value, value * 0.85))
+
+
+## Лист кувшинки: плоский восьмиугольный диск (CylinderMesh) с запечённым белым
+## ARRAY_COLOR — цвет листа задаёт per-instance цвет (use_colors), как у травы.
+func _lily_mesh() -> ArrayMesh:
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.5
+	disc.bottom_radius = 0.5
+	disc.height = 1.0
+	disc.radial_segments = 8
+	disc.rings = 1
+	var arrays := disc.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors := PackedColorArray()
+	colors.resize(verts.size())
+	colors.fill(Color.WHITE)
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## Цветы — группками по 4–7 вокруг якоря, чтобы читались как куртинки, а не как
@@ -4293,7 +4597,9 @@ func _vegetation_blocked(point: Vector2) -> bool:
 		return true
 	if absf(point.y - ROAD_Z) < 3.6 and absf(point.x) < 86.0:
 		return true
-	return _on_path(point, 0.15)
+	# 0.35 м, а не 0.15: по краю полотна идёт тёмный бортик-дёрн шириной 0.25 м,
+	# трава не должна прорастать сквозь него.
+	return _on_path(point, 0.35)
 
 
 ## Кусты широкие: даже в 20 см от кромки крона нависает над тропой и читается

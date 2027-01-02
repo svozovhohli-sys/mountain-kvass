@@ -34,8 +34,9 @@ const FORAGE_COLOR := Color(0.4, 0.9, 0.6)
 const ACTIVE_PROCESS_COLOR := Color(1.0, 0.68, 0.24)
 const BROKEN_STATION_COLOR := Color(0.95, 0.30, 0.22)
 const STATION_GROUP := "station_interactable"
-const BG_COLOR := Color(0.07, 0.09, 0.08, 0.82)
-const BORDER_COLOR := Color(0.9, 0.85, 0.7, 0.85)
+const BG_COLOR := Color(0.075, 0.062, 0.05, 0.86)
+const BORDER_COLOR := Color(0.62, 0.44, 0.24, 0.85)
+const KvassThemeScript := preload("res://ui/kvass_theme.gd")
 
 # --- Палитра планов (общая для долины, лесопилки и города) -----------------
 const PLAN_GROUND := Color(0.27, 0.35, 0.23)
@@ -92,11 +93,15 @@ const VALLEY_HARVESTER_POS := Vector2(-15.2, 0.0)
 const CAMP_CENTER := Vector2(0.0, -32.0)
 ## Тропинки долины (PATH_SEGMENTS в valley_builder) + просёлок к дороге.
 const VALLEY_PATHS: Array = [
-	[Vector2(0.0, 8.4), Vector2(0.0, 15.4), Vector2(0.6, 18.9), Vector2(0.6, 54.4)],
+	[Vector2(0.0, 8.4), Vector2(0.0, 15.4), Vector2(0.6, 18.9)],
 	[Vector2(-1.2, 8.2), Vector2(-7.5, -0.2)],
 	[Vector2(2.0, 8.2), Vector2(11.4, -9.7)],
 	[Vector2(0.6, 18.9), Vector2(11.9, 23.5)],
 	[Vector2(7.2, -1.7), Vector2(0.0, -17.2)],
+	[Vector2(0.0, 15.4), Vector2(12.0, 29.0), Vector2(36.5, 27.5)],
+	[Vector2(36.5, 27.5), Vector2(34.3, 30.0), Vector2(35.9, 51.8)],
+	[Vector2(0.0, 15.4), Vector2(8.9, 55.5)],
+	[Vector2(33.5, 53.0), Vector2(8.9, 55.5)],
 ]
 ## Хутор (открывается с Акта III): забор, изба, пасека, 11 точек.
 const HUTOR_RECT := Rect2(36.5, 20.0, 21.5, 20.0)
@@ -214,6 +219,8 @@ var _drawn_forage := -1
 
 func _ready() -> void:
 	add_to_group("minimap")
+	if theme == null:
+		theme = KvassThemeScript.get_theme()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Дочерние подписи (компас, легенда) не должны выползать за рамку карты.
@@ -336,19 +343,15 @@ func _build_compass() -> void:
 		var label := Label.new()
 		label.text = String(letter)
 		label.add_theme_font_size_override("font_size", 14)
-		label.add_theme_color_override("font_color", Color(1, 0.95, 0.8))
-		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_color_override("font_color", Color(0.96, 0.91, 0.80))
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.visible = false
 		add_child(label)
 		_heading_labels.append(label)
 
 	_legend_label = Label.new()
-	_legend_label.add_theme_font_size_override("font_size", 13)
-	_legend_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.85))
-	_legend_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_legend_label.add_theme_constant_override("outline_size", 3)
+	_legend_label.add_theme_font_size_override("font_size", 14)
+	_legend_label.add_theme_color_override("font_color", Color(0.9, 0.87, 0.78))
 	_legend_label.text = _legend_text()
 	_legend_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_legend_label.visible = false
@@ -445,7 +448,7 @@ func _truck_on_map(truck: Node) -> bool:
 
 func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
-	draw_rect(rect, BG_COLOR, true)
+	draw_style_box(_map_box(false), rect)
 	var inner := rect.grow(-4.0)
 	match _area:
 		Area.CITY:
@@ -455,8 +458,17 @@ func _draw() -> void:
 		_:
 			_draw_plan(VALLEY_BOUNDS, PLAN_TOP, inner, _draw_valley_plan, MINI_RANGE)
 	# Рамка рисуется после плана: радар в мини-режиме может выходить за inner.
-	draw_rect(rect, BORDER_COLOR, false, 2.0)
+	draw_style_box(_map_box(true), rect)
 	_layout_compass(rect)
+
+
+## Фон/рамка миникарты в стиле общей темы: скругление, тёмный тёплый фон,
+## тонкая золотистая рамка. border_only — только рамка поверх плана.
+func _map_box(border_only: bool) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = KvassThemeScript.panel_box(
+		Color(0.0, 0.0, 0.0, 0.0) if border_only else BG_COLOR, BORDER_COLOR, 10, 1)
+	sb.shadow_size = 0 if border_only else 6
+	return sb
 
 
 ## План локации: в развёрнутом виде вся область с подписями, в мини — радар

@@ -48,8 +48,10 @@ static func build(geo: Dictionary) -> Array:
 
 
 ## A. Поганкины палаты: белокаменные палаты XVII в. с тёплой серо-белой
-## штукатуркой, графитовыми вальмовыми кровлями, мелкими окнами с каменными
-## наличниками, решётками и тёмными ставнями, крыльцом с аркадой и щипцом.
+## штукатуркой, графитовыми вальмовыми кровлями со слуховыми печурками,
+## мелкими окнами с каменными наличниками, решётками и тёмными ставнями,
+## поребриком под ступенчатым карнизом, крыльцом-всходами с аркадой, щипцом
+## и пристроенным рундуком под шатром.
 static func _pogankiny(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
 	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
@@ -79,6 +81,17 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 				tmp.add_vertex(v)
 		tmp.generate_normals()
 		(geo["extra"] as Array).append({"mesh": tmp.commit(), "mat": roof})
+	# Слуховые печурки на скатах: белый объём, тёмный щипец, заслонка и доска-очелье.
+	# zc — центр, yf — высота ската у передней грани, em — выступ над скатом, side — сторона (±Z).
+	var dormer := func(x: float, zc: float, dp: float, yf: float, w: float, side: float, em: float) -> void:
+		var top := yf + em
+		var hh := em + 0.10
+		Kit.box(geo, wall, Vector3(x, top - hh * 0.5, zc), Vector3(w, hh, dp))
+		Kit.prism(geo, roof, Vector3(x, top + 0.15, zc), Vector3(w + 0.36, 0.42, dp + 0.26))
+		Kit.box(geo, "wood_dark", Vector3(x, top - 0.22, zc + side * (dp * 0.5 + 0.02)),
+			Vector3(w * 0.46, 0.34, 0.06))
+		Kit.box(geo, trim, Vector3(x, top - 0.02, zc + side * (dp * 0.5 + 0.03)),
+			Vector3(w * 0.68, 0.07, 0.10))
 	# Два объёма: главный западный и меньший восточный, каждый под своей кровлей.
 	for v in [[126.5, 47.5, 10.0, 9.0, 6.7, 2.5, 3.2], [134.1, 45.9, 5.2, 7.4, 5.4, 1.9, 1.6]]:
 		var vx: float = v[0]
@@ -90,6 +103,7 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 		P.band(geo, trim, vx, vz, vw, vd, 0.56, 0.12)
 		P.band(geo, trim, vx, vz, vw, vd, vh * 0.5 + 0.25, 0.10)
 		Kit.box(geo, trim, Vector3(vx, vh - 0.08, vz), Vector3(vw + 0.20, 0.16, vd + 0.20))
+		Kit.box(geo, wall, Vector3(vx, vh - 0.22, vz), Vector3(vw + 0.14, 0.14, vd + 0.14))
 		hip.call(vx, vz, vw, vd, vh, float(v[5]), float(v[6]), 0.32)
 		# Угловые лопатки — светлые выступы, читаемые по тени.
 		for sx: float in [-1.0, 1.0]:
@@ -98,6 +112,25 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 					vz + sz * (vd * 0.5 + 0.04)), Vector3(0.46, vh - 0.42, 0.10))
 				Kit.box(geo, wall, Vector3(vx + sx * (vw * 0.5 + 0.04), 0.42 + (vh - 0.42) * 0.5,
 					vz + sz * (vd * 0.5 - 0.16)), Vector3(0.10, vh - 0.42, 0.46))
+	# Печурки на скатах: две на главном объёме (спереди и сзади), по одной на восточном.
+	for dx: float in [124.3, 128.7]:
+		dormer.call(dx, 50.10, 1.20, 7.540, 1.30, 1.0, 0.60)
+	for dx: float in [124.4, 128.6]:
+		dormer.call(dx, 44.90, 1.20, 7.540, 1.30, -1.0, 0.60)
+	dormer.call(134.1, 48.05, 1.10, 6.024, 1.00, 1.0, 0.50)
+	dormer.call(134.1, 43.75, 1.10, 6.024, 1.00, -1.0, 0.50)
+	# Поребрик-зубчики под карнизами обоих объёмов (уличный и дворовый фасады)
+	# и железные связи-накладки на поясе.
+	for i in 17:
+		var tx := 121.95 + 0.57 * float(i)
+		Kit.box(geo, trim, Vector3(tx, 6.30, 52.03), Vector3(0.28, 0.14, 0.10))
+		Kit.box(geo, trim, Vector3(tx, 6.30, 42.97), Vector3(0.28, 0.14, 0.10))
+	for i in 9:
+		var tx := 131.85 + 0.57 * float(i)
+		Kit.box(geo, trim, Vector3(tx, 5.00, 49.63), Vector3(0.28, 0.14, 0.10))
+		Kit.box(geo, trim, Vector3(tx, 5.00, 42.17), Vector3(0.28, 0.14, 0.10))
+	for ix: float in [123.6, 127.55, 129.5]:
+		Kit.box(geo, "iron", Vector3(ix, 3.60, 52.06), Vector3(0.18, 0.18, 0.06))
 	# Главный объём, фасад к площади (+Z): верхний ярус окон со ставнями, нижний — с решётками.
 	P.rows(geo, [122.7, 124.5, 126.5, 128.6, 130.4], [5.15], 52.0, 1.0, 0.62, 0.92, trim, "wood_dark")
 	P.windows_at(geo, [122.7, 130.4], 1.95, 52.0, 1.0, 0.58, 0.80, trim)
@@ -134,8 +167,13 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 	# с графитовой кровлей и пристроенный справа рундук под шатром.
 	var px0 := 125.2
 	Kit.box(geo, "stone_dark", Vector3(px0, 0.15, 53.0), Vector3(3.6, 0.30, 2.2))
-	Kit.box(geo, trim, Vector3(px0, 0.08, 54.25), Vector3(3.0, 0.16, 0.5))
 	Kit.box(geo, trim, Vector3(px0, 0.31, 53.0), Vector3(3.5, 0.05, 2.1))
+	# Всходы: две ступени перед площадкой и каменные тумбы-парапеты по краям.
+	Kit.box(geo, trim, Vector3(px0, 0.13, 54.16), Vector3(3.4, 0.14, 0.28))
+	Kit.box(geo, trim, Vector3(px0, 0.06, 54.35), Vector3(3.1, 0.12, 0.26))
+	for sx: float in [-1.0, 1.0]:
+		Kit.box(geo, wall, Vector3(px0 + sx * 1.72, 0.36, 54.02), Vector3(0.28, 0.72, 0.66))
+		Kit.box(geo, trim, Vector3(px0 + sx * 1.72, 0.75, 54.02), Vector3(0.36, 0.08, 0.74))
 	for px: float in [-1.55, 0.0, 1.55]:
 		Kit.box(geo, wall, Vector3(px0 + px, 1.24, 53.62), Vector3(0.52, 1.88, 0.44))
 		Kit.box(geo, trim, Vector3(px0 + px, 0.42, 53.62), Vector3(0.64, 0.22, 0.56))
@@ -168,12 +206,14 @@ static func _pogankiny(geo: Dictionary) -> Dictionary:
 	Kit.arch_fan(geo, "iron", rx, 2.74, 54.0, 1.0, 0.36, 0.32, 6)
 	Kit.arch_voussoirs(geo, trim, rx, 2.74, 53.97, 1.0, 0.37, 0.33, 0.14, 0.14, 5, true)
 	Kit.box(geo, trim, Vector3(rx, 1.32, 54.0), Vector3(0.90, 0.12, 0.16))
+	Kit.box(geo, trim, Vector3(rx, 0.10, 54.14), Vector3(1.5, 0.20, 0.26))
 	return {"name": "Pogankiny", "pos": Vector3(129.1, 4.91, 48.19), "size": Vector3(15.88, 9.82, 12.66)}
 
 
 ## B. Двор Постникова: белокаменные палаты с ярко-терракотовыми черепичными
-## кровлями, зелёными ставнями, белыми трубами с черепичными колпаками и
-## арочными воротами с архивольтом, замком и щипцом под черепицей.
+## кровлями с коньковыми брусьями и слуховыми окнами, выпусками-кронштейнами
+## под свесами, зелёными ставнями, белыми трубами с черепичными колпаками и
+## флюгерами; ворота с архивольтом, замком, боковым киотом и щипцом под черепицей.
 static func _postnikov(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
 	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
@@ -205,6 +245,23 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 				tmp.add_vertex(v)
 		tmp.generate_normals()
 		(geo["extra"] as Array).append({"mesh": tmp.commit(), "mat": roof})
+		# Коньковый брус из той же черепицы: читается по тени.
+		if ridge > 0.05:
+			Kit.box(geo, roof, Vector3(x, y0 + rh + 0.04, z), Vector3(ridge + 0.20, 0.10, 0.18))
+	# Слуховое окно на черепичном скате: белый объём, черепичный щипец, окно в белой раме.
+	# zc — центр, yf — высота ската у передней грани, em — выступ над скатом, side — сторона (±Z).
+	var dormer := func(x: float, zc: float, dp: float, yf: float, w: float, side: float, em: float) -> void:
+		var top := yf + em
+		var hh := em + 0.10
+		Kit.box(geo, wall, Vector3(x, top - hh * 0.5, zc), Vector3(w, hh, dp))
+		Kit.prism(geo, roof, Vector3(x, top + 0.15, zc), Vector3(w + 0.38, 0.42, dp + 0.26))
+		Kit.box(geo, "glass", Vector3(x, top - 0.20, zc + side * (dp * 0.5 + 0.02)),
+			Vector3(w * 0.42, 0.38, 0.06))
+		Kit.box(geo, trim, Vector3(x, top - 0.02, zc + side * (dp * 0.5 + 0.03)),
+			Vector3(w * 0.70, 0.08, 0.10))
+		for sx: float in [-1.0, 1.0]:
+			Kit.box(geo, trim, Vector3(x + sx * w * 0.26, top - 0.20, zc + side * (dp * 0.5 + 0.03)),
+				Vector3(0.07, 0.40, 0.08))
 	# Западный объём (главные палаты): вальмовая черепичная кровля.
 	var wx := 246.8
 	var wz := 44.0
@@ -212,7 +269,10 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 	P.band(geo, stone, wx, wz, 8.2, 6.0, 0.58, 0.12)
 	P.band(geo, stone, wx, wz, 8.2, 6.0, 3.45, 0.12)
 	Kit.box(geo, stone, Vector3(wx, 6.52, wz), Vector3(8.4, 0.16, 6.2))
+	Kit.box(geo, wall, Vector3(wx, 6.36, wz), Vector3(8.28, 0.12, 6.08))
 	hip.call(wx, wz, 8.2, 6.0, 6.6, 2.6, 2.4, 0.42)
+	dormer.call(245.7, 46.15, 1.0, 7.185, 1.15, 1.0, 0.62)
+	dormer.call(248.3, 41.85, 1.0, 7.185, 1.15, -1.0, 0.62)
 	# Восточный объём: крутой щипец на улицу, конёк вдоль Z.
 	var ex := 255.2
 	var ez := 43.9
@@ -220,10 +280,24 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 	P.band(geo, stone, ex, ez, 4.0, 6.4, 0.58, 0.12)
 	P.band(geo, stone, ex, ez, 4.0, 6.4, 3.35, 0.12)
 	Kit.box(geo, stone, Vector3(ex, 6.42, ez), Vector3(4.2, 0.16, 6.6))
+	Kit.box(geo, wall, Vector3(ex, 6.26, ez), Vector3(4.08, 0.12, 6.48))
 	# Кровля и белые щипцы: треугольник стены чуть впереди торца кровли, по краям — черепица.
 	Kit.prism(geo, roof, Vector3(ex, 8.0, ez), Vector3(4.72, 3.0, 6.4))
+	Kit.box(geo, roof, Vector3(ex, 9.54, ez), Vector3(0.18, 0.12, 6.5))
 	Kit.prism(geo, wall, Vector3(ex, 7.97, 47.11), Vector3(3.96, 2.94, 0.10))
 	Kit.prism(geo, wall, Vector3(ex, 7.97, 40.69), Vector3(3.96, 2.94, 0.10))
+	# Флюгер на коньке восточного щипца.
+	Kit.box(geo, "iron", Vector3(ex, 9.86, 47.06), Vector3(0.05, 0.62, 0.05))
+	Kit.box(geo, "iron", Vector3(ex + 0.14, 10.08, 47.06), Vector3(0.34, 0.05, 0.03))
+	# Выпуски-кронштейны под свесами кровли (тёмные торцы брёвен).
+	for i in 16:
+		var rx := 242.55 + 0.58 * float(i)
+		Kit.box(geo, "wood_dark", Vector3(rx, 6.53, 47.30), Vector3(0.10, 0.14, 0.24))
+		Kit.box(geo, "wood_dark", Vector3(rx, 6.53, 40.70), Vector3(0.10, 0.14, 0.24))
+	for i in 11:
+		var rz := 40.95 + 0.58 * float(i)
+		Kit.box(geo, "wood_dark", Vector3(252.96, 6.43, rz), Vector3(0.24, 0.14, 0.10))
+		Kit.box(geo, "wood_dark", Vector3(257.44, 6.43, rz), Vector3(0.24, 0.14, 0.10))
 	# Угловые лопатки (белые, читаются по тени) для обоих объёмов.
 	for v in [[wx, wz, 8.2, 6.0, 6.6], [ex, ez, 4.0, 6.4, 6.5]]:
 		var vx: float = v[0]
@@ -283,9 +357,13 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 			Kit.box(geo, "wood", Vector3(gx + side * 0.39, by, 47.15), Vector3(0.78, 0.10, 0.05))
 		Kit.ball(geo, "metal", Vector3(gx + side * 0.12, 1.12, 47.17), Vector3(0.06, 0.06, 0.04))
 	Kit.box(geo, stone, Vector3(gx, 0.10, 47.42), Vector3(2.3, 0.20, 0.6))
-	# Щипец над воротами: белый треугольник в обрамлении черепичной кровли.
+	# Щипец над воротами: белый треугольник в обрамлении черепичной кровли,
+	# в тимпане — небольшая ниша-киот с белой рамкой.
 	Kit.prism(geo, roof, Vector3(gx, 4.20, 46.68), Vector3(3.0, 1.24, 0.94))
 	Kit.prism(geo, wall, Vector3(gx, 4.103, 46.78), Vector3(2.60, 1.05, 0.84))
+	Kit.box(geo, trim, Vector3(gx, 4.06, 47.21), Vector3(0.40, 0.48, 0.05))
+	Kit.box(geo, "glass", Vector3(gx, 4.06, 47.24), Vector3(0.26, 0.34, 0.04))
+	Kit.box(geo, trim, Vector3(gx, 3.78, 47.24), Vector3(0.50, 0.07, 0.10))
 	Kit.ball(geo, trim, Vector3(gx, 4.76, 47.13), Vector3(0.09, 0.09, 0.09))
 	# Задняя соединительная стена с калиткой под черепичным вальмом.
 	Kit.box(geo, "stone_dark", Vector3(252.05, 0.20, 40.95), Vector3(2.6, 0.40, 0.62))
@@ -301,9 +379,10 @@ static func _postnikov(geo: Dictionary) -> Dictionary:
 	return {"name": "Postnikov", "pos": Vector3(249.92, 5.435, 44.11), "size": Vector3(15.32, 10.87, 7.26)}
 
 
-## C. Церковь Василия на Горке (1337): тёплый белый четверик с рельефными
-## кокошниками, тёмные луковичные главы на высоком барабане и над приделом,
-## три апсиды, крыльцо с зелёной кровлей, галерея и белая звонница с главкой.
+## C. Церковь Василия на Горке (1337): тёплый белый четверик с ярусом
+## полукруглых кокошников-арок на поясе, тёмная луковичная глава на высоком
+## барабане, вторая глава над приделом, три апсиды, крыльцо с зелёной кровлей,
+## галерея и белая звонница с черепичным шатром и главкой.
 static func _vasily_church(geo: Dictionary) -> Dictionary:
 	var wall := "wall_white"
 	_extra(geo, wall, Color(0.74, 0.72, 0.67), 0.9)
@@ -313,25 +392,22 @@ static func _vasily_church(geo: Dictionary) -> Dictionary:
 	var trim := "white_trim"
 	var stone := "stone_dark"
 	var tile := "roof_brown"
-	# Четверик с цоколем-плитой и карнизом.
+	# Четверик с цоколем-плитой.
 	P.base(geo, 176.5, 46.4, 5.6, 4.8, wall, 5.9, "", 0.0, 0.42, stone)
-	Kit.box(geo, stone, Vector3(176.5, 5.84, 46.4), Vector3(5.82, 0.14, 5.02))
 	Kit.hip_roof(geo, "roof_dark", 176.5, 46.4, 5.6, 4.8, 5.86, 1.65, 0.30)
-	# Кокошники: три килевидных двухступенчатых щипца на каждом фасаде.
-	for i in 3:
-		var off := float(i - 1) * 1.85
-		var h1 := 1.06 if i == 1 else 0.90
-		var h2 := 0.64 if i == 1 else 0.58
-		for sz: float in [-1.0, 1.0]:
-			Kit.prism(geo, wall, Vector3(176.5 + off, 5.86 + h1 * 0.5, 46.4 + sz * 2.46),
-				Vector3(1.90, h1, 0.54))
-			Kit.prism(geo, wall, Vector3(176.5 + off, 5.86 + h1 - 0.34 + h2 * 0.5, 46.4 + sz * 2.43),
-				Vector3(0.94, h2, 0.50))
-		for sx: float in [-1.0, 1.0]:
-			Kit.put(geo, wall, Vector3(176.5 + sx * 2.46, 5.86 + h1 * 0.5, 46.4 + off),
-				Vector3(1.90, h1, 0.54), Vector3(0.0, PI * 0.5, 0.0), "prism")
-			Kit.put(geo, wall, Vector3(176.5 + sx * 2.43, 5.86 + h1 - 0.34 + h2 * 0.5, 46.4 + off),
-				Vector3(0.94, h2, 0.50), Vector3(0.0, PI * 0.5, 0.0), "prism")
+	# Кокошники: ярус полукруглых арок на белом поясе-фризе по всем четырём фасадам.
+	# Арка — половина цилиндра (ось по нормали фасада), её низ скрыт поясом.
+	var arcs := func(c: Vector3, half: float, axis_x: bool) -> void:
+		var rot := Vector3(0.0, 0.0, -PI * 0.5) if axis_x else Vector3(PI * 0.5, 0.0, 0.0)
+		Kit.put(geo, wall, c, Vector3(half, 0.34, half), rot, "cyl")
+	for sz: float in [-1.0, 1.0]:
+		Kit.box(geo, wall, Vector3(176.5, 5.40, 46.4 + sz * 2.55), Vector3(5.64, 0.92, 0.32))
+		for i in 4:
+			arcs.call(Vector3(176.5 - 2.10 + 1.40 * float(i), 5.86, 46.4 + sz * 2.56), 0.70, false)
+	for sx: float in [-1.0, 1.0]:
+		Kit.box(geo, wall, Vector3(176.5 + sx * 2.95, 5.40, 46.4), Vector3(0.32, 0.92, 4.70))
+		for i in 4:
+			arcs.call(Vector3(176.5 + sx * 2.96, 5.86, 46.4 - 1.80 + 1.20 * float(i)), 0.60, true)
 	# Три апсиды с востока под черепичными конхами с узкими окнами.
 	for az: float in [45.0, 46.4, 47.8]:
 		Kit.put(geo, stone, Vector3(179.6, 0.21, az), Vector3(1.06, 0.42, 1.06), Vector3.ZERO, "cyl8")
@@ -396,6 +472,7 @@ static func _vasily_church(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, tile, Vector3(174.1, 2.80, 48.92), Vector3(1.42, 0.10, 1.30), Vector3(0.26, 0.0, 0.0))
 	Kit.box(geo, "wood_dark", Vector3(174.1, 1.16, 49.36), Vector3(0.66, 1.56, 0.05))
 	Kit.box(geo, trim, Vector3(174.1, 1.98, 49.36), Vector3(0.82, 0.10, 0.08))
+	Kit.box(geo, stone, Vector3(174.1, 0.08, 49.54), Vector3(0.92, 0.16, 0.36))
 	# Звонница слева от крыльца: белый четверик, ярус звона с арками, главка.
 	P.base(geo, 172.45, 48.1, 2.2, 2.2, wall, 3.6, "", 0.0, 0.42, stone)
 	Kit.box(geo, stone, Vector3(172.45, 3.64, 48.1), Vector3(2.44, 0.14, 2.44))
@@ -412,33 +489,44 @@ static func _vasily_church(geo: Dictionary) -> Dictionary:
 			Vector3(0.0, 0.0, PI * 0.5))
 	Kit.box(geo, stone, Vector3(172.45, 5.48, 48.1), Vector3(2.44, 0.14, 2.44))
 	Kit.box(geo, trim, Vector3(172.45, 5.61, 48.1), Vector3(2.58, 0.12, 2.58))
-	Kit.cyl(geo, wall, Vector3(172.45, 6.11, 48.1), 0.66, 0.90)
-	Kit.put(geo, stone, Vector3(172.45, 6.51, 48.1), Vector3(0.72, 0.10, 0.72), Vector3.ZERO, "cyl8")
-	Kit.ball(geo, dark, Vector3(172.45, 6.95, 48.1), Vector3(0.84, 0.64, 0.84))
-	Kit.ball(geo, dark, Vector3(172.45, 7.36, 48.1), Vector3(0.52, 0.68, 0.52))
-	Kit.cone(geo, dark, Vector3(172.45, 8.10, 48.1), 0.18, 0.48)
-	Kit.ball(geo, "gold", Vector3(172.45, 8.40, 48.1), Vector3(0.09, 0.09, 0.09))
-	Kit.box(geo, "gold", Vector3(172.45, 8.86, 48.1), Vector3(0.045, 0.76, 0.045))
-	Kit.box(geo, "gold", Vector3(172.45, 8.98, 48.1), Vector3(0.30, 0.045, 0.045))
-	# Придел на юго-восточном углу: малый объём с тёмной главкой.
-	P.base(geo, 178.35, 43.75, 2.4, 1.5, wall, 4.4, "", 0.0, 0.42, stone)
-	Kit.box(geo, stone, Vector3(178.35, 4.38, 43.75), Vector3(2.6, 0.14, 1.7))
-	Kit.hip_roof(geo, tile, 178.35, 43.75, 2.4, 1.5, 4.42, 0.62, 0.16)
-	Kit.cyl(geo, wall, Vector3(178.35, 5.26, 43.75), 0.48, 0.52)
-	Kit.cyl(geo, stone, Vector3(178.35, 5.50, 43.75), 0.54, 0.10)
-	Kit.ball(geo, dark, Vector3(178.35, 5.82, 43.75), Vector3(0.64, 0.48, 0.64))
-	Kit.ball(geo, dark, Vector3(178.35, 6.13, 43.75), Vector3(0.40, 0.52, 0.40))
-	Kit.cone(geo, dark, Vector3(178.35, 6.70, 43.75), 0.14, 0.36)
-	Kit.ball(geo, "gold", Vector3(178.35, 6.92, 43.75), Vector3(0.075, 0.075, 0.075))
-	Kit.box(geo, "gold", Vector3(178.35, 7.26, 43.75), Vector3(0.04, 0.62, 0.04))
-	Kit.box(geo, "gold", Vector3(178.35, 7.36, 43.75), Vector3(0.24, 0.04, 0.04))
+	# Черепичный шатёр над ярусом звона, низкий барабанчик и глава с крестом.
+	Kit.hip_roof(geo, tile, 172.45, 48.1, 2.3, 2.3, 5.66, 0.66, 0.10)
+	Kit.cyl(geo, wall, Vector3(172.45, 6.50, 48.1), 0.58, 1.10)
+	Kit.put(geo, stone, Vector3(172.45, 7.00, 48.1), Vector3(0.64, 0.10, 0.64), Vector3.ZERO, "cyl8")
+	Kit.ball(geo, dark, Vector3(172.45, 7.52, 48.1), Vector3(0.84, 0.64, 0.84))
+	Kit.ball(geo, dark, Vector3(172.45, 7.94, 48.1), Vector3(0.52, 0.68, 0.52))
+	Kit.cone(geo, dark, Vector3(172.45, 8.68, 48.1), 0.18, 0.48)
+	Kit.ball(geo, "gold", Vector3(172.45, 8.98, 48.1), Vector3(0.09, 0.09, 0.09))
+	Kit.box(geo, "gold", Vector3(172.45, 9.44, 48.1), Vector3(0.045, 0.76, 0.045))
+	Kit.box(geo, "gold", Vector3(172.45, 9.56, 48.1), Vector3(0.30, 0.045, 0.045))
+	# Придел на юго-восточном углу: малый объём под черепицей, высокий барабан с
+	# узкими окнами и тёмная луковичная глава — вторая по высоте в силуэте.
+	P.base(geo, 178.35, 43.75, 2.4, 1.5, wall, 5.0, "", 0.0, 0.42, stone)
+	Kit.box(geo, stone, Vector3(178.35, 4.98, 43.75), Vector3(2.6, 0.14, 1.7))
+	Kit.hip_roof(geo, tile, 178.35, 43.75, 2.4, 1.5, 5.02, 0.62, 0.16)
+	Kit.cyl(geo, wall, Vector3(178.35, 6.15, 43.75), 0.54, 1.70)
+	Kit.cyl(geo, stone, Vector3(178.35, 6.72, 43.75), 0.58, 0.22)
+	Kit.cyl(geo, trim, Vector3(178.35, 6.96, 43.75), 0.62, 0.10)
+	for i in 4:
+		var az := float(i) * PI * 0.5
+		var adir := Vector3(sin(az), 0.0, cos(az))
+		Kit.box(geo, "glass", Vector3(178.35, 6.30, 43.75) + adir * 0.53, Vector3(0.18, 0.62, 0.08),
+			Vector3(0.0, az, 0.0))
+	Kit.ball(geo, dark, Vector3(178.35, 7.44, 43.75), Vector3(0.74, 0.60, 0.74))
+	Kit.ball(geo, dark, Vector3(178.35, 8.00, 43.75), Vector3(0.46, 0.60, 0.46))
+	Kit.cone(geo, dark, Vector3(178.35, 8.66, 43.75), 0.16, 0.42)
+	Kit.ball(geo, "gold", Vector3(178.35, 8.92, 43.75), Vector3(0.08, 0.08, 0.08))
+	Kit.box(geo, "gold", Vector3(178.35, 9.32, 43.75), Vector3(0.042, 0.68, 0.042))
+	Kit.box(geo, "gold", Vector3(178.35, 9.43, 43.75), Vector3(0.26, 0.042, 0.042))
 	Kit.window_front(geo, 178.35, 2.5, 43.0, -1.0, 0.30, 1.0, trim)
 	return {"name": "VasilyChurch", "pos": Vector3(175.955, 6.64, 46.70), "size": Vector3(9.65, 13.28, 7.84)}
 
 
 ## D. ПсковГУ, главный корпус (ул. Ленина, 2): светло-серый четырёхэтажный
 ## классицизм с рустованным нижним этажом, шестиколонным белым портиком на всё
-## верхнее трёхэтажье, фронтоном с гербом, флагом и тёмной кровлей.
+## верхнее трёхэтажье, зубчиками, пилястрами за колоннами, фронтоном с
+## выступающим венчающим карнизом и гербом, лестницей с тумбами и фонарями,
+## флагом и тёмной кровлей.
 static func _pskovgu(geo: Dictionary) -> Dictionary:
 	var x := 217.0
 	var z := 29.1
@@ -495,23 +583,40 @@ static func _pskovgu(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, wall, Vector3(x, 9.42, 34.05), Vector3(14.4, 10.44, 0.9))
 	Kit.box(geo, white, Vector3(x, 7.56, 34.06), Vector3(14.6, 0.14, 1.0))
 	Kit.box(geo, white, Vector3(x, 10.92, 34.06), Vector3(14.6, 0.14, 1.0))
+	# Пилястры ризалита за колоннами — глубина портика.
 	for side: float in [-1.0, 1.0]:
 		Kit.box(geo, white, Vector3(x + side * 6.95, 9.33, 34.53), Vector3(0.52, 9.95, 0.14))
-	# Шесть колонн с плинтами, базами и капителями; антаблемент; фронтон с гербом.
+	for cx: float in [210.75, 213.25, 215.75, 218.25, 220.75, 223.25]:
+		Kit.box(geo, white, Vector3(cx, 9.20, 34.58), Vector3(0.62, 9.36, 0.16))
+	# Шесть колонн с плинтами, базами, шейками и капителями; антаблемент; фронтон.
 	for cx: float in [210.75, 213.25, 215.75, 218.25, 220.75, 223.25]:
 		Kit.box(geo, white, Vector3(cx, 4.56, 35.62), Vector3(0.98, 0.28, 0.98))
+		Kit.cyl(geo, white, Vector3(cx, 4.76, 35.62), 0.44, 0.10)
 		Kit.cyl(geo, white, Vector3(cx, 9.16, 35.62), 0.35, 8.88)
+		Kit.cyl(geo, white, Vector3(cx, 13.56, 35.62), 0.39, 0.10)
 		Kit.box(geo, white, Vector3(cx, 13.70, 35.62), Vector3(0.82, 0.18, 0.82))
 		Kit.box(geo, white, Vector3(cx, 13.87, 35.62), Vector3(1.08, 0.16, 1.08))
 	Kit.box(geo, white, Vector3(x, 14.14, 34.75), Vector3(15.4, 0.40, 2.4))
 	Kit.box(geo, white, Vector3(x, 14.59, 34.72), Vector3(15.1, 0.52, 2.05))
-	Kit.box(geo, white, Vector3(x, 14.95, 34.72), Vector3(16.2, 0.22, 2.7))
-	Kit.prism(geo, white, Vector3(x, 16.51, 34.72), Vector3(16.0, 2.9, 2.1))
-	Kit.put(geo, "bronze", Vector3(x, 16.35, 35.74), Vector3(0.44, 0.50, 0.10), Vector3.ZERO, "ball")
+	Kit.box(geo, white, Vector3(x, 14.95, 34.62), Vector3(16.2, 0.22, 2.5))
+	# Зубчики-модильоны под карнизом портика (на фризе).
+	for i in 29:
+		Kit.box(geo, white, Vector3(209.6 + 0.52 * float(i), 14.76, 35.84), Vector3(0.26, 0.14, 0.16))
+	# Фронтон: утопленный тимпан (z = 35.0 — перед ним вывеска «ПСКОВГУ»),
+	# выступающий белый венчающий карниз по скатам и бронзовый герб в тимпане.
+	Kit.prism(geo, white, Vector3(x, 16.51, 34.30), Vector3(16.0, 2.9, 1.4))
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, white, Vector3(x + side * 4.02, 16.60, 35.34), Vector3(8.62, 0.34, 0.76),
+			Vector3(0.0, 0.0, -side * 0.3478))
+	Kit.box(geo, "bronze", Vector3(x, 16.82, 35.03), Vector3(0.92, 0.66, 0.07))
+	Kit.put(geo, "bronze", Vector3(x, 16.84, 35.07), Vector3(0.32, 0.36, 0.10), Vector3.ZERO, "ball")
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, "bronze", Vector3(x + side * 0.70, 16.74, 35.04), Vector3(0.86, 0.12, 0.06),
+			Vector3(0.0, 0.0, side * 0.30))
 	# Флагшток с триколором на вершине фронтона.
-	Kit.cyl(geo, "metal", Vector3(x, 18.68, 34.6), 0.055, 1.75)
+	Kit.cyl(geo, "metal", Vector3(x, 18.72, 34.4), 0.055, 1.66)
 	for tr in [[19.38, white], [19.18, "awning_blue"], [18.98, "awning_red"]]:
-		Kit.box(geo, String(tr[1]), Vector3(x + 0.78, float(tr[0]), 34.6), Vector3(1.45, 0.20, 0.05))
+		Kit.box(geo, String(tr[1]), Vector3(x + 0.78, float(tr[0]), 34.4), Vector3(1.45, 0.20, 0.05))
 	# Парадный вход: три арочные двери в рустованном подиуме, белые пилястры и архивольты.
 	for dx: float in [214.7, 217.0, 219.3]:
 		Kit.box(geo, "wood_dark", Vector3(dx, 1.66, 36.14), Vector3(1.28, 2.56, 0.10))
@@ -522,8 +627,14 @@ static func _pskovgu(geo: Dictionary) -> Dictionary:
 			Kit.box(geo, "wood", Vector3(dx + side * 0.32, 1.66, 36.20), Vector3(0.56, 2.44, 0.04))
 		Kit.box(geo, "wood_dark", Vector3(dx, 2.2, 36.23), Vector3(1.14, 0.10, 0.04))
 		Kit.box(geo, "brass", Vector3(dx - 0.12, 1.6, 36.24), Vector3(0.07, 0.07, 0.05))
-	Kit.box(geo, rust, Vector3(x, 0.11, 36.42), Vector3(8.2, 0.22, 0.76))
-	Kit.box(geo, rust, Vector3(x, 0.34, 36.30), Vector3(6.6, 0.24, 0.46))
+	# Парадная лестница: ступени, боковые тумбы-парапеты с фонарями, фонари у входа.
+	Kit.box(geo, rust, Vector3(x, 0.14, 36.44), Vector3(8.6, 0.28, 0.44))
+	Kit.box(geo, rust, Vector3(x, 0.08, 36.62), Vector3(9.2, 0.16, 0.36))
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, rust, Vector3(x + side * 4.15, 0.36, 36.26), Vector3(0.55, 0.72, 1.0))
+		Kit.box(geo, white, Vector3(x + side * 4.15, 0.77, 36.26), Vector3(0.66, 0.10, 1.08))
+		Kit.lantern(geo, x + side * 4.15, 1.10, 36.26, 1.0)
+		Kit.lantern(geo, x + side * 1.15, 3.25, 36.08, 1.0)
 	# Окна крыльев (главный фасад, +Z) — четыре ряда, белые рамы с переплётами.
 	var xs_wing := [203.6, 205.7, 207.8, 226.2, 228.3, 230.4]
 	P.windows_at(geo, xs_wing, 2.35, 33.8, 1.0, 1.10, 1.55, white)
@@ -556,8 +667,9 @@ static func _pskovgu(geo: Dictionary) -> Dictionary:
 
 
 ## E. Дом Советов (ул. Некрасова, 23): длинное трёхэтажное здание в тёплой
-## охре с белым шестиколонным портиком на балюстраде, фронтоном с эмблемой,
-## белыми пилястрами, наличниками и серо-синей кровлей.
+## охре с белым шестиколонным портиком на балюстраде, зубчиками фриза,
+## фронтоном с охристым тимпаном, венчающим карнизом и гербом, белыми
+## пилястрами, входной лестницей с парапетами, флагом и серо-синей кровлей.
 static func _sovetov(geo: Dictionary) -> Dictionary:
 	var x := 247.0
 	var z := 75.0
@@ -618,24 +730,33 @@ static func _sovetov(geo: Dictionary) -> Dictionary:
 	Kit.box(geo, white, Vector3(x, 4.98, 69.72), Vector3(11.5, 0.12, 0.22))
 	for i in 13:
 		Kit.box(geo, white, Vector3(241.8 + 0.857 * float(i), 4.70, 69.72), Vector3(0.10, 0.46, 0.10))
-	# Шесть колонн с базами и капителями.
+	# Шесть колонн с базами, шейками и капителями.
 	for cx: float in [x - 3.7, x - 2.22, x - 0.74, x + 0.74, x + 2.22, x + 3.7]:
 		Kit.box(geo, white, Vector3(cx, 4.45, 70.20), Vector3(0.80, 0.30, 0.80))
+		Kit.cyl(geo, white, Vector3(cx, 4.64, 70.20), 0.34, 0.08)
 		Kit.cyl(geo, white, Vector3(cx, 7.32, 70.20), 0.27, 5.46)
+		Kit.cyl(geo, white, Vector3(cx, 10.01, 70.20), 0.31, 0.08)
 		Kit.box(geo, white, Vector3(cx, 10.13, 70.20), Vector3(0.80, 0.18, 0.74))
 		Kit.box(geo, white, Vector3(cx, 10.29, 70.20), Vector3(0.88, 0.16, 0.86))
-	# Антаблемент: белый архитрав, охристый фриз, белый карниз; фронтон с охристым тимпаном.
+	# Антаблемент: белый архитрав, охристый фриз с зубчиками, белый карниз.
 	Kit.box(geo, white, Vector3(x, 10.52, 70.35), Vector3(11.9, 0.30, 1.32))
 	Kit.box(geo, wall, Vector3(x, 10.88, 70.35), Vector3(11.7, 0.44, 1.10))
-	Kit.box(geo, white, Vector3(x, 11.20, 70.28), Vector3(12.6, 0.22, 1.56))
-	Kit.prism(geo, white, Vector3(x, 12.30, 70.42), Vector3(12.6, 2.0, 1.2))
-	Kit.prism(geo, wall, Vector3(x, 12.02, 71.05), Vector3(10.4, 1.52, 0.08))
-	# Белый рельеф в тимпане: щит и расходящиеся знамёна.
-	Kit.put(geo, white, Vector3(x, 11.94, 71.13), Vector3(0.44, 0.36, 0.07), Vector3.ZERO, "ball")
+	for i in 31:
+		Kit.box(geo, white, Vector3(241.35 + 0.3767 * float(i), 10.99, 69.73), Vector3(0.22, 0.14, 0.16))
+	Kit.box(geo, white, Vector3(x, 11.15, 70.28), Vector3(12.6, 0.22, 1.56))
+	# Фронтон: белый тимпан (грань z = 70.45 — перед ней вывеска «ДОМ СОВЕТОВ»)
+	# с охристым полем, выступающим белым венчающим карнизом и белым гербом-рельефом.
+	Kit.prism(geo, white, Vector3(x, 12.33, 70.95), Vector3(12.8, 2.0, 1.0))
+	Kit.prism(geo, wall, Vector3(x, 12.06, 70.48), Vector3(10.4, 1.48, 0.08))
 	for side: float in [-1.0, 1.0]:
-		Kit.box(geo, white, Vector3(x + side * 0.62, 11.84, 71.13), Vector3(0.98, 0.15, 0.06),
+		Kit.box(geo, white, Vector3(x + side * 3.28, 12.40, 70.25), Vector3(6.98, 0.30, 0.50),
+			Vector3(0.0, 0.0, -side * 0.303))
+	Kit.put(geo, white, Vector3(x, 12.16, 70.42), Vector3(0.44, 0.38, 0.07), Vector3.ZERO, "ball")
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, white, Vector3(x + side * 0.66, 12.04, 70.42), Vector3(1.0, 0.15, 0.06),
 			Vector3(0.0, 0.0, side * 0.55))
-	# Флаг на кровле.
+	# Флаг на кровле с белым основанием-тумбой.
+	Kit.box(geo, white, Vector3(x, 12.60, 74.4), Vector3(0.30, 0.26, 0.30))
 	Kit.cyl(geo, "metal", Vector3(x, 13.46, 74.4), 0.05, 2.2)
 	for tr in [[14.36, white], [14.18, "awning_blue"], [14.00, "awning_red"]]:
 		Kit.box(geo, String(tr[1]), Vector3(x + 0.62, float(tr[0]), 74.4), Vector3(1.16, 0.17, 0.04))
@@ -659,8 +780,13 @@ static func _sovetov(geo: Dictionary) -> Dictionary:
 		for side: float in [-1.0, 1.0]:
 			Kit.box(geo, white, Vector3(dx + side * 0.76, 1.62, 70.86), Vector3(0.22, 2.52, 0.16))
 		Kit.box(geo, "brass", Vector3(dx - 0.14, 1.58, 70.78), Vector3(0.07, 0.07, 0.05))
-	Kit.box(geo, "stone", Vector3(x, 0.11, 70.56), Vector3(5.8, 0.22, 0.88))
-	Kit.box(geo, "stone", Vector3(x, 0.24, 70.82), Vector3(4.2, 0.24, 0.5))
+	# Входная лестница: три ступени от порталов к улице и белые парапеты-тумбы.
+	Kit.box(geo, "stone", Vector3(x, 0.32, 70.74), Vector3(5.6, 0.28, 0.72))
+	Kit.box(geo, "stone", Vector3(x, 0.21, 70.42), Vector3(6.4, 0.26, 0.62))
+	Kit.box(geo, "stone", Vector3(x, 0.10, 70.12), Vector3(7.2, 0.20, 0.60))
+	for side: float in [-1.0, 1.0]:
+		Kit.box(geo, white, Vector3(x + side * 3.75, 0.56, 70.52), Vector3(0.44, 0.80, 1.5))
+		Kit.box(geo, "stone", Vector3(x + side * 3.75, 0.99, 70.52), Vector3(0.54, 0.10, 1.6))
 	P.windows_at(geo, [x - 4.5, x + 4.5], 2.15, 70.9, -1.0, 0.82, 1.5, white)
 	# Крылья главного фасада (z = 71.8, нормаль -Z): три этажа, сандрики над вторым.
 	for xs: Array in [[233.5, 235.8, 238.1, 240.4], [253.6, 255.9, 258.2, 260.5]]:

@@ -30,9 +30,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -270.0
-offset_top = -322.0
+offset_top = -330.0
 offset_right = 270.0
-offset_bottom = 322.0
+offset_bottom = 330.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -45,12 +45,12 @@ theme_override_constants/margin_bottom = 14
 
 [node name="VBox" type="VBoxContainer" parent="Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="Title" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.93, 0.78, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 28
 text = "Пауза"
 horizontal_alignment = 1
 
@@ -72,13 +72,13 @@ text = "Новая игра"
 
 [node name="PresetTitle" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.8, 0.82, 0.86, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.76, 0.7, 0.58, 1)
+theme_override_font_sizes/font_size = 14
 text = "Пресет графики"
 
 [node name="PresetRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="LowButton" type="Button" parent="Panel/Margin/VBox/PresetRow"]
 layout_mode = 2
@@ -110,8 +110,8 @@ text = "Полный экран: Вкл"
 
 [node name="SettingsTitle" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.8, 0.82, 0.86, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.76, 0.7, 0.58, 1)
+theme_override_font_sizes/font_size = 14
 text = "Звук и управление"
 
 [node name="MasterRow" type="HBoxContainer" parent="Panel/Margin/VBox"]
@@ -121,7 +121,6 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="Panel/Margin/VBox/MasterRow"]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "Звук"
 
 [node name="MasterSlider" type="HSlider" parent="Panel/Margin/VBox/MasterRow"]
@@ -136,7 +135,6 @@ value = 100.0
 [node name="MasterValue" type="Label" parent="Panel/Margin/VBox/MasterRow"]
 custom_minimum_size = Vector2(44, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "100%"
 horizontal_alignment = 2
 
@@ -147,7 +145,6 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="Panel/Margin/VBox/MusicRow"]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "Музыка"
 
 [node name="MusicSlider" type="HSlider" parent="Panel/Margin/VBox/MusicRow"]
@@ -162,7 +159,6 @@ value = 100.0
 [node name="MusicValue" type="Label" parent="Panel/Margin/VBox/MusicRow"]
 custom_minimum_size = Vector2(44, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "100%"
 horizontal_alignment = 2
 
@@ -173,7 +169,6 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="Panel/Margin/VBox/SfxRow"]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "Эффекты"
 
 [node name="SfxSlider" type="HSlider" parent="Panel/Margin/VBox/SfxRow"]
@@ -188,7 +183,6 @@ value = 100.0
 [node name="SfxValue" type="Label" parent="Panel/Margin/VBox/SfxRow"]
 custom_minimum_size = Vector2(44, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "100%"
 horizontal_alignment = 2
 
@@ -199,7 +193,6 @@ theme_override_constants/separation = 8
 [node name="Label" type="Label" parent="Panel/Margin/VBox/SensitivityRow"]
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "Мышь"
 
 [node name="SensitivitySlider" type="HSlider" parent="Panel/Margin/VBox/SensitivityRow"]
@@ -215,7 +208,6 @@ value = 1.0
 [node name="SensitivityValue" type="Label" parent="Panel/Margin/VBox/SensitivityRow"]
 custom_minimum_size = Vector2(44, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
 text = "1.0×"
 horizontal_alignment = 2
 

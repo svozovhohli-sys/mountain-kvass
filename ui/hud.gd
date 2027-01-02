@@ -22,7 +22,13 @@ const MinimapScript := preload("res://ui/minimap.gd")
 const DebtUiScript := preload("res://ui/debt_ui.gd")
 const JournalUiScript := preload("res://ui/journal_ui.gd")
 const Minigame3dOverlayScript := preload("res://ui/minigame3d_overlay.gd")
+const KvassThemeScript := preload("res://ui/kvass_theme.gd")
+## Скорость плавного скрытия/возврата HUD в 3D-играх, диалогах и оверлеях (альфа/с).
+const AMBIENT_FADE_SPEED := 6.0
 
+@onready var _root: Control = $Root
+@onready var _stats_card: Control = $Root/StatsCard
+@onready var stats_box: Control = $Root/StatsBox
 @onready var prompt_label: Label = $Root/PromptLabel
 @onready var alt_prompt_label: Label = $Root/AltPromptLabel
 @onready var day_label: Label = $Root/StatsBox/DayLabel
@@ -32,6 +38,9 @@ const Minigame3dOverlayScript := preload("res://ui/minigame3d_overlay.gd")
 @onready var debt_label: Label = $Root/StatsBox/DebtLabel
 @onready var debt_stage_label: Label = $Root/StatsBox/DebtStageLabel
 @onready var debt_total_label: Label = $Root/StatsBox/DebtTotalLabel
+@onready var debt_progress: ProgressBar = $Root/StatsBox/DebtProgress
+@onready var _quest_card: Control = $Root/QuestCard
+@onready var _quest_progress: ProgressBar = $Root/QuestProgress
 @onready var perf_box: PanelContainer = $Root/PerfBox
 @onready var fps_label: Label = $Root/PerfBox/Margin/Lines/FpsLabel
 @onready var ms_label: Label = $Root/PerfBox/Margin/Lines/MsLabel
@@ -54,12 +63,20 @@ var _journal_ui: Control = null
 var _loaded_save := false
 ## Полоска замаха броска (ПКМ) — создаётся кодом, в сцене её нет.
 var _throw_charge_bar: ProgressBar = null
+## Альфа «фоновых» элементов HUD (карточки, дело, уведомления, миникарта):
+## 1 — обычный вид, 0 — скрыты в 3D-процессе/диалоге/оверлее.
+var _ambient_alpha := 1.0
+var _ambient_nodes: Array[CanvasItem] = []
+## Есть ли что показывать в прогресс-баре дела (этап долга); видимость бара
+## дополнительно умножается на альфу HUD.
+var _quest_progress_active := false
 
 
 func _ready() -> void:
 	add_to_group("hud")
-	# Perf-блок по умолчанию — только в debug-сборке: релизному игроку он не нужен.
-	perf_box.visible = OS.is_debug_build()
+	_root.theme = KvassThemeScript.get_theme()
+	# Перф-блок (F3) по умолчанию скрыт — в кадре его быть не должно.
+	perf_box.visible = false
 	fade_rect.visible = false
 
 	_minimap = MinimapScript.new() as Control
@@ -75,6 +92,12 @@ func _ready() -> void:
 	$Root.add_child(overlay_3d)
 	$Root.move_child(overlay_3d, fade_rect.get_index())
 
+	# «Фон» HUD, который прячется в 3D-процессах, диалогах и полноэкранных окнах.
+	_ambient_nodes = [
+		_stats_card, stats_box, _quest_card, $Root/QuestTitle, $Root/QuestLabel,
+		notifications, carried_label, perf_box, _minimap, _quest_progress,
+	]
+
 	EventBus.notification.connect(_on_notification)
 	EventBus.quest_updated.connect(_on_quest_updated)
 	EventBus.money_changed.connect(func(_money: int, _debt: int) -> void: _refresh_stats())
@@ -83,6 +106,7 @@ func _ready() -> void:
 
 	_refresh_stats()
 	_refresh_quest()
+	_apply_ambient()
 	prompt_label.text = ""
 	alt_prompt_label.text = ""
 	carried_label.text = ""
@@ -125,6 +149,7 @@ func _build_throw_charge_bar() -> ProgressBar:
 
 func _process(delta: float) -> void:
 	_refresh_clock()
+	_update_ambient(delta)
 	_update_perf(delta)
 	_update_crosshair()
 	_update_throw_charge()
@@ -141,11 +166,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
 		return
 	if event.is_action_pressed("toggle_perf_hud"):
-		# Action остаётся в InputMap (на него смотрит tests/test_core.gd),
-		# но в релизе переключать нечего — perf-блок скрыт.
-		if not OS.is_debug_build():
-			return
+		# F3 — переключатель перф-блока; по умолчанию он скрыт.
 		perf_box.visible = not perf_box.visible
+		_perf_timer = 0.0
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("journal"):
@@ -231,12 +254,17 @@ func _refresh_debt_stage() -> void:
 	var info: Dictionary = DebtUiScript.compute_stage_info(WorldState.debt_paid(), stages)
 	if int(info["target"]) <= 0:
 		debt_stage_label.text = "Все этапы рассрочки пройдены"
+		debt_progress.visible = false
 	else:
 		debt_stage_label.text = "Этап %d: %s / %s ₽" % [
 			int(info["index"]),
 			_format_money(int(info["paid"])),
 			_format_money(int(info["target"])),
 		]
+		debt_progress.visible = _payment_open()
+		debt_progress.value = clampf(
+			float(info["paid"]) / float(info["target"]) * 100.0, 0.0, 100.0
+		)
 	debt_total_label.text = "Всего долг: %s ₽" % _format_money(WorldState.DEFAULT_DEBT)
 
 
@@ -361,8 +389,28 @@ func _update_carried_indicator() -> void:
 
 func _refresh_quest() -> void:
 	var step := String(WorldState.quest_step)
-	var text := _step_text(step)
-	quest_label.text = "Дело: %s" % text
+	_set_quest_text(step, _step_text(step))
+
+
+## Заголовок карточки «ДЕЛО» живёт в QuestTitle, QuestLabel — только текст
+## цели (1–2 строки). Прогресс-бар показываем на этапе погашения долга.
+func _set_quest_text(step_id: String, text: String) -> void:
+	quest_label.text = text
+	_refresh_quest_progress(step_id)
+
+
+func _refresh_quest_progress(step_id: String) -> void:
+	_quest_progress_active = false
+	if step_id == "pay_debt":
+		var stages: Array = Story.DEBT_STAGES if Story != null else []
+		var info: Dictionary = DebtUiScript.compute_stage_info(WorldState.debt_paid(), stages)
+		var target := int(info["target"])
+		if target > 0:
+			_quest_progress.value = clampf(
+				float(info["paid"]) / float(target) * 100.0, 0.0, 100.0
+			)
+			_quest_progress_active = true
+	_quest_progress.visible = _quest_progress_active and _ambient_alpha > 0.001
 
 
 ## Текст вехи: сначала спрашиваем Story (у него живые остатки долга), потом
@@ -401,9 +449,9 @@ func _quest_text(step_id: String) -> String:
 
 func _on_quest_updated(step_id: String, text: String) -> void:
 	if text.is_empty():
-		quest_label.text = "Дело: %s" % _step_text(step_id)
+		_set_quest_text(step_id, _step_text(step_id))
 	else:
-		quest_label.text = "Дело: %s" % text
+		_set_quest_text(step_id, text)
 	# Веха могла открыть платёж (награда/долг) без изменения денег — блок
 	# долга должен появиться сразу, а не после следующего платежа.
 	_refresh_stats()
@@ -415,23 +463,79 @@ func _on_notification(text: String) -> void:
 		notifications.remove_child(oldest)
 		oldest.queue_free()
 
+	# Уведомление — компактная тёмная карточка-пилюля в ленте справа сверху.
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_top", 7)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_bottom", 7)
+	card.add_child(margin)
 	var label := Label.new()
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.74, 1.0))
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	label.add_theme_constant_override("outline_size", 4)
-	label.add_theme_font_size_override("font_size", 15)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notifications.add_child(label)
+	label.add_theme_font_size_override("font_size", 14)
+	margin.add_child(label)
+	notifications.add_child(card)
 
-	# Tween живёт на самом label: при вытеснении (remove_child + queue_free из-за
-	# MAX_NOTIFICATIONS) он уничтожается вместе с нодой, а не пишет в консоль
-	# «Target object freed before starting, aborting Tweener».
-	var tween := label.create_tween()
+	# Tween живёт на самой карточке: при вытеснении (remove_child + queue_free
+	# из-за MAX_NOTIFICATIONS) он уничтожается вместе с нодой, а не пишет в
+	# консоль «Target object freed before starting, aborting Tweener».
+	var tween := card.create_tween()
 	tween.tween_interval(NOTIFICATION_LIFETIME)
-	tween.tween_property(label, "modulate:a", 0.0, NOTIFICATION_FADE)
-	tween.tween_callback(label.queue_free)
+	tween.tween_property(card, "modulate:a", 0.0, NOTIFICATION_FADE)
+	tween.tween_callback(card.queue_free)
+
+
+# ---------------------------------------------------------------------------
+# Скрытие фонового HUD в 3D-процессах, диалогах и полноэкранных окнах
+# ---------------------------------------------------------------------------
+
+## Прятать ли карточки/дело/уведомления/миникарту: 3D-мини-игра оставляет
+## только прицел, подсказку, полосу процесса и бирки; диалог-катсцена и
+## открытые оверлеи (лавка, верстак, журнал, финал) — тоже без фона.
+func _ambient_target_alpha() -> float:
+	var tree := get_tree()
+	if tree == null:
+		return 1.0
+	if Minigame3DBase.active() != null:
+		return 0.0
+	if _ending_ui != null or _intro_ui != null or _journal_ui != null:
+		return 0.0
+	for node in tree.get_nodes_in_group("dialog_player"):
+		if node is Node and (not node.has_method("is_open") or bool(node.call("is_open"))):
+			return 0.0
+	if MinigameBase.any_overlay_open(tree):
+		return 0.0
+	return 1.0
+
+
+func _update_ambient(delta: float) -> void:
+	var target := _ambient_target_alpha()
+	if is_equal_approx(_ambient_alpha, target):
+		return
+	_ambient_alpha = move_toward(_ambient_alpha, target, delta * AMBIENT_FADE_SPEED)
+	_apply_ambient()
+	if _ambient_alpha <= 0.001 and _minimap != null and _minimap.has_method("is_expanded") \
+			and bool(_minimap.call("is_expanded")) and _minimap.has_method("collapse"):
+		_minimap.call("collapse")
+
+
+func _apply_ambient() -> void:
+	var shown := _ambient_alpha > 0.001
+	for node in _ambient_nodes:
+		if node == null or not is_instance_valid(node):
+			continue
+		node.modulate.a = _ambient_alpha
+		if node == perf_box:
+			continue  # видимостью перф-блока управляет только F3
+		if node == _quest_progress:
+			node.visible = shown and _quest_progress_active
+		else:
+			node.visible = shown
 
 
 # ---------------------------------------------------------------------------
