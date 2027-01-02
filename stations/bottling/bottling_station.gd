@@ -1,6 +1,8 @@
 class_name BottlingStation
 extends StationInteractable
-## Розлив и закупорка (этап 5). 1 fermented_kvass + 1 empty_bottle -> 1 бутылка.
+## Розлив и закупорка (этап 5). Ручной розлив — мини-игра на 3 бутылки:
+## 3 порции fermented_kvass + 3 empty_bottle -> 3 бутылки (бонус тира ×2/×3).
+## Автомат (auto_bottler) льёт по одной: 1 порция + 1 бутылка -> 1 бутылка.
 ##
 ## Уровень налива — мини-игра «налив из ведра»: струя в горлышко, риска на
 ## бутылке. Каждый исход даёт бутылку: брак на розливе не уничтожает партию,
@@ -49,6 +51,9 @@ const SORT_OKROSHKA := Ids.FLAVOR_OKROSHKA
 const AUTO_BOTTLER := "auto_bottler"
 ## Автомат льёт ровно: недолива и пены нет, но и бонуса к качеству тоже.
 const AUTO_QUALITY := "ok"
+## Ручной розлив идёт мини-игрой сразу на столько бутылок (столько же на столе):
+## на вход 3 пустые бутылки и 3 порции кваса, на выход 3 бутылки.
+const RUN_BOTTLES := PouringScript.BOTTLE_COUNT
 
 ## Поломка стола розлива из-за взрыва 3D-процесса (не шторм): чинится
 ## 1 доской и 1 ломом. Хранится в payload станка рядом с broken.
@@ -75,10 +80,14 @@ func get_prompt(_player: Node) -> String:
 		return repair_prompt()
 	if not has_batch():
 		return "[E] Нужен готовый квас в бочке"
-	if not has_input(BOTTLE):
-		return "[E] Нужны пустые бутылки (лавка)"
 	if has_auto_bottler():
+		if not has_input(BOTTLE):
+			return "[E] Нужны пустые бутылки (лавка)"
 		return "[E] Автомат розлива: налить и закупорить"
+	if not has_input(BOTTLE, RUN_BOTTLES):
+		return "[E] Нужны пустые бутылки (%d шт., лавка)" % RUN_BOTTLES
+	if not has_input(batch_item(), RUN_BOTTLES):
+		return "[E] Мало готового кваса (нужно %d порции)" % RUN_BOTTLES
 	return "[E] Разлить в бутылки"
 
 
@@ -125,8 +134,8 @@ func repair_broken() -> bool:
 ## Процесс сорван взрывом: сырьё сгорает, стол ломается до ремонта доской и ломом.
 func _on_process_broken(_info: Dictionary) -> void:
 	var batch := batch_item()
-	take_input(batch, 1)
-	take_input(BOTTLE, 1)
+	take_input(batch, RUN_BOTTLES)
+	take_input(BOTTLE, RUN_BOTTLES)
 	WorldState.apply_intent({
 		"action": "set_station",
 		"station_id": station_id,
@@ -173,8 +182,11 @@ func _build_minigame(_player: Node) -> MinigameBase:
 	if not has_batch():
 		EventBus.notification.emit("Сначала дождитесь брожения")
 		return null
-	if not has_input(BOTTLE):
-		EventBus.notification.emit("Нужны пустые бутылки")
+	if not has_input(batch_item(), RUN_BOTTLES):
+		EventBus.notification.emit("Нужно %d порции готового кваса" % RUN_BOTTLES)
+		return null
+	if not has_input(BOTTLE, RUN_BOTTLES):
+		EventBus.notification.emit("Нужны %d пустые бутылки" % RUN_BOTTLES)
 		return null
 	return PouringScript.new()
 
@@ -192,18 +204,23 @@ func _apply_minigame_result(result: Dictionary) -> void:
 	bottle(String(result.get("value", "ok")))
 
 
-## `auto` — розлив автоматом (auto_bottler): без мини-игры, бутылка сразу в мир.
+## `auto` — розлив автоматом (auto_bottler): 1 порция + 1 бутылка, без мини-игры.
+## Ручной розлив (после мини-игры) — RUN_BOTTLES порций и RUN_BOTTLES пустых
+## бутылок → RUN_BOTTLES бутылок кваса.
 func bottle(quality: String = "ok", auto: bool = false) -> bool:
+	var qty := 1 if auto else RUN_BOTTLES
 	var batch := batch_item()
-	if not has_input(batch):
-		EventBus.notification.emit("Сначала дождитесь брожения")
+	if not has_input(batch, qty):
+		EventBus.notification.emit("Сначала дождитесь брожения" if auto \
+			else "Нужно %d порции готового кваса" % qty)
 		return false
-	if not has_input(BOTTLE):
-		EventBus.notification.emit("Нужны пустые бутылки")
+	if not has_input(BOTTLE, qty):
+		EventBus.notification.emit("Нужны пустые бутылки" if auto \
+			else "Нужны %d пустые бутылки" % qty)
 		return false
-	if not consume_item(batch, 1):
+	if not consume_item(batch, qty):
 		return false
-	if not consume_item(BOTTLE, 1):
+	if not consume_item(BOTTLE, qty):
 		return false
 
 	WorldState.batch_quality["bottle"] = quality
@@ -213,22 +230,22 @@ func bottle(quality: String = "ok", auto: bool = false) -> bool:
 		"data": {"state": "done", "payload": {"bottle": quality, "batch": batch}},
 	})
 	HutorScript.note_use("bottling")
-	# Тир 2–3 (дозатор-наполнитель): из той же порции выходит +1/+2 бутылки.
-	var out_qty := 1 + tier_bonus()
+	# Тир 2–3 (дозатор-наполнитель): с каждой порции выходит +1/+2 бутылки.
+	var out_qty := qty * (1 + tier_bonus())
 	if auto:
 		# Автомат льёт сам: бутылки уходят в мир так же, как с рук, но без мини-игры.
 		give_output(product_for(batch), out_qty)
 		EventBus.notification.emit("Бутылки закупорены: +%d" % out_qty if out_qty > 1 else "Бутылка закупорена")
 		return true
-	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), иначе в тачку
-	# или кучкой у стола розлива.
+	# Ручной розлив: готовая бутылка — в руки (как сусло у котла), остальные —
+	# в тачку или кучкой у стола розлива.
 	var carry := ItemAccess.get_carry(_item_tree())
 	var to_hands := carry != null and not bool(carry.call("is_carrying"))
 	give_output(product_for(batch), out_qty)
 	if to_hands:
-		EventBus.notification.emit("Бутылка закупорена — в руках. Отнесите к этикеткам; [F] — на землю")
+		EventBus.notification.emit("Бутылки закупорены (%d) — в руках. Отнесите к этикеткам; [F] — на землю" % out_qty)
 	else:
-		EventBus.notification.emit("Бутылка закупорена — рядом со столом")
+		EventBus.notification.emit("Бутылки закупорены (%d) — рядом со столом" % out_qty)
 	return true
 
 

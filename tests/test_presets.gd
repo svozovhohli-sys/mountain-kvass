@@ -42,6 +42,8 @@ var _settings_existed: bool = false
 var _settings_bytes := PackedByteArray()
 var _saved_preset: String = ""
 var _saved_vsync_explicit: bool = false
+var _saved_fps_limit: int = 0
+var _saved_engine_max_fps: int = 0
 
 
 func _init() -> void:
@@ -58,6 +60,8 @@ func _init() -> void:
 	_backup_settings()
 	_saved_preset = String(_graphics.get_preset())
 	_saved_vsync_explicit = bool(_graphics._vsync_explicit)
+	_saved_fps_limit = int(_graphics.get_fps_limit())
+	_saved_engine_max_fps = int(Engine.max_fps)
 
 	_test_preset_table()
 	_test_env_files()
@@ -65,6 +69,7 @@ func _init() -> void:
 	_test_env_quality_flags()
 	_test_visual_core()
 	_test_apply_preset()
+	_test_fps_limit()
 	_test_forward_plus_quality()
 	_test_detect_preset()
 	_test_mesh_detail()
@@ -94,6 +99,8 @@ func _restore_settings() -> void:
 	# Возвращаем состояние автолоада в памяти: файл — ниже.
 	_graphics.current_preset = _saved_preset
 	_graphics._vsync_explicit = _saved_vsync_explicit
+	_graphics.fps_limit = _saved_fps_limit
+	Engine.max_fps = _saved_engine_max_fps
 
 	if not _settings_existed:
 		if FileAccess.file_exists(SETTINGS_PATH):
@@ -282,8 +289,8 @@ func _test_visual_core() -> void:
 	_check_eq(int(low_cfg.get("shadow_splits", 0)), 1, "low: shadow_splits == shadow_mode")
 	var low_shadow_dist := float(low_cfg.get("shadow_max_distance", 0.0))
 	_check(
-		low_shadow_dist >= 30.0 and low_shadow_dist <= 40.0,
-		"low: дистанция теней 30–40 м (получено %.1f)" % low_shadow_dist
+		low_shadow_dist >= 28.0 and low_shadow_dist <= 40.0,
+		"low: дистанция теней 28–40 м (получено %.1f)" % low_shadow_dist
 	)
 	var low_shadow_size := int(low_cfg.get("shadow_size", 0))
 	_check(
@@ -293,10 +300,10 @@ func _test_visual_core() -> void:
 	_check(not bool(low_cfg.get("glow", true)), "low: glow выключен")
 	_check_eq(float(low_cfg.get("scaling_3d", 0.0)), 0.75, "low: scaling_3d == 0.75")
 	_check(
-		absf(float(low_cfg.get("grass_density", 0.0)) - 0.5) < 0.001,
-		"low: grass_density == 0.5 (получено %.2f)" % float(low_cfg.get("grass_density", 0.0))
+		absf(float(low_cfg.get("grass_density", 0.0)) - 0.35) < 0.001,
+		"low: grass_density == 0.35 (получено %.2f)" % float(low_cfg.get("grass_density", 0.0))
 	)
-	_check_eq(float(low_cfg.get("draw_distance", 0.0)), 60.0, "low: draw_distance == 60")
+	_check_eq(float(low_cfg.get("draw_distance", 0.0)), 55.0, "low: draw_distance == 55")
 
 	var expected_ambient := {"low": 0.62, "medium": 0.72, "high": 0.78, "ultra": 0.82}
 	var expected_fog_begin := {"low": 45.0, "medium": 50.0, "high": 50.0, "ultra": 55.0}
@@ -469,6 +476,38 @@ func _test_apply_preset() -> void:
 
 	# Возвращаем пресет игрока в памяти (файл восстановит _restore_settings).
 	_graphics.current_preset = baseline
+
+
+# ---------------------------------------------------------------------------
+# 6b. Ограничитель FPS
+# ---------------------------------------------------------------------------
+
+func _test_fps_limit() -> void:
+	print("\n[ограничитель FPS]")
+	var options: Array = _graphics.FPS_LIMIT_OPTIONS
+	_check(
+		options.has(0) and options.has(30) and options.has(60) and options.has(120) and options.has(240),
+		"варианты лимита: выкл, 30, 60, 120, 240"
+	)
+
+	_graphics.set_fps_limit(60)
+	_check_eq(int(_graphics.get_fps_limit()), 60, "set_fps_limit(60) -> fps_limit")
+	_check_eq(int(Engine.max_fps), 60, "set_fps_limit(60) -> Engine.max_fps == 60")
+	var cfg := ConfigFile.new()
+	_check_eq(cfg.load(SETTINGS_PATH), OK, "settings.cfg читается после сохранения лимита")
+	_check_eq(int(cfg.get_value("graphics", "fps_limit", -1)), 60, "лимит сохранён в [graphics] fps_limit")
+	_check(cfg.has_section_key("graphics", "preset"), "сохранение лимита не теряет preset")
+	_check(cfg.has_section_key("graphics", "vsync"), "сохранение лимита не теряет vsync")
+
+	_check_eq(int(_graphics.cycle_fps_limit()), 90, "cycle_fps_limit: 60 -> 90")
+	_check_eq(int(Engine.max_fps), 90, "cycle_fps_limit применил 90 к движку")
+	_graphics.set_fps_limit(240)
+	_check_eq(int(_graphics.cycle_fps_limit()), 0, "cycle_fps_limit: 240 -> Выкл (0)")
+	_check_eq(int(Engine.max_fps), 0, "Выкл снимает лимит (Engine.max_fps == 0)")
+
+	_graphics.set_fps_limit(77)
+	_check_eq(int(_graphics.get_fps_limit()), 0, "недопустимый лимит 77 сбрасывается в 0")
+	_check_eq(int(Engine.max_fps), 0, "недопустимый лимит не включает ограничение")
 
 
 # ---------------------------------------------------------------------------

@@ -301,9 +301,12 @@ func _update_perf(delta: float) -> void:
 	tris_label.text = "Tris: %d" % int(
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	)
-	preset_label.text = "Preset: %s / vsync %s" % [
+	var fps_limit := GraphicsSettings.get_fps_limit() if GraphicsSettings.has_method("get_fps_limit") else 0
+	var limit_text := str(fps_limit) if fps_limit > 0 else "off"
+	preset_label.text = "Preset: %s / vsync %s / fps %s" % [
 		GraphicsSettings.get_preset(),
 		"on" if GraphicsSettings.get_vsync() else "off",
+		limit_text,
 	]
 
 

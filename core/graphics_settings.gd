@@ -7,6 +7,9 @@ const SETTINGS_PATH := "user://settings.cfg"
 const SETTINGS_SECTION := "graphics"
 const SETTINGS_KEY := "preset"
 const VSYNC_KEY := "vsync"
+const FPS_LIMIT_KEY := "fps_limit"
+## Ограничитель FPS, по кругу кнопкой в паузе. 0 — без лимита.
+const FPS_LIMIT_OPTIONS: Array[int] = [0, 30, 60, 90, 120, 144, 240]
 const DEFAULT_PRESET := "medium"
 ## Дальность отсечения камеры не бывает меньше этого значения: горный хребет
 ## (KvassModels.make_mountain_ring_mesh, гребень на 115 м, внешний склон на 130 м)
@@ -110,7 +113,7 @@ const PRESETS := {
 		"shadows": false,
 		"shadow_mode": 1,
 		"shadow_splits": 1,
-		"shadow_max_distance": 30.0,
+		"shadow_max_distance": 28.0,
 		"shadow_bias": 0.08,
 		"shadow_normal_bias": 2.0,
 		"shadow_size": 512,
@@ -123,8 +126,8 @@ const PRESETS := {
 		"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA,
 		"scaling_3d": 0.75,
 		"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR,
-		"draw_distance": 60.0,
-		"grass_density": 0.5,
+		"draw_distance": 55.0,
+		"grass_density": 0.35,
 		"mesh_detail": 1.0,
 		"debanding": false,
 		"anisotropic": 2,
@@ -238,11 +241,14 @@ var current_preset: String = DEFAULT_PRESET
 var vsync_enabled: bool = false
 ## true, если игрок выбирал VSync руками — тогда пресеты его больше не трогают.
 var _vsync_explicit: bool = false
+## Ограничитель кадров (Engine.max_fps): 0 — выключен, иначе одно из FPS_LIMIT_OPTIONS.
+var fps_limit: int = 0
 
 
 func _ready() -> void:
 	_load_settings()
 	_apply_vsync(vsync_enabled)
+	_apply_fps_limit(fps_limit)
 
 
 ## Идентификатор рендер-метода текущего запуска: "forward_plus" или
@@ -595,6 +601,45 @@ func _apply_vsync(enabled: bool) -> void:
 	)
 
 
+# ---------------------------------------------------------------------------
+# Ограничитель FPS
+# ---------------------------------------------------------------------------
+
+func get_fps_limit() -> int:
+	return fps_limit
+
+
+## Ручной выбор игрока: только значения из FPS_LIMIT_OPTIONS, иначе без лимита.
+## Сохраняется в settings.cfg и переживает смену пресета.
+func set_fps_limit(limit: int) -> void:
+	if not FPS_LIMIT_OPTIONS.has(limit):
+		limit = 0
+	fps_limit = limit
+	_apply_fps_limit(limit)
+	save_fps_limit(limit)
+
+
+## Следующий вариант по кругу: Выкл -> 30 -> 60 -> ... -> 240 -> Выкл.
+func cycle_fps_limit() -> int:
+	var index := FPS_LIMIT_OPTIONS.find(fps_limit)
+	set_fps_limit(FPS_LIMIT_OPTIONS[(index + 1) % FPS_LIMIT_OPTIONS.size()])
+	return fps_limit
+
+
+func save_fps_limit(limit: int) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value(SETTINGS_SECTION, FPS_LIMIT_KEY, limit)
+	var err := cfg.save(SETTINGS_PATH)
+	if err != OK:
+		push_error("GraphicsSettings: не удалось сохранить лимит FPS в %s (ошибка %d)" % [SETTINGS_PATH, err])
+
+
+func _apply_fps_limit(limit: int) -> void:
+	# Engine.max_fps работает и в headless: окно для него не нужно.
+	Engine.max_fps = maxi(0, limit)
+
+
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	var loaded := cfg.load(SETTINGS_PATH) == OK
@@ -612,6 +657,12 @@ func _load_settings() -> void:
 	else:
 		vsync_enabled = _preset_default_vsync(current_preset)
 		_vsync_explicit = false
+
+	fps_limit = 0
+	if loaded and cfg.has_section_key(SETTINGS_SECTION, FPS_LIMIT_KEY):
+		var stored_limit := int(cfg.get_value(SETTINGS_SECTION, FPS_LIMIT_KEY, 0))
+		if FPS_LIMIT_OPTIONS.has(stored_limit):
+			fps_limit = stored_limit
 
 
 func _preset_default_vsync(preset_name: String) -> bool:

@@ -8,12 +8,12 @@ extends RefCounted
 const Kit := preload("res://world/city/house_kit.gd")
 
 const EXTRA_MATS := {
-	"paving": [Color(0.86, 0.82, 0.71), 0.95],
-	"paving2": [Color(0.90, 0.86, 0.76), 0.95],
-	"path": [Color(0.88, 0.84, 0.73), 0.95],
+	"paving": [Color(0.62, 0.57, 0.47), 0.95],
+	"paving2": [Color(0.68, 0.62, 0.51), 0.95],
+	"path": [Color(0.66, 0.60, 0.49), 0.95],
 	"lawn": [Color(0.44, 0.60, 0.33), 1.0],
 	"lawn_dark": [Color(0.37, 0.53, 0.29), 1.0],
-	"paint": [Color(0.93, 0.90, 0.80), 0.85],
+	"paint": [Color(0.84, 0.80, 0.70), 0.85],
 	"fence": [Color(0.17, 0.29, 0.20), 0.7],
 	# Литой чугун для боллардов, столбов и оград: тёмный, с холодным бликом.
 	"cast_iron": [Color(0.21, 0.225, 0.275), 0.37],

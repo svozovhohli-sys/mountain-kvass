@@ -238,13 +238,24 @@ func _test_bottling() -> void:
 
 	_world.reset_new_game()
 	_world.batch_quality["bottle_sort"] = "smoked"
-	_add_item("fermented_kvass", 1)
-	_add_item("empty_bottle", 1)
+	# Ручной розлив — мини-игра на 3 бутылки: 3 порции кваса + 3 пустые бутылки.
+	_add_item("fermented_kvass", 3)
+	_add_item("empty_bottle", 3)
 	_check(bool(bottling.call("bottle", "ok", false)), "розлив копчёного проходит")
-	_check_eq(int(_world.get_item_count("bottle_kvass_smoked")), 1,
-		"получилась бутылка bottle_kvass_smoked")
+	_check_eq(int(_world.get_item_count("bottle_kvass_smoked")), 3,
+		"получились 3 бутылки bottle_kvass_smoked")
+	_check_eq(int(_world.get_item_count("fermented_kvass")), 0,
+		"3 порции кваса израсходованы")
+	_check_eq(int(_world.get_item_count("empty_bottle")), 0,
+		"3 пустые бутылки израсходованы")
 	_check_eq(int(_hutor.call("tool_uses", "bottling")), 1,
 		"счётчик розлива +1")
+	# Меньше 3 бутылок — ручной розлив не идёт и сырьё не списывает.
+	_add_item("fermented_kvass", 3)
+	_add_item("empty_bottle", 2)
+	_check(not bool(bottling.call("bottle", "ok", false)), "с 2 пустыми бутылками розлив не идёт")
+	_check_eq(int(_world.get_item_count("fermented_kvass")), 3, "неудачный розлив не съел квас")
+	_check_eq(int(_world.get_item_count("empty_bottle")), 2, "неудачный розлив не съел бутылки")
 
 	bottling.free()
 	_world.reset_new_game()

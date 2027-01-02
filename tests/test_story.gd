@@ -1401,10 +1401,10 @@ func _test_acts_3_to_5_gameplay() -> void:
 	_world.batch_quality["wort_temp"] = 20.0
 	_check(bool(barrel.call("ferment", "optimal")), "«Легенда долины» бродит")
 	var bottling := _valley.get_node_or_null("Stations/BottlingStation")
-	_give_near(bottling.global_position, "empty_bottle", 1)
-	_check(bool(bottling.call("bottle", "ok")), "«Легенда долины» разливается")
-	_check(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_legend") >= 1,
-		"получилась бутылка bottle_kvass_legend")
+	_give_near(bottling.global_position, "empty_bottle", 3)
+	_check(bool(bottling.call("bottle", "ok")), "«Легенда долины» разливается (3 бутылки)")
+	_check(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_legend") >= 3,
+		"получились 3 бутылки bottle_kvass_legend")
 	var legend_ui = load("res://ui/shop_ui.gd").new()
 	legend_ui.name = "LegendShopUi"
 	legend_ui.shop_point = Vector3(50.0, 0.0, 50.0)

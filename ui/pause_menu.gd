@@ -16,6 +16,7 @@ extends Control
 @onready var high_button: Button = $Panel/Margin/VBox/PresetRow/HighButton
 @onready var ultra_button: Button = $Panel/Margin/VBox/PresetRow/UltraButton
 @onready var vsync_button: Button = $Panel/Margin/VBox/VsyncButton
+@onready var fps_limit_button: Button = $Panel/Margin/VBox/FpsLimitButton
 @onready var fullscreen_button: Button = $Panel/Margin/VBox/FullscreenButton
 @onready var master_slider: HSlider = $Panel/Margin/VBox/MasterRow/MasterSlider
 @onready var master_value: Label = $Panel/Margin/VBox/MasterRow/MasterValue
@@ -74,6 +75,7 @@ func _ready() -> void:
 	high_button.pressed.connect(_on_preset_pressed.bind("high"))
 	ultra_button.pressed.connect(_on_preset_pressed.bind("ultra"))
 	vsync_button.pressed.connect(_on_vsync_pressed)
+	fps_limit_button.pressed.connect(_on_fps_limit_pressed)
 	fullscreen_button.pressed.connect(_on_fullscreen_pressed)
 	controls_button.pressed.connect(_show_controls)
 	quit_button.pressed.connect(_on_quit_pressed)
@@ -352,6 +354,16 @@ func _on_vsync_pressed() -> void:
 	var enabled := GraphicsSettings.toggle_vsync()
 	EventBus.notification.emit("VSync: %s" % ("включён" if enabled else "выключен"))
 	_sync_buttons()
+
+
+func _on_fps_limit_pressed() -> void:
+	var limit := GraphicsSettings.cycle_fps_limit()
+	EventBus.notification.emit("Лимит FPS: %s" % _fps_limit_text(limit))
+	_sync_buttons()
+
+
+func _fps_limit_text(limit: int) -> String:
+	return "%d" % limit if limit > 0 else "Выкл"
 
 
 func _on_fullscreen_pressed() -> void:
@@ -659,6 +671,7 @@ func _build_controls_layer() -> void:
 
 func _sync_buttons() -> void:
 	vsync_button.text = "VSync: %s" % ("Вкл" if GraphicsSettings.get_vsync() else "Выкл")
+	fps_limit_button.text = "Лимит FPS: %s" % _fps_limit_text(GraphicsSettings.get_fps_limit())
 	fullscreen_button.text = "Полный экран: %s" % ("Вкл" if Settings.is_fullscreen() else "Выкл")
 	load_button.disabled = not SaveManager.slot_exists(1)
 	_sync_settings_values()

@@ -663,15 +663,15 @@ func _test_station_tiers() -> void:
 	barrel.call("ferment", "optimal")
 	_check_eq(ItemAccessScript.count_near(self, barrel.global_position, "fermented_kvass") - batch_before, 7,
 		"бочка тира 2: 7 порций кваса")
-	# Розлив: тир 3 → 3 бутылки с порции.
+	# Розлив: тир 3 → с каждой порции 3 бутылки; ручной заход — 3 порции → 9 бутылок.
 	_world.apply_intent({"action": "set_station", "station_id": "stepan_bottling_01", "data": {"tier": 3}})
 	var bottling := _node("Stations/BottlingStation")
-	ItemAccessScript.give_near(self, bottling.global_position, "empty_bottle", 1, true)
+	ItemAccessScript.give_near(self, bottling.global_position, "empty_bottle", 3, true)
 	await process_frame
 	var bottles_before := ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_classic")
 	bottling.call("bottle", "ok", false)
-	_check_eq(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_classic") - bottles_before, 3,
-		"розлив тира 3: 3 бутылки с порции")
+	_check_eq(ItemAccessScript.count_near(self, bottling.global_position, "bottle_kvass_classic") - bottles_before, 9,
+		"розлив тира 3: 3 порции × 3 бутылки = 9 бутылок")
 	# Этикетки: тир 3 → штамп на 9 бутылок за ход.
 	_world.apply_intent({"action": "set_station", "station_id": "stepan_labels_01", "data": {"tier": 3}})
 	_world.apply_intent({"action": "craft_machine", "machine_id": "label_stamp"})
@@ -1163,18 +1163,20 @@ func _test_cycle() -> void:
 	_check(not _world.batch_quality.has("wort_temp"), "после брожения температура сброшена")
 	_check(not bool(_carry.call("is_carrying")), "руки освободились после бочки")
 
-	# --- Розлив ------------------------------------------------------------
-	_check(_take_prop("empty_bottle"), "пустая бутылка взята в руки")
-	_check(_stow_hands_to_cart(), "пустая бутылка убрана в кузов")
-	_check_eq(_cart_count("empty_bottle"), 1, "пустая тара ждёт у розлива")
+	# --- Розлив: мини-игра на 3 бутылки (3 пустые бутылки + 3 порции кваса) ---
+	for _index in range(3):
+		_check(_take_prop("empty_bottle"), "пустая бутылка взята в руки")
+		_check(_stow_hands_to_cart(), "пустая бутылка убрана в кузов")
+	_check_eq(_cart_count("empty_bottle"), 3, "три пустые бутылки ждут у розлива")
 	var bottling := _node("Stations/BottlingStation")
 	_park_cart_at(bottling)
 	_stand_at(bottling.global_position)
-	_check(bool(bottling.call("bottle", "ok")), "розлив -> бутылка кваса")
+	_check(bool(bottling.call("bottle", "ok")), "розлив -> 3 бутылки кваса")
 	# Готовая бутылка уходит в руки игрока только когда он рядом со столом розлива.
 	_check_eq(_hand(), "bottle_kvass_classic", "бутылка в руках после розлива")
-	_check_eq(_cart_count("empty_bottle"), 0, "пустая бутылка израсходована")
-	_check_eq(_cart_count("fermented_kvass"), 5, "кваса осталось 5")
+	_check_eq(_cart_count("bottle_kvass_classic"), 2, "ещё две бутылки — в кузове")
+	_check_eq(_cart_count("empty_bottle"), 0, "три пустые бутылки израсходованы")
+	_check_eq(_cart_count("fermented_kvass"), 3, "кваса осталось 3 порции")
 
 	# --- Этикетка ---------------------------------------------------------
 	var price_before := _price()
@@ -1203,7 +1205,7 @@ func _test_cycle() -> void:
 		_check(material != null and material.cull_mode == BaseMaterial3D.CULL_DISABLED,
 			"у 3D-этикетки cull_mode = CULL_DISABLED")
 
-	# --- Партия классики: остальные 5 бутылок и продажа Степану -----------
+	# --- Партия классики: остальные 3 бутылки и продажа Степану ------------
 	_check(_stow_hands_to_cart(), "первая бутылка убрана в кузов")
 
 	# Меньше 6 бутылок Степан не берёт: напоминание, деньги и флаг не меняются.
@@ -1214,18 +1216,18 @@ func _test_cycle() -> void:
 	stepan.call("interact", _player)
 	await process_frame
 	_check(not bool(_world.quest_flags.get("first_sale_done", false)),
-		"одной бутылки Степану мало — флаг first_sale_done не ставится")
+		"трёх бутылок Степану мало — флаг first_sale_done не ставится")
 	_check_eq(int(_world.money), money_before_refusal, "за неполную партию Степан денег не даёт")
-	_check_eq(_cart_count("bottle_kvass_classic"), 1, "бутылка остаётся в кузове")
+	_check_eq(_cart_count("bottle_kvass_classic"), 3, "три бутылки остаются в кузове")
 	await _close_dialog("StepanDialog")
 
-	for _index in range(5):
+	for _index in range(3):
 		_check(_take_prop("empty_bottle"), "пустая бутылка взята в руки")
 		_check(_stow_hands_to_cart(), "пустая бутылка убрана в кузов")
-		_park_cart_at(bottling)
-		_stand_at(bottling.global_position)
-		_check(bool(bottling.call("bottle", "ok")), "розлив классики -> бутылка кваса")
-		_check(_stow_hands_to_cart(), "бутылка классики убрана в кузов")
+	_park_cart_at(bottling)
+	_stand_at(bottling.global_position)
+	_check(bool(bottling.call("bottle", "ok")), "розлив классики (3 бутылки) -> 3 бутылки кваса")
+	_check(_stow_hands_to_cart(), "бутылка классики убрана в кузов")
 	_check_eq(_cart_count("bottle_kvass_classic"), 6, "в кузове партия из 6 бутылок классики")
 
 	# Степан покупает первую партию по цене лавки: 6 × price_for(batch_quality).
@@ -1280,13 +1282,15 @@ func _test_cycle() -> void:
 	_check_eq(String(_world.batch_quality.get("bottle_sort", "")), "okroshka",
 		"розлив помнит сорт последней партии")
 
-	_check(_take_prop("empty_bottle"), "пустая бутылка под окрошечный розлив")
-	_check(_stow_hands_to_cart(), "тара убрана в кузов")
+	for _index in range(3):
+		_check(_take_prop("empty_bottle"), "пустая бутылка под окрошечный розлив")
+		_check(_stow_hands_to_cart(), "тара убрана в кузов")
 	_park_cart_at(bottling)
 	_stand_at(bottling.global_position)
-	_check(bool(bottling.call("bottle", "ok")), "розлив окрошечного")
+	_check(bool(bottling.call("bottle", "ok")), "розлив окрошечного (3 бутылки)")
 	_check_eq(_hand(), "bottle_kvass_okroshka", "окрошечная в руках")
-	_check_eq(_cart_count("fermented_kvass_okroshka"), 5, "осталось 5 окрошечного кваса")
+	_check_eq(_cart_count("bottle_kvass_okroshka"), 2, "ещё две окрошечные — в кузове")
+	_check_eq(_cart_count("fermented_kvass_okroshka"), 3, "осталось 3 порции окрошечного кваса")
 
 	# Лавки в долине больше нет: продажу окрошечного проверяем через ShopUi напрямую.
 	var okroshka_ui = load("res://ui/shop_ui.gd").new()
@@ -1300,7 +1304,14 @@ func _test_cycle() -> void:
 	okroshka_ui.call("sell_okroshka")
 	await process_frame
 	_check_eq(int(_world.money), okroshka_money + 190, "лавка приняла окрошечный за 190 ₽")
-	_check_eq(_world_total("bottle_kvass_okroshka"), 0, "бутылка окрошечного продана")
+	_check_eq(_world_total("bottle_kvass_okroshka"), 2, "одна бутылка окрошечного продана, две остались в кузове")
+	# Розлив 3→3: в партии ещё две бутылки — продаём и их, чтобы полка была пустой.
+	okroshka_ui.call("sell_okroshka")
+	await process_frame
+	okroshka_ui.call("sell_okroshka")
+	await process_frame
+	_check_eq(int(_world.money), okroshka_money + 570, "три бутылки окрошечного проданы по 190 ₽")
+	_check_eq(_world_total("bottle_kvass_okroshka"), 0, "весь окрошечный из партии продан")
 	okroshka_ui.queue_free()
 	await process_frame
 

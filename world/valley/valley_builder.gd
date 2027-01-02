@@ -2663,6 +2663,10 @@ func _build_yard_decor() -> void:
 	var instance := MeshInstance3D.new()
 	instance.name = "YardDecor"
 	instance.mesh = mesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	instance.visibility_range_end = 70.0
+	instance.visibility_range_end_margin = 5.0
+	instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(instance)
 
 
@@ -4872,6 +4876,29 @@ func _rv_shed() -> void:
 
 
 func _rv_stepan_yard() -> void:
+	# Три подвесных фонаря под навесом мастерской: без них у печи, котла, бочки,
+	# розлива и стола этикеток вечером не было ни одного источника света (только
+	# эмиссия топки). Фонари висят на скате перед станциями, тёплый свет даёт
+	# ночной LampPool (до 3 ближайших, без теней).
+	var lamp_spots: Array[Vector3] = []
+	for lx: float in [-3.3, 0.0, 3.3]:
+		var lz := STEPAN_WORKSHOP.z - 1.45
+		var roof_y := 2.54 + tan(deg_to_rad(4.0)) * (-1.45) - 0.08
+		_rv_stick("metal", Vector3(STEPAN_WORKSHOP.x + lx, roof_y - 0.28, lz),
+			Vector3(STEPAN_WORKSHOP.x + lx, roof_y + 0.02, lz), 0.012)
+		_rv_cyl("metal", Vector3(STEPAN_WORKSHOP.x + lx, roof_y - 0.31, lz), 0.17, 0.07)
+		_ball_block("lamp", Vector3(STEPAN_WORKSHOP.x + lx, roof_y - 0.45, lz), Vector3(0.22, 0.26, 0.22))
+		_rv_cyl("metal", Vector3(STEPAN_WORKSHOP.x + lx, roof_y - 0.59, lz), 0.13, 0.035)
+		lamp_spots.append(Vector3(STEPAN_WORKSHOP.x + lx, roof_y - 0.48, lz))
+	var wpool := LampPoolScript.new()
+	wpool.name = "WorkshopLampLight"
+	wpool.positions = lamp_spots
+	wpool.pool_size = 3
+	wpool.light_energy = 2.2
+	wpool.light_range = 10.0
+	wpool.max_distance = 36.0
+	add_child(wpool)
+
 	# Поленница у восточного торца навеса (x = 25.55, z 21.7..23.1): переехала
 	# вместе с навесом, иначе оранжевые брёвна лежали под окном дома Степана.
 	var gy := terrain_height(25.55, 22.5)

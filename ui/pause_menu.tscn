@@ -104,6 +104,10 @@ text = "Ультра"
 layout_mode = 2
 text = "VSync: Выкл"
 
+[node name="FpsLimitButton" type="Button" parent="Panel/Margin/VBox"]
+layout_mode = 2
+text = "Лимит FPS: Выкл"
+
 [node name="FullscreenButton" type="Button" parent="Panel/Margin/VBox"]
 layout_mode = 2
 text = "Полный экран: Вкл"

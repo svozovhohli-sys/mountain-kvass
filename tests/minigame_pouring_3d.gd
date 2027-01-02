@@ -176,12 +176,12 @@ func _start_game(label: String):
 	_head.rotation = Vector3.ZERO
 	if bool(_carry.call("is_carrying")):
 		_carry.call("consume_carried")
-	# Ровно 1 квас в бочке и 1 пустая бутылка рядом со столом.
+	# Ровно 3 порции кваса и 3 пустые бутылки рядом со столом (мини-игра на 3 бутылки).
 	_item_access.consume_near(self, _station.global_position, "fermented_kvass", 999)
 	_item_access.consume_near(self, _station.global_position, "fermented_kvass_okroshka", 999)
 	_item_access.consume_near(self, _station.global_position, "empty_bottle", 999)
-	_item_access.give_near(self, _station.global_position, "fermented_kvass", 1, true)
-	_item_access.give_near(self, _station.global_position, "empty_bottle", 1, true)
+	_item_access.give_near(self, _station.global_position, "fermented_kvass", 3, true)
+	_item_access.give_near(self, _station.global_position, "empty_bottle", 3, true)
 	if not bool(_ws.call("try_claim", STATION_ID, 0)):
 		_check(false, "%s: лок стола не взят" % label)
 		return null
@@ -381,9 +381,9 @@ func _test_contract_and_open() -> void:
 	_check(not bool(_ws.call("is_station_locked", STATION_ID)), "лок стола снят после отмены")
 	_check(not bool(_station.call("is_broken")), "после отмены стол цел")
 	await process_frame
-	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") >= 1
-		and _item_access.count_near(self, _station.global_position, "empty_bottle") >= 1,
-		"после отмены квас и пустая бутылка не списаны")
+	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 3
+		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 3,
+		"после отмены все 3 порции кваса и 3 пустые бутылки не списаны")
 
 
 # ---------------------------------------------------------------------------
@@ -425,11 +425,14 @@ func _test_pour_all_success() -> void:
 	_check(String(_carry.get("carried_item_id")) == "bottle_kvass_classic",
 		"станция применила результат: бутылка кваса в руках",
 		"в руках: '%s'" % String(_carry.get("carried_item_id")))
+	_check(_item_access.count_near(self, _station.global_position, "bottle_kvass_classic") == 3,
+		"на входе 3 пустые бутылки → на выходе 3 бутылки кваса",
+		"бутылок у стола: %d" % _item_access.count_near(self, _station.global_position, "bottle_kvass_classic"))
 	var bq: Dictionary = _ws.get("batch_quality")
 	_check(String(bq.get("bottle", "")) == "ok", "WorldState.batch_quality.bottle = ok", str(bq.get("bottle", "")))
 	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 0
 		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 0,
-		"квас и пустая бутылка списаны станцией при розливе")
+		"3 порции кваса и 3 пустые бутылки списаны станцией при розливе")
 	if bool(_carry.call("is_carrying")):
 		_carry.call("consume_carried")
 
@@ -636,9 +639,9 @@ func _test_explosion_quality_far_and_repair() -> void:
 	var game = await _start_game("explode-quality")
 	if game == null:
 		return
-	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") >= 1
-		and _item_access.count_near(self, _station.global_position, "empty_bottle") >= 1,
-		"квас и бутылка у стола до старта")
+	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 3
+		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 3,
+		"3 порции кваса и 3 бутылки у стола до старта")
 	_player.global_position = _station.global_position + Vector3(0.0, 0.0, 6.0)
 	_ticks(3)
 	_check(_broken_infos.size() == 1, "вдали при качестве 0%% — взрыв (broken один раз)",
@@ -654,7 +657,7 @@ func _test_explosion_quality_far_and_repair() -> void:
 	_check(not bool(_ws.call("is_station_locked", STATION_ID)), "лок стола снят после взрыва")
 	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 0
 		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 0,
-		"сырьё сгорело (квас и пустая бутылка списаны)")
+		"сырьё сгорело (3 порции кваса и 3 пустые бутылки списаны)")
 	_check(not bool(_carry.call("is_carrying")), "продукта нет — результата нет")
 	_check(String(_station.call("world_pin_text")) == "Сломано: 1 доска, 1 лом",
 		"3D-бирка сломанного стола: «Сломано: 1 доска, 1 лом»",
@@ -810,8 +813,8 @@ func _test_headless_auto_result() -> void:
 		_carry.call("consume_carried")
 	_item_access.consume_near(self, _station.global_position, "fermented_kvass", 999)
 	_item_access.consume_near(self, _station.global_position, "empty_bottle", 999)
-	_item_access.give_near(self, _station.global_position, "fermented_kvass", 1, true)
-	_item_access.give_near(self, _station.global_position, "empty_bottle", 1, true)
+	_item_access.give_near(self, _station.global_position, "fermented_kvass", 3, true)
+	_item_access.give_near(self, _station.global_position, "empty_bottle", 3, true)
 	_notifications.clear()
 	_station.call("interact", _player)
 	await process_frame
@@ -822,10 +825,35 @@ func _test_headless_auto_result() -> void:
 	_check(String(_carry.get("carried_item_id")) == "bottle_kvass_classic",
 		"headless: auto_result дал бутылку кваса (ok)",
 		"в руках: '%s'" % String(_carry.get("carried_item_id")))
+	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 0
+		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 0,
+		"headless: списаны 3 порции кваса и 3 пустые бутылки")
 	var bq: Dictionary = _ws.get("batch_quality")
 	_check(String(bq.get("bottle", "")) == "ok", "headless: auto_result → bottle = ok", str(bq.get("bottle", "")))
 	if bool(_carry.call("is_carrying")):
 		_carry.call("consume_carried")
+
+	# Меньше 3 пустых бутылок — розлив не стартует и сырьё не трогает.
+	_item_access.consume_near(self, _station.global_position, "fermented_kvass", 999)
+	_item_access.consume_near(self, _station.global_position, "empty_bottle", 999)
+	_item_access.give_near(self, _station.global_position, "fermented_kvass", 3, true)
+	_item_access.give_near(self, _station.global_position, "empty_bottle", 2, true)
+	_notifications.clear()
+	_station.call("interact", _player)
+	await process_frame
+	_check(_station.get("_minigame") == null and not bool(_station.get("_busy"))
+		and not bool(_ws.call("is_station_locked", STATION_ID)),
+		"2 пустые бутылки: мини-игра розлива не запускается")
+	var said_three := false
+	for text in _notifications:
+		if text.contains("3") and text.contains("бутылк"):
+			said_three = true
+	_check(said_three, "отказ объясняет, что нужно 3 пустые бутылки", str(_notifications))
+	_check(_item_access.count_near(self, _station.global_position, "fermented_kvass") == 3
+		and _item_access.count_near(self, _station.global_position, "empty_bottle") == 2,
+		"при отказе сырьё не списано")
+	_check(String(_station.call("get_prompt", _player)).contains("3"),
+		"подсказка [E] просит 3 пустые бутылки", String(_station.call("get_prompt", _player)))
 
 
 func _cleanup() -> void:

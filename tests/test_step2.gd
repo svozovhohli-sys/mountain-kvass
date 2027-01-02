@@ -480,7 +480,8 @@ func _test_pause_menu(valley: Node) -> void:
 		"Panel/Margin/VBox/ResumeButton", "Panel/Margin/VBox/SaveButton",
 		"Panel/Margin/VBox/LoadButton", "Panel/Margin/VBox/PresetRow/LowButton",
 		"Panel/Margin/VBox/PresetRow/MediumButton", "Panel/Margin/VBox/PresetRow/HighButton",
-		"Panel/Margin/VBox/VsyncButton", "Panel/Margin/VBox/QuitButton",
+		"Panel/Margin/VBox/VsyncButton", "Panel/Margin/VBox/FpsLimitButton",
+		"Panel/Margin/VBox/QuitButton",
 	]:
 		_check(menu.get_node_or_null(path) is Button, "PauseMenu.%s" % path)
 
