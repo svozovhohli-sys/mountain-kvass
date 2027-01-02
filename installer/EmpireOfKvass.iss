@@ -42,11 +42,14 @@ Name: "forward"; Description: "Forward+ / Vulkan (для современных 
 Name: "glcompat"; Description: "GL Compatibility / OpenGL 3.3 + ANGLE (для старых GPU/ноутбуков)"; Types: full custom
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{code:GetLaunchExe}"; Parameters: "{code:GetLaunchArgs}"; IconFilename: "{code:GetLaunchExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{code:GetLaunchExe}"; Parameters: "{code:GetLaunchArgs}"; IconFilename: "{code:GetLaunchExe}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName} (Forward+)"; Filename: "{app}\{#AppExeFp}"; Components: forward; IconFilename: "{app}\{#AppExeFp}"
+Name: "{autoprograms}\{#AppName} (GL)"; Filename: "{app}\{#AppExeGl}"; Components: glcompat; IconFilename: "{app}\{#AppExeGl}"
+Name: "{autodesktop}\{#AppName} (Forward+)"; Filename: "{app}\{#AppExeFp}"; Components: forward; Tasks: desktopicon; IconFilename: "{app}\{#AppExeFp}"
+Name: "{autodesktop}\{#AppName} (GL)"; Filename: "{app}\{#AppExeGl}"; Components: glcompat; Tasks: desktopicon; IconFilename: "{app}\{#AppExeGl}"
 
 [Run]
-Filename: "{code:GetLaunchExe}"; Parameters: "{code:GetLaunchArgs}"; Description: "Запустить {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeFp}"; Description: "Запустить {#AppName} (Forward+)"; Flags: nowait postinstall skipifsilent; Components: forward; Check: ShouldRunForward
+Filename: "{app}\{#AppExeGl}"; Description: "Запустить {#AppName} (GL)"; Flags: nowait postinstall skipifsilent; Components: glcompat; Check: ShouldRunGl
 
 [Code]
 var
@@ -90,12 +93,13 @@ var
 begin
   Result := '';
   Q := ExpandConstant('{tmp}\gpu.txt');
-  RC := Exec('cmd.exe', '/c wmic path win32_VideoController get Name > "' + Q + '"', '', SW_HIDE, ewWaitUntilTerminated, i);
-  if (RC = 0) and LoadStringsFromFile(Q, Names) then begin
-    for i := 0 to GetArrayLength(Names) - 1 do begin
-      if (Trim(Names[i]) <> '') and (Pos('Name', Names[i]) = 0) then begin
-        Result := Trim(Names[i]);
-        Exit;
+  if Exec(ExpandConstant('{cmd}'), '/c wmic path win32_VideoController get Name > "' + Q + '"', '', SW_HIDE, ewWaitUntilTerminated, RC) then begin
+    if LoadStringsFromFile(Q, Names) then begin
+      for i := 0 to GetArrayLength(Names) - 1 do begin
+        if (Trim(Names[i]) <> '') and (Pos('Name', Names[i]) = 0) then begin
+          Result := Trim(Names[i]);
+          Exit;
+        end;
       end;
     end;
   end;
@@ -124,20 +128,30 @@ begin
   Result := FileExists(ExpandConstant('{sys}\vulkan-1.dll')) or FileExists(ExpandConstant('{win}\System32\vulkan-1.dll'));
 end;
 
+function ForwardPlusWorks(const ExePath: string): Boolean;
+var
+  RC: Integer;
+begin
+  Result := False;
+  if not FileExists(ExePath) then Exit;
+  { Реальная проверка: запускаем Forward+ exe в headless Vulkan и смотрим код выхода. }
+  if Exec(ExePath, '--headless --rendering-driver vulkan --quit', ExtractFilePath(ExePath), SW_HIDE, ewWaitUntilTerminated, RC) then
+    Result := (RC = 0);
+end;
+
 procedure DetectHardware;
 begin
   DetectedGpu := GetGpuName();
   if DetectedGpu = '' then DetectedGpu := 'не определён';
   RecommendedVsync := 'false';
+  { По умолчанию безопасный GL; точную проверку Forward+ делаем после установки. }
   if IsOldGpu(DetectedGpu) or (not HasVulkanRuntime()) then begin
     RecommendedBuild := 'glcompat';
     RecommendedPreset := 'low';
-  end else if IsStrongGpu(DetectedGpu) then begin
-    RecommendedBuild := 'forward';
-    RecommendedPreset := 'high';
   end else begin
     RecommendedBuild := 'forward';
-    RecommendedPreset := 'medium';
+    if IsStrongGpu(DetectedGpu) then RecommendedPreset := 'high'
+    else RecommendedPreset := 'medium';
   end;
 end;
 
@@ -147,18 +161,14 @@ begin
   Result := True;
 end;
 
-function GetLaunchExe(Param: string): string;
-var UseGl: Boolean;
+function ShouldRunForward: Boolean;
 begin
-  UseGl := (RecommendedBuild = 'glcompat') and HasGl();
-  if (not UseGl) and (not HasForward()) and HasGl() then UseGl := True;
-  if UseGl then Result := ExpandConstant('{app}\{#AppExeGl}')
-  else Result := ExpandConstant('{app}\{#AppExeFp}');
+  Result := (RecommendedBuild = 'forward') and HasForward();
 end;
 
-function GetLaunchArgs(Param: string): string;
+function ShouldRunGl: Boolean;
 begin
-  Result := '';
+  Result := (not ShouldRunForward()) and HasGl();
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -172,7 +182,6 @@ begin
       else
         WizardForm.ComponentsList.Checked[i] := Pos('forward', name) > 0;
     end;
-    { если не нашли по имени — оставляем оба }
     if (WizardForm.ComponentsList.Items.Count > 0) and (not WizardForm.ComponentsList.Checked[0]) and ((WizardForm.ComponentsList.Items.Count < 2) or (not WizardForm.ComponentsList.Checked[1])) then begin
       for i := 0 to WizardForm.ComponentsList.Items.Count - 1 do WizardForm.ComponentsList.Checked[i] := True;
     end;
@@ -180,7 +189,8 @@ begin
   if CurPageID = wpReady then begin
     WizardForm.ReadyMemo.Lines.Add('');
     WizardForm.ReadyMemo.Lines.Add('Обнаружен GPU: ' + DetectedGpu);
-    WizardForm.ReadyMemo.Lines.Add('Рекомендованный запуск: ' + RecommendedBuild + ', пресет: ' + RecommendedPreset);
+    WizardForm.ReadyMemo.Lines.Add('Проверка Forward+: будет выполнена при установке (vulkan/headless probe).');
+    WizardForm.ReadyMemo.Lines.Add('Предварительный выбор: ' + RecommendedBuild + ', пресет: ' + RecommendedPreset);
   end;
 end;
 
@@ -188,8 +198,14 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   CfgDir, CfgPath: string;
   Lines: TArrayOfString;
+  FpExe: string;
 begin
   if CurStep <> ssPostInstall then Exit;
+  FpExe := ExpandConstant('{app}\{#AppExeFp}');
+  if HasForward() and (not ForwardPlusWorks(FpExe)) then begin
+    RecommendedBuild := 'glcompat';
+    if RecommendedPreset = 'high' then RecommendedPreset := 'medium';
+  end;
   CfgDir := ExpandConstant('{userappdata}\Godot\app_userdata\Empire of Kvass');
   CfgPath := CfgDir + '\settings.cfg';
   if FileExists(CfgPath) then Exit; { не перезаписываем настройки игрока }
